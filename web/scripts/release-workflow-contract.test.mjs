@@ -39,10 +39,14 @@ describe("release workflow contract", () => {
         expect(jobs.web.needs).toEqual(["web-checks", "web-unit", "web-chromium", "web-postgres"]);
         expect(jobs["web-checks"].services).toBeUndefined();
         expect(jobs["web-unit"].services).toBeUndefined();
-        expect(jobs["web-unit"].strategy).toEqual({ "fail-fast": false, matrix: { group: ["core", "recovery", "result-copy"] } });
+        expect(jobs["web-unit"].strategy).toEqual({ "fail-fast": false, matrix: { group: ["core", "recovery", "result-copy", "image-processing"] } });
         expect(jobs["web-unit"].steps.find((item) => item.name === "Unit tests")).toMatchObject({
             if: "${{ matrix.group == 'core' }}",
-            run: "pnpm test --exclude src/lib/server/ecommerce-reference-recovery.file.test.ts --exclude src/lib/server/image-task-result-run-copy.file.test.ts",
+            run: "pnpm test --exclude src/lib/server/ecommerce-reference-recovery.file.test.ts --exclude src/lib/server/image-task-result-run-copy.file.test.ts --exclude src/lib/server/image-processing-service.file.test.ts",
+        });
+        expect(jobs["web-unit"].steps.find((item) => item.name === "Image processing file provider tests")).toMatchObject({
+            if: "${{ matrix.group == 'image-processing' }}",
+            run: "pnpm test src/lib/server/image-processing-service.file.test.ts --maxWorkers=1",
         });
         expect(jobs["web-unit"].steps.find((item) => item.name === "Reference recovery tests")).toMatchObject({ if: "${{ matrix.group == 'recovery' }}", run: "pnpm test src/lib/server/ecommerce-reference-recovery.file.test.ts --maxWorkers=1" });
         expect(jobs["web-unit"].steps.find((item) => item.name === "Result copy tests")).toMatchObject({ if: "${{ matrix.group == 'result-copy' }}", run: "pnpm test src/lib/server/image-task-result-run-copy.file.test.ts --maxWorkers=1" });
@@ -80,10 +84,14 @@ describe("release workflow contract", () => {
         expect(jobs.quality.needs).toEqual(["quality-checks", "quality-unit", "quality-chromium", "quality-postgres"]);
         expect(jobs["quality-checks"].services).toBeUndefined();
         expect(jobs["quality-unit"].services).toBeUndefined();
-        expect(jobs["quality-unit"].strategy).toEqual({ "fail-fast": false, matrix: { group: ["core", "recovery", "result-copy"] } });
+        expect(jobs["quality-unit"].strategy).toEqual({ "fail-fast": false, matrix: { group: ["core", "recovery", "result-copy", "image-processing"] } });
         expect(jobs["quality-unit"].steps.find((item) => item.name === "Unit tests")).toMatchObject({
             if: "${{ matrix.group == 'core' }}",
-            run: "pnpm test --exclude src/lib/server/ecommerce-reference-recovery.file.test.ts --exclude src/lib/server/image-task-result-run-copy.file.test.ts",
+            run: "pnpm test --exclude src/lib/server/ecommerce-reference-recovery.file.test.ts --exclude src/lib/server/image-task-result-run-copy.file.test.ts --exclude src/lib/server/image-processing-service.file.test.ts",
+        });
+        expect(jobs["quality-unit"].steps.find((item) => item.name === "Image processing file provider tests")).toMatchObject({
+            if: "${{ matrix.group == 'image-processing' }}",
+            run: "pnpm test src/lib/server/image-processing-service.file.test.ts --maxWorkers=1",
         });
         expect(jobs["quality-unit"].steps.find((item) => item.name === "Reference recovery tests")).toMatchObject({ if: "${{ matrix.group == 'recovery' }}", run: "pnpm test src/lib/server/ecommerce-reference-recovery.file.test.ts --maxWorkers=1" });
         expect(jobs["quality-unit"].steps.find((item) => item.name === "Result copy tests")).toMatchObject({ if: "${{ matrix.group == 'result-copy' }}", run: "pnpm test src/lib/server/image-task-result-run-copy.file.test.ts --maxWorkers=1" });
