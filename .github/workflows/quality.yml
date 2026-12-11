@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [core, recovery, result-copy]
+        group: [core, recovery, result-copy, image-processing]
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -73,7 +73,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Unit tests
         if: ${{ matrix.group == 'core' }}
-        run: pnpm test --exclude src/lib/server/ecommerce-reference-recovery.file.test.ts --exclude src/lib/server/image-task-result-run-copy.file.test.ts
+        run: pnpm test --exclude src/lib/server/ecommerce-reference-recovery.file.test.ts --exclude src/lib/server/image-task-result-run-copy.file.test.ts --exclude src/lib/server/image-processing-service.file.test.ts
+      - name: Image processing file provider tests
+        if: ${{ matrix.group == 'image-processing' }}
+        run: pnpm test src/lib/server/image-processing-service.file.test.ts --maxWorkers=1
       - name: Reference recovery tests
         if: ${{ matrix.group == 'recovery' }}
         run: pnpm test src/lib/server/ecommerce-reference-recovery.file.test.ts --maxWorkers=1
