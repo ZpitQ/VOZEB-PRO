@@ -59,6 +59,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
     const executionId = nanoid();
     let acceptedPlan: { userId: string; model: string; channelId: string; upstreamModel: string; call: AgentFunctionCallResult } | undefined;
     let planningPersisted = false;
+    const planningAttempts: import("./text-planning-runtime").PlanningAttempt[] = [];
     let failureStage: NonNullable<AgentRun["failureStage"]> = run.tasks.length ? "task_execution" : "planning";
     const candidateFailures: NonNullable<AgentRun["candidateFailures"]> = [];
     const refundAcceptedPlan = async () => {
@@ -350,6 +351,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             if (!referenceRun) return;
             let analysis: EcommerceVisualAnalysis | EcommerceVisualAnalysisV4;
             let reusedCompletedAnalysis = false;
+            const analysisAttempts = [...(claimed.ecommerceSnapshot?.stageTimings?.analysisAttempts ?? [])];
             let analysisStartedAt = claimed.ecommerceSnapshot?.stageTimings?.analysisStartedAt;
             let analysisCompletedAt = claimed.ecommerceSnapshot?.stageTimings?.analysisCompletedAt;
             const planningTimings: { planningStartedAt?: number; planningCompletedAt?: number } = {};
@@ -368,14 +370,22 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     analysisStartedAt = Date.now();
                     analysisCompletedAt = undefined;
                     if (!(await updateAgentRunById(run.id, { ecommerceSnapshot: { ...referenceRun.ecommerceSnapshot!, stageTimings: { analysisStartedAt } } }, undefined, ["running"], executionId))) return;
+                    const anchorId = planningInput.inheritedReferences?.productAnchorId;
+                    const parent = anchorId && continuityResult?.sourceRunId && planningAssets.length === 2 && !planningInput.explicitReferenceBindings?.length ? await getAgentRun(continuityResult.sourceRunId) : undefined;
+                    const prior = parent?.status === "completed" && parent.userId === claimed.userId && parent.conversationId === claimed.conversationId && parent.surface === "chat" ? parent.ecommerceSnapshot?.referenceCheckpoint : undefined;
+                    const original = prior?.assets.find((item) => item.asset.id === anchorId);
+                    const previous = prior?.analysisStage.state === "completed" && prior.decision?.state === "resolved" && prior.decision.productAnchorId === anchorId ? prior.analysis : undefined;
+                    const reference = previous?.references.find((item) => item.assetId === anchorId);
                     analysis = await analyzeEcommerceReferences(
                         {
                             origin,
                             cookie,
                             userId: claimed.userId,
+                            attempts: analysisAttempts,
                             requestId: referenceCheckpoint.analysisStage.requestId,
                             planningInput,
                             preparedReferences,
+                            previousAnchor: previous && original?.contentSha256 && reference ? { reference, contentSha256: original.contentSha256, width: original.asset.width, height: original.asset.height, modelRole: previous.modelRole } : undefined,
                             analysisVersion: "ecommerce-visual-analysis.v4",
                             onSourcesLoaded: async (sources) => {
                                 const current = await getAgentRun(run.id);
@@ -411,7 +421,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     sourceChanged ? error.message : completedAnalysis ? "参考图片暂时无法读取，可重试后继续这次创作。" : "无法可靠分析参考图，任务已暂停等待复核。",
                     false,
                     undefined,
-                    error instanceof EcommerceVisualAnalysisError && error.failure ? { visualAnalysisFailure: error.failure, stageTimings: { analysisStartedAt, analysisCompletedAt: Date.now() } } : {},
+                    error instanceof EcommerceVisualAnalysisError && error.failure ? { visualAnalysisFailure: error.failure, stageTimings: { analysisAttempts, planningAttempts, analysisStartedAt, analysisCompletedAt: Date.now() } } : {},
                 );
                 return;
             }
@@ -437,7 +447,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 referenceCheckpoint,
                 ...(purposeDecision ? { referenceDecision: purposeDecision } : {}),
                 modelRouteSnapshots: { vision_analysis: visionRouteSnapshot, image_generation: imageGenerationRole.snapshot, quality_check: qualityCheckRole?.snapshot },
-                stageTimings: { analysisStartedAt, analysisCompletedAt, ...planningTimings },
+                stageTimings: { analysisAttempts, planningAttempts, analysisStartedAt, analysisCompletedAt, ...planningTimings },
             });
             if (
                 !(await updateAgentRunById(
@@ -520,12 +530,23 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             }
             planningTimings.planningStartedAt = Date.now();
             const planningRun = await getAgentRun(run.id);
-            if (!planningRun || !(await updateAgentRunById(run.id, { ecommerceSnapshot: { ...planningRun.ecommerceSnapshot!, stageTimings: { analysisStartedAt, analysisCompletedAt, ...planningTimings } } }, undefined, ["running"], executionId))) return;
+            if (
+                !planningRun ||
+                !(await updateAgentRunById(
+                    run.id,
+                    { ecommerceSnapshot: { ...planningRun.ecommerceSnapshot!, stageTimings: { analysisAttempts, planningAttempts, analysisStartedAt, analysisCompletedAt, ...planningTimings } } },
+                    undefined,
+                    ["running"],
+                    executionId,
+                ))
+            )
+                return;
             const planning = await planEcommerceEdit(
                 {
                     origin,
                     cookie,
                     userId: claimed.userId,
+                    attempts: planningAttempts,
                     requestId: claimed.planningRequestId || claimed.id,
                     planningInput,
                     sources,
@@ -588,7 +609,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 },
                 compilerVersion: ecommerceExecution.compilerVersion,
                 ...(purposeDecision ? { referenceDecision: purposeDecision } : {}),
-                stageTimings: { analysisStartedAt, analysisCompletedAt, ...planningTimings },
+                stageTimings: { analysisAttempts, planningAttempts, analysisStartedAt, analysisCompletedAt, ...planningTimings },
                 createdAt: Date.now(),
             });
             const planned = await updateAgentRunById(
@@ -783,6 +804,9 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     executionId: undefined,
                     failure: toSafeGenerationErrorMessage(failure, "Agent 执行失败"),
                     failureStage,
+                    ...(planningAttempts.length && latest.ecommerceSnapshot && !latest.ecommerceSnapshot.stageTimings?.planningCompletedAt
+                        ? { ecommerceSnapshot: { ...latest.ecommerceSnapshot, stageTimings: { ...latest.ecommerceSnapshot.stageTimings, planningAttempts, planningCompletedAt: Date.now() } } }
+                        : {}),
                     candidateFailures: candidateFailures.length ? candidateFailures : undefined,
                     timings: { ...(latest.timings || { requestAcceptedAt: latest.createdAt }), runCompletedAt: Date.now() },
                 },

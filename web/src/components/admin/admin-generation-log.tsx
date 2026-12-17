@@ -138,7 +138,13 @@ export function GenerationLogDetail({ log: initialLog, canManage = false }: { lo
             <GenerationLogRequestTimings log={log} />
             {log.ecommerceTrace ? <EcommerceGenerationTraceSection trace={log.ecommerceTrace} /> : null}
             {!preGeneration ? <GenerationLogResultSection log={log} /> : null}
-            <GenerationLogEvaluationSection key={log.id} logId={log.id} canManage={canManage} refreshVersion={refreshVersion} />
+            <GenerationLogEvaluationSection
+                canCompare={log.kind === "image" && log.status === "success" && log.assets.length > 0 && Boolean(log.requestSnapshot?.userPrompt)}
+                key={log.id}
+                logId={log.id}
+                canManage={canManage}
+                refreshVersion={refreshVersion}
+            />
             {snapshot?.slots.some((slot) => slot.attempts?.length) ? (
                 <details>
                     <summary className="cursor-pointer text-sm font-semibold">渠道尝试与计费</summary>
@@ -242,7 +248,7 @@ function GenerationLogRequestTimings({ log }: { log: StoredGenerationLog }) {
 }
 
 function GenerationLogReferences({ references }: { references: GenerationLogReferenceSnapshot[] }) {
-    const purposeLabels: Record<string, string> = { edit_target: "编辑目标", product_identity: "商品身份", style: "风格参考", lighting: "光线参考", composition: "构图参考" };
+    const purposeLabels: Record<string, string> = { edit_target: "编辑目标", product_identity: "商品身份", style: "风格参考", lighting: "光线参考", composition: "构图参考", structure: "商品结构", opening_state: "开合状态", camera_angle: "拍摄角度" };
     return (
         <section>
             <div className="mb-2 text-sm font-semibold text-stone-950 dark:text-stone-100">参考素材与用途</div>
@@ -288,6 +294,24 @@ function GenerationLogReferences({ references }: { references: GenerationLogRefe
     );
 }
 
+function ImageChannelDetails({ data }: { data: NonNullable<import("@/lib/generation-log-snapshot").GenerationLogAttemptSnapshot["channelEvidence"]> }) {
+    const missing = "未回传";
+    const mismatch = new Set([data.requestModel, data.responseModel, data.imageModel].filter(Boolean)).size > 1;
+    return (
+        <div>
+            <div>
+                请求模型 {data.requestModel || missing} · 顶层 {data.responseModel || missing} · 单图 {data.imageModel || missing}
+                {mismatch ? " · 模型待核对" : ""}
+            </div>
+            <div>
+                质量（请求 → 返回） {data.requestQuality || missing} → {data.responseQuality || missing}
+            </div>
+            <div>
+                尺寸（请求 → 原生 → 存储） {data.requestSize || missing} → {data.nativeSize || missing} → {data.storedSize || missing}
+            </div>
+        </div>
+    );
+}
 function GenerationLogAttempts({ slots }: { slots: GenerationLogSlotSnapshot[] }) {
     return (
         <section>
@@ -306,7 +330,7 @@ function GenerationLogAttempts({ slots }: { slots: GenerationLogSlotSnapshot[] }
                                     <div className="font-medium">
                                         第 {attempt.attemptNo} 次尝试 · {attempt.model} · {attempt.status === "succeeded" ? "成功" : attempt.status === "failed" ? "失败" : "执行中"}
                                     </div>
-                                    {attempt.channelId ? <div>渠道：{attempt.channelId}</div> : null}
+                                    {attempt.channelEvidence && <ImageChannelDetails data={attempt.channelEvidence} />} {attempt.channelId ? <div>渠道：{attempt.channelId}</div> : null}
                                     <div>
                                         {formatTraceTime(attempt.startedAt)}
                                         {attempt.completedAt !== undefined ? ` → ${formatTraceTime(attempt.completedAt)} · ${formatAdminLogDuration(attempt.completedAt - attempt.startedAt)}` : ""}
@@ -384,6 +408,12 @@ function TraceStage({ stage }: { stage: EcommerceGenerationTraceStage }) {
             <div className="mt-2 pl-6 text-xs text-stone-500 dark:text-stone-400">
                 开始：{stage.startedAt === undefined ? "未知" : formatTraceTime(stage.startedAt)} · 结束：{stage.completedAt === undefined ? "未知" : formatTraceTime(stage.completedAt)} · 耗时：{measuredDuration(stage.startedAt, stage.completedAt)}
             </div>
+            {stage.attempts?.map((attempt, index) => (
+                <div key={index} className="mt-1 pl-6 text-xs tabular-nums text-stone-500 dark:text-stone-400">
+                    第 {index + 1} 次 · {attempt.variant === "repair" ? "结构修复" : attempt.variant} · {formatTraceTime(attempt.startedAt)} – {formatTraceTime(attempt.completedAt)} · {measuredDuration(attempt.startedAt, attempt.completedAt)} ·{" "}
+                    {{ success: "成功", failed: "失败", http: "接口错误", transport: "传输错误", "invalid-structure": "结构校验失败", "request-budget": "请求超限" }[attempt.outcome]}
+                </div>
+            ))}
             <details className="mt-2 pl-6">
                 <summary className="cursor-pointer select-none text-xs font-medium text-stone-600 dark:text-stone-300">结构化输出</summary>
                 <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all border-l-2 border-stone-200 bg-stone-50 px-3 py-2 text-xs leading-5 text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200">

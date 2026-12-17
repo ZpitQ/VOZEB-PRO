@@ -38,11 +38,22 @@ describe("ecommerce edit planner", () => {
         input.referenceDecision.appliedCues.push({ assetId: "light", purpose: "style", cueIds: ["style"] }, { assetId: "composition", purpose: "style", cueIds: ["style"] });
         mockedRequest.mockRejectedValue(new Error("captured four reference contract"));
         await expect(planEcommerceEdit(input, analysis, plannerRole([candidate("planner")]))).rejects.toThrow("captured four reference contract");
+        expect(mockedRequest.mock.calls[0][0].tool?.parameters).not.toHaveProperty("properties.visibleStructure");
         expect(mockedRequest.mock.calls[0][0].tool?.parameters).toMatchObject({
             properties: { source: { properties: { sceneReferenceIds: { minItems: 3, maxItems: 3, items: { enum: ["scene", "light", "composition"] } } } }, referenceUses: { minItems: 4, maxItems: 4 } },
         });
     });
 
+    it.each(["调整自然光亮度", "改成正面视角", "把面料换成亚麻材质"])("keeps evidence checks for %s", (request) => {
+        const { input, analysis, plan } = productPurposeFixture(`参考图片1风格，${request}`);
+        expect(() => normalizePlannedEdit({ ...plan, photography: photographyFacts() }, input, analysis, "planner-model")).toThrow("缺少可信的原图摄影事实");
+    });
+    it("drops unsolicited photography for a local correction without dropping the request", () => {
+        const { input, analysis, plan } = productPurposeFixture("参考图片1风格，只把图片2左侧抱枕改绿，保持原机位");
+        const result = normalizePlannedEdit({ ...plan, photography: photographyFacts() }, input, analysis, "planner-model");
+        expect(result?.photography).toBeUndefined();
+        expect(result?.delta.requestedChanges).toContain(input.planningInput.userRequest);
+    });
     it("keeps a product detail as a semantic reference without forcing its original framing", () => {
         const { input, analysis, plan } = productPurposeFixture("参考图片1风格，修改图片2背景");
         analysis.references.find((reference) => reference.assetId === "product")!.contentType = "product_detail";

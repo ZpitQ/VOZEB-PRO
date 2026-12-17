@@ -498,7 +498,7 @@ async function qualityCheckMessages(input: EcommerceQualityCheckRequest, prepare
     }
     content.unshift({ type: "text", text: JSON.stringify({ imageSources: evidence.images, rule: "区域坐标必须以实际sourceSize原像素为基准；qaOnlyCrop只是内部局部证据，不是新的基线或生图参考。" }) });
     const photographyRules = input.plan.photography
-        ? "摄影字段是本轮目标，不是观察答案。protected_material 必须独立比较实际基线与结果的木纹方向与尺度、织物尺度、粗糙度与光泽、颜色；不能为了摄影目标改变材质。composition_lighting 检查主光方向与面积、补光、白平衡、接触阴影、主体明度层次、留白与空间纵深；scene_intent 检查本轮空间和风格目标。局部光影融合只能发生在允许区域，禁止全图染黄或新增未请求的灯具。看不清或无法验收时返回 not_applicable，不能写 passed；所有硬失败优先于摄影审美。"
+        ? "摄影字段是本轮目标，不是观察答案。protected_material 必须独立比较实际基线与结果的可见纹理方向与尺度、粗糙度与光泽、颜色；不能为了摄影目标改变材质。composition_lighting 检查主光方向与面积、补光、白平衡、接触阴影、主体明度层次、留白与空间纵深；scene_intent 检查本轮空间和风格目标。局部光影融合只能发生在允许区域，禁止全图染黄或新增未请求的灯具。看不清或无法验收时返回 not_applicable，不能写 passed；所有硬失败优先于摄影审美。"
         : "";
     return {
         evidence,
@@ -507,7 +507,7 @@ async function qualityCheckMessages(input: EcommerceQualityCheckRequest, prepare
                 role: "system" as const,
                 content:
                     (independent
-                        ? "你是电商结果验收模型。必须调用 check_ecommerce_results。先独立观察实际主基线、可用原商品锚点及各结果整图/内部裁片，不把分析或计划当答案。家具即使位于scene中仍需检查身份、结构、材质、颜色和非目标变化，不能按图片role把硬项整体N/A。baselineObservation、productAnchorObservation（有锚点时）和各result.observation的 readable 表示实际图像整体是否足以进行独立视觉检查，不表示图片中有无可阅读文字。清楚的无文字、无 Logo 商品或场景图可以为 true；文字状态分别由 logo 和 packagingText 表达。实际内容不可访问、损坏、严重模糊或不足以检查时为 false，不得猜测。true 不保证每个局部细节都可确认，局部遮挡或文字模糊仍使用对应 uncertain/unreadable；true 不等于一致性通过，结构、材质、身份和其他硬项仍须独立判断。可见抽屉/柜门/把手/腿只根据图片独立计数，遮挡或不确定时count=null、certainty=uncertain；同一物体跨图使用稳定objectId。Logo/包装文字分别判断absent、readable、unreadable或uncertain；不可读不等于没有。商品身份、结构、受保护颜色材质、非法范围是硬项，构图、摄影光线和场景意图是软项；审美不能抵消硬失败。unmodified_region不能凭图感证明像素不变，确定性证据由服务端验算。reason只写简短事实。"
+                        ? "你是电商结果验收模型。必须调用 check_ecommerce_results。先独立观察实际主基线、可用原商品锚点及各结果整图/内部裁片，不把分析或计划当答案。家具即使位于scene中仍需检查身份、结构、材质、颜色和非目标变化，不能按图片role把硬项整体N/A。baselineObservation、productAnchorObservation（有锚点时）和各result.observation的 readable 表示实际图像整体是否足以进行独立视觉检查，不表示图片中有无可阅读文字。清楚的无文字、无 Logo 商品或场景图可以为 true；文字状态分别由 logo 和 packagingText 表达。实际内容不可访问、损坏、严重模糊或不足以检查时为 false，不得猜测。true 不保证每个局部细节都可确认，局部遮挡或文字模糊仍使用对应 uncertain/unreadable；true 不等于一致性通过，结构、材质、身份和其他硬项仍须独立判断。按图中实际可见的对象位置和部件分别独立计数，不汇总不同实例，遮挡或不确定时count=null、certainty=uncertain；同一物体跨图使用稳定objectId。Logo/包装文字分别判断absent、readable、unreadable或uncertain；不可读不等于没有。商品身份、结构、受保护颜色材质、非法范围是硬项，构图、摄影光线和场景意图是软项；审美不能抵消硬失败。unmodified_region不能凭图感证明像素不变，确定性证据由服务端验算。reason只写简短事实。"
                         : "你是电商结果验收模型。必须调用 check_ecommerce_results，并为每个 resultId 返回全部八项检查。商品或场景中的受保护家具仍需检查身份、外形、颜色材质与比例视角；审美不能抵消硬失败。reason 只写简短事实，不输出推理过程。") +
                     photographyRules,
             },

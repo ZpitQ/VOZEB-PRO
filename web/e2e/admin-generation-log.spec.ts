@@ -38,7 +38,7 @@ test("administrator inspects actual delivery versions, timings and separate eval
     let completed = false;
     let detailReads = 0;
     let listReads = 0;
-    const unexpected: string[] = [];
+    const writesAndGenerationRequests: string[] = [];
     const summary = (): PublicImageEnhancement => ({
         id: "fixture-enhancement",
         imageTaskId: "fixture-image-task",
@@ -124,7 +124,7 @@ test("administrator inspects actual delivery versions, timings and separate eval
     });
     page.on("request", (outbound) => {
         const pathname = new URL(outbound.url()).pathname;
-        if ((pathname.startsWith("/api/") && outbound.method() !== "GET") || /^\/api\/(?:image-tasks|image-enhancements|workers|ai)(?:\/|$)/.test(pathname)) unexpected.push(`${outbound.method()} ${pathname}`);
+        if ((pathname.startsWith("/api/") && outbound.method() !== "GET") || /^\/api\/(?:image-tasks|image-enhancements|workers|ai)(?:\/|$)/.test(pathname)) writesAndGenerationRequests.push(`${outbound.method()} ${pathname}`);
     });
     await page.route(/\/api\/admin\/generation-logs(?:\?.*)?$/, (route) => {
         if (route.request().method() !== "GET") return route.fulfill({ status: 405 });
@@ -232,6 +232,7 @@ test("administrator inspects actual delivery versions, timings and separate eval
     const outcome = modal.getByRole("region", { name: "交付与评价摘要", exact: true });
     await expect(outcome.getByText("技术检查", { exact: true }).locator("..")).toContainText("通过");
     await expect(outcome.getByText("视觉评价", { exact: true }).locator("..")).toContainText("未执行");
+    await expect(modal.getByRole("button", { name: "视觉检查与对比", exact: true })).toBeEnabled();
     const evaluations = modal.getByRole("region", { name: "用户反馈与AI流程复盘", exact: true });
     await expect(evaluations).toContainText("用户反馈：未知，尚未记录");
     const report = evaluations.getByRole("article");
@@ -275,9 +276,24 @@ test("administrator inspects actual delivery versions, timings and separate eval
     await expect(modal.getByText("成功 3 / 失败 0 / 共 3", { exact: true })).toBeVisible();
     expect(await modal.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("admin-enhancement-log-dark.png"), fullPage: true });
+    expect(writesAndGenerationRequests).toEqual([]);
+    const ids: string[] = [];
+    await page.route("**/fixture-admin-log/evaluations", (route) => {
+        ids.push(route.request().postDataJSON().requestId);
+        return ids.length === 1 ? route.fulfill({ contentType: "text/html", body: "<html>timeout</html>" }) : route.fulfill({ json: { code: 0, data: { evaluation: latestReview } } });
+    });
+    const compare = evaluations.getByRole("button", { name: "视觉检查与对比", exact: true });
+    await compare.click();
+    await expect(evaluations).toContainText("未收到完整的复盘结果");
+    await expect(compare).toBeDisabled();
+    await evaluations.getByRole("button", { name: "检查原请求" }).click();
+    await expect(compare).toBeEnabled();
+    expect(ids[0]).toBeTruthy();
+    expect(ids).toEqual([ids[0], ids[0]]);
     await page.keyboard.press("Escape");
     await expect(modal).not.toBeVisible();
-    expect(unexpected).toEqual([]);
+    const evaluationPost = "POST /api/admin/generation-logs/fixture-admin-log/evaluations";
+    expect(writesAndGenerationRequests).toEqual([evaluationPost, evaluationPost]);
 });
 
 test("administrator transcribes feedback durably and a read-only administrator cannot change it", async ({ page, request, browser }, info) => {
@@ -351,6 +367,7 @@ test("administrator transcribes feedback durably and a read-only administrator c
         const readOnlyFeedback = readOnlyModal.getByRole("region", { name: "用户反馈与AI流程复盘", exact: true });
         await expect(readOnlyFeedback.getByRole("article")).toContainText(userMessage);
         await expect(readOnlyFeedback.getByRole("button", { name: "保存用户反馈", exact: true })).toHaveCount(0);
+        await expect(readOnlyFeedback.getByRole("button", { name: "视觉检查与对比", exact: true })).toHaveCount(0);
         await expect(readOnlyFeedback.getByRole("button", { name: "手动 AI 流程复盘", exact: true })).toHaveCount(0);
         const deniedFeedback = await reader.request.post(`/api/admin/generation-logs/${logId}/evaluations`, { data: { kind: "feedback", requestId: randomUUID(), sentiment: "satisfied", message: "只读账号不能写入" } });
         expect(deniedFeedback.status()).toBe(403);

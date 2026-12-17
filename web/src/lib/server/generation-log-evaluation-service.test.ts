@@ -4,7 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { writeJsonDataFile } from "./data-adapter";
+import sharp from "sharp";
+import type { StoredGenerationLog } from "./generation-log-types";
+import { readJsonDataFile, writeJsonDataFile } from "./data-adapter";
 import { getGenerationLogEvaluation, listGenerationLogEvaluations } from "./generation-log-evaluation-store";
 import { evaluateGenerationLog, parseGenerationLogEvaluationInput } from "./generation-log-evaluation-service";
 
@@ -26,6 +28,13 @@ beforeEach(async () => {
     requests = [];
     report = { outcome: "insufficient_evidence", summary: "未取得用户原话和反馈，不能判断需求满足程度。", limitations: ["原话缺失"], issues: [] };
     server = createServer(async (req, res) => {
+        if (req.url?.startsWith("/api/reference-assets/chair")) {
+            const bytes = await sharp({ create: { width: 32, height: 32, channels: 3, background: "white" } })
+                .png()
+                .toBuffer();
+            res.writeHead(200, { "content-type": "image/png" }).end(bytes);
+            return;
+        }
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(chunk);
         requests.push({ body: JSON.parse(Buffer.concat(chunks).toString("utf8")), cookie: req.headers.cookie, model: req.headers["x-vozeb-pro-logical-model"] as string });
@@ -75,6 +84,48 @@ afterEach(async () => {
 });
 
 describe("manual generation log review", () => {
+    it.each(["通过", "缺陷", "不可判断", "错误引用"])("compares stored images exactly once and checks evidence for %s", async (verdict) => {
+        const db = await readJsonDataFile<{ version: number; logs: StoredGenerationLog[] }>("generation-logs.json", { version: 1, logs: [] });
+        const png = async (background: string) =>
+            "data:image/png;base64," +
+            (
+                await sharp({ create: { width: 32, height: 32, channels: 3, background } })
+                    .png()
+                    .toBuffer()
+            ).toString("base64");
+        const original = await png("white");
+        const delivered = await png("blue");
+        db.logs[0].assets = [{ type: "image", url: delivered }];
+        db.logs[0].requestSnapshot = { version: 1, userPrompt: "只改右侧椅子", parameters: {}, references: [{ id: "chair", kind: "image", name: "chair", mimeType: "image/png", url: "/api/reference-assets/chair", purposes: ["edit_target"] }], slots: [] };
+        await writeJsonDataFile("generation-logs.json", db);
+        report = {
+            checks: ["指令完成度", "画面合理性", "未授权变化"].map((category) => ({
+                category,
+                verdict: verdict === "错误引用" ? "通过" : verdict,
+                location: "右侧",
+                expected: "蓝色",
+                observed: "蓝色椅子",
+                evidenceIds: ["ref:1", verdict === "错误引用" ? "result:99" : "result:1"],
+            })),
+        };
+        const input = { logId: "log", actor, action: parseGenerationLogEvaluationInput({ ...action, mode: "visual" }), origin, cookie: "session=admin" };
+        const result = await evaluateGenerationLog(input);
+        expect(await evaluateGenerationLog(input)).toEqual(result);
+        expect(requests).toHaveLength(1);
+        expect(JSON.stringify(requests[0].body)).toContain(original);
+        expect(JSON.stringify(requests[0].body)).toContain(delivered);
+        expect(JSON.stringify(result)).not.toContain("data:image");
+        expect(result).toMatchObject(
+            verdict === "错误引用"
+                ? { status: "failed", review: { refunded: true } }
+                : { status: "completed", review: { mode: "visual", report: { outcome: verdict === "通过" ? "no_issue_observed" : verdict === "缺陷" ? "issues_found" : "insufficient_evidence" } } },
+        );
+    });
+    it("archives unavailable visual evidence without billing or claiming a pass", async () => {
+        const result = await evaluateGenerationLog({ logId: "log", actor, action: parseGenerationLogEvaluationInput({ ...action, mode: "visual" }), origin, cookie: "session=admin" });
+        expect(result).toMatchObject({ status: "failed", review: { mode: "visual", error: expect.stringContaining("交付图") } });
+        expect(requests).toHaveLength(0);
+    });
     it("archives an immutable review, charges the triggering admin, and reuses concurrent or repeated requests", async () => {
         const input = { logId: "log", actor, action, origin, cookie: "session=admin" };
         await Promise.all([evaluateGenerationLog(input), evaluateGenerationLog(input)]);

@@ -5,6 +5,19 @@ import { ecommerceReferenceReviewMessage, resolveEcommerceReferenceDecision } fr
 import { normalizeEcommerceVisualAnalysis, type EcommerceVisualReferenceV4 } from "./ecommerce-visual-analysis";
 
 describe("ecommerce reference purpose preparation", () => {
+    it.each([
+        ["打开的样子", "opening_state"],
+        ["柜体结构", "structure"],
+        ["拍摄角度", "camera_angle"],
+    ] as const)("binds only the requested %s even with attachment prefixes", (label, facet) => {
+        const input = planning(`图片1 图片2 把图一中间的柜门打开，参考图二的${label}`);
+        const aux = reference("b");
+        aux.cues.push({ id: "specific", facet, description: label, confidence: "high" });
+        const decision = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [reference("a"), aux]) });
+        expect(decision.editTargetId).toBe("a");
+        expect(decision.bindings.find((item) => item.assetId === "b")?.purposes).toEqual([facet]);
+        expect(decision.appliedCues).toEqual([{ assetId: "b", purpose: facet, cueIds: ["specific"] }]);
+    });
     it("freezes mixed-type aliases by deduplicated current-run IDs despite same titles and fallback assets", () => {
         const input = buildEcommercePlanningInput(
             { userId: "user", conversationId: "conversation", surface: "chat", prompt: "参考图片1的光线和风格，修改图片2", referencedAssetIds: ["audio", "b", "b", "a"] },
@@ -99,6 +112,16 @@ describe("ecommerce reference purpose preparation", () => {
         });
         expect(analysis.references[0]).toMatchObject({ confidence: "medium", sceneFacts: null, visualEvidence: { completeScene: false } });
         expect(analysis.references[0]).not.toHaveProperty("photographyFacts");
+    });
+
+    it.each(["图片1 只将左侧抱枕改为绿色，光照保持不变", "@图片1 移除右侧花瓶", "图片1 只调整光线，构图不变"])("uses a single attachment as the edit target: %s", (prompt) => {
+        const input = planning(prompt, ["a"]);
+        const scene = {
+            ...reference("a", "interior_scene"),
+            sceneFacts: { space: "living room", composition: "front", lighting: "daylight" },
+            visualEvidence: { whiteBackground: false, transparentBackground: false, isolatedSubject: false, completeScene: true },
+        };
+        expect(resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [scene]) })).toMatchObject({ state: "resolved", editTargetId: "a", bindings: [{ purposes: ["edit_target"] }] });
     });
 
     it("lets a single image provide edit target and product identity without collapsing its purposes", () => {

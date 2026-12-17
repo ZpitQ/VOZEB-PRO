@@ -10,7 +10,7 @@ type AiReview = Extract<GenerationLogEvaluation, { kind: "ai_review" }>;
 const sentiments = { satisfied: "满意", partly_satisfied: "部分满意", unsatisfied: "不满意" };
 const outcomes = { no_issue_observed: "记录中未发现流程问题", issues_found: "发现可改进项", insufficient_evidence: "证据不足" };
 
-export function GenerationLogEvaluationSection({ logId, canManage, refreshVersion = 0 }: { logId: string; canManage: boolean; refreshVersion?: number }) {
+export function GenerationLogEvaluationSection({ logId, canManage, canCompare, refreshVersion = 0 }: { canCompare: boolean; logId: string; canManage: boolean; refreshVersion?: number }) {
     const [records, setRecords] = useState<GenerationLogEvaluation[]>([]);
     const [selectedReviewId, setSelectedReviewId] = useState<string>();
     const [loaded, setLoaded] = useState(false);
@@ -49,7 +49,11 @@ export function GenerationLogEvaluationSection({ logId, canManage, refreshVersio
                 setMessage("");
             }
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "保存评价失败");
+            if (action.kind === "ai_review" && (cause instanceof SyntaxError || cause instanceof TypeError)) {
+                setError("未收到完整的复盘结果。请点击「检查原请求」查询进度，无需重新发起。");
+            } else {
+                setError(cause instanceof Error ? cause.message : "保存评价失败");
+            }
         } finally {
             setBusy(false);
         }
@@ -93,6 +97,14 @@ export function GenerationLogEvaluationSection({ logId, canManage, refreshVersio
                         </Button>
                         <span className="text-xs text-stone-500 dark:text-stone-400">使用后台默认文本模型，消耗当前管理员的文本积分；分析文字与元数据，未查看图片。暂不开定时。</span>
                     </div>
+                    {canCompare ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button size="small" disabled={!loaded || busy || Boolean(retryAction)} onClick={() => void submit({ kind: "ai_review", mode: "visual", requestId: crypto.randomUUID() })}>
+                                视觉检查与对比
+                            </Button>
+                            <span className="text-xs text-stone-500 dark:text-stone-400">将本轮参考图和交付图发给视觉检查模型，消耗当前管理员积分。仅留档，不重画。</span>
+                        </div>
+                    ) : null}
                 </>
             ) : null}
             {error ? (
@@ -119,13 +131,14 @@ export function GenerationLogEvaluationSection({ logId, canManage, refreshVersio
                                 {reviews.map((item, index) => (
                                     <option key={item.id} value={item.id}>
                                         {index === 0 ? "最新 · " : ""}
+                                        {item.review.mode === "visual" ? "视觉 · " : ""}
                                         {evaluationTime(item.createdAt)} · {item.actorName}
                                     </option>
                                 ))}
                             </select>
                         ) : null}
                     </div>
-                    {!canManage ? <p className="text-sm text-stone-600 dark:text-stone-400">仅分析文字与元数据，未查看图片。</p> : null}
+                    {!canManage && selectedReview.review.mode !== "visual" ? <p className="text-sm text-stone-600 dark:text-stone-400">仅分析文字与元数据，未查看图片。</p> : null}
                     <GenerationLogReview key={selectedReview.id} item={selectedReview} />
                 </div>
             ) : null}
@@ -154,7 +167,8 @@ function GenerationLogReview({ item }: { item: AiReview }) {
         <article className="space-y-3 rounded-lg border border-stone-200 p-4 text-sm dark:border-stone-800">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <h5 className="text-base font-semibold">
-                    {status}
+                    {item.review.mode === "visual" ? "视觉检查 · " : ""}
+                    {item.review.mode === "visual" && report?.outcome === "no_issue_observed" ? "未见明显缺陷" : status}
                     {report?.issues.length ? ` · ${report.issues.length} 项` : ""}
                 </h5>
                 <div className="text-stone-600 dark:text-stone-400">
@@ -167,6 +181,16 @@ function GenerationLogReview({ item }: { item: AiReview }) {
             </Button>
             {expanded ? (
                 <div className="space-y-4 border-t border-stone-200 pt-4 dark:border-stone-800">
+                    {report?.checks?.map((check, index) => (
+                        <div key={index} className="space-y-1 break-words text-sm">
+                            <h6 className="font-semibold">
+                                {check.verdict} · {check.category} · {check.location}
+                            </h6>
+                            <p>期望　{check.expected}</p>
+                            <p>观察　{check.observed}</p>
+                            <p className="text-xs text-stone-500 dark:text-stone-400">证据　{check.evidenceIds.join("、")}</p>
+                        </div>
+                    ))}
                     {report?.issues.map((issue, index) => (
                         <div key={index} className="space-y-2 border-l-2 border-stone-200 pl-3 text-xs leading-7 dark:border-stone-700">
                             <h6 className="font-semibold">{issue.category}</h6>

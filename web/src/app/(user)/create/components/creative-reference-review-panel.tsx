@@ -5,7 +5,16 @@ import { useRef, useState } from "react";
 import type { CreativeReferenceRecovery, CreativeReferenceReview, EcommerceReferencePurpose } from "@/lib/creative-runtime-contract";
 import { imagePreviewUrl } from "@/lib/media-image-url";
 
-const purposeLabels: Record<EcommerceReferencePurpose, string> = { edit_target: "修改这张图", product_identity: "保留商品身份", style: "参考风格", lighting: "参考光线", composition: "参考构图" };
+const purposeLabels: Record<EcommerceReferencePurpose, string> = {
+    edit_target: "修改这张图",
+    product_identity: "保留商品身份",
+    style: "参考风格",
+    lighting: "参考光线",
+    composition: "参考构图",
+    structure: "商品结构",
+    opening_state: "开合状态",
+    camera_angle: "拍摄角度",
+};
 
 export function CreativeReferenceReviewPanel({ runId, review, onRecover }: { runId: string; review: CreativeReferenceReview; onRecover: (runId: string, recovery: CreativeReferenceRecovery) => Promise<void> }) {
     const [target, setTarget] = useState(() => review.assets.find((asset) => asset.purposes.includes("edit_target") && asset.allowedPurposes.includes("edit_target"))?.assetId || review.inheritedEditTarget?.assetId);

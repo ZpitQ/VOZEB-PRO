@@ -493,29 +493,30 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
     });
 }
 
-test("nano-full-image:完整商品参考通过真实HTTP直接生成且不带蒙版", async ({ page, request }) => {
-    const settings = e2eSettingsPatch();
-    const upstream = "nano-banana-2";
-    for (const channel of settings.systemChannels) {
-        channel.models = [...channel.models, upstream];
-        channel.advancedConfig.modelCapabilities = { ...channel.advancedConfig.modelCapabilities, [upstream]: "image" };
-        channel.advancedConfig.modelConfigs = { ...channel.advancedConfig.modelConfigs, [upstream]: channel.advancedConfig.modelConfigs["gpt-image-2.5-flare"] };
-    }
-    settings.logicalModels = settings.logicalModels.map((model) => (model.id === "e2e-ecommerce-image" ? { ...model, bindings: model.bindings.map((binding) => ({ ...binding, upstreamModel: upstream })) } : model));
-    settings.modelPointCosts[upstream] = 0;
-    expect((await request.patch("/api/admin/settings", { data: settings })).ok()).toBe(true);
-    const golden = cases[0];
-    const created = await submitProductScene(page, golden);
-    const run = await waitForRun(request, created.runId, "completed");
-    expect(run.assetIds).toHaveLength(1);
-    await expectProductResult(page);
-    const state = await protocolFixtureState(request);
-    const images = state.requests.filter((item) => item.method === "POST" && item.path.endsWith("/images/edits"));
-    expect(images).toHaveLength(1);
-    expect(images[0]).toMatchObject({ model: upstream, hasMask: false, imageInputs: [{ sha256: golden.fixtureSha256 }] });
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expectProductResult(page);
-});
+for (const upstream of ["nano-banana-2", "gpt-image-2.6-sunburst"]) {
+    test(`${upstream === "nano-banana-2" ? "nano" : "sunburst"}-full-image:完整商品参考通过真实HTTP直接生成且不带蒙版`, async ({ page, request }) => {
+        const settings = e2eSettingsPatch();
+        for (const channel of settings.systemChannels) {
+            channel.models = [...channel.models, upstream];
+            channel.advancedConfig.modelCapabilities = { ...channel.advancedConfig.modelCapabilities, [upstream]: "image" };
+            channel.advancedConfig.modelConfigs = { ...channel.advancedConfig.modelConfigs, [upstream]: channel.advancedConfig.modelConfigs["gpt-image-2.5-flare"] };
+        }
+        settings.logicalModels = settings.logicalModels.map((model) => (model.id === "e2e-ecommerce-image" ? { ...model, bindings: model.bindings.map((binding) => ({ ...binding, upstreamModel: upstream })) } : model));
+        settings.modelPointCosts[upstream] = 0;
+        expect((await request.patch("/api/admin/settings", { data: settings })).ok()).toBe(true);
+        const golden = cases[0];
+        const created = await submitProductScene(page, golden);
+        const run = await waitForRun(request, created.runId, "completed");
+        expect(run.assetIds).toHaveLength(1);
+        await expectProductResult(page);
+        const state = await protocolFixtureState(request);
+        const images = state.requests.filter((item) => item.method === "POST" && item.path.endsWith("/images/edits"));
+        expect(images).toHaveLength(1);
+        expect(images[0]).toMatchObject({ model: upstream, hasMask: false, imageInputs: [{ sha256: golden.fixtureSha256 }] });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expectProductResult(page);
+    });
+}
 
 for (const golden of regressions.filter((item) => item.scenario === "quality_unavailable")) {
     test(`${golden.caseId}:真实生成先交付再提供可选视觉建议`, async ({ page, request }, testInfo) => {

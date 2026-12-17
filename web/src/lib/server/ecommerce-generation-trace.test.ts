@@ -3,6 +3,17 @@ import { describe, expect, it } from "vitest";
 import { buildEcommerceGenerationTrace, ecommerceImageGenerationTimings, normalizeEcommerceGenerationTrace } from "./ecommerce-generation-trace";
 
 describe("ecommerce generation observability trace", () => {
+    it("keeps submission outcomes but discards untrusted attempt details", () => {
+        const trace = buildEcommerceGenerationTrace({
+            runId: "run",
+            task: { id: "task" } as never,
+            snapshot: { stageTimings: { planningAttempts: [{ variant: "repair", startedAt: 10, completedAt: 25, outcome: "success", body: "private" }] } } as never,
+            imageTaskIds: [],
+            generationStatus: "completed",
+            finalStatus: "completed",
+        });
+        expect(normalizeEcommerceGenerationTrace(JSON.parse(JSON.stringify(trace)))?.stages[1].attempts).toEqual([{ variant: "repair", startedAt: 10, completedAt: 25, outcome: "success" }]);
+    });
     it("preserves measured zero duration and leaves missing historical boundaries unknown", () => {
         const trace = buildEcommerceGenerationTrace({
             runId: "run",

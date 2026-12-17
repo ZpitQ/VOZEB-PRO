@@ -33,7 +33,21 @@ export type GenerationLogReferenceSnapshot = {
     submittedUrl?: string;
 };
 
+export function imageChannelEvidence(input: Record<string, unknown>): Partial<Record<"requestModel" | "responseModel" | "imageModel" | "requestQuality" | "responseQuality" | "requestSize" | "nativeSize" | "storedSize", string>> {
+    const field = (value: unknown) => (typeof value === "string" && /^[a-z0-9._:/-]{1,120}$/i.test(value) ? value : undefined);
+    return {
+        requestModel: field(input.requestModel),
+        responseModel: field(input.responseModel),
+        imageModel: field(input.imageModel),
+        requestQuality: field(input.requestQuality),
+        responseQuality: field(input.responseQuality),
+        requestSize: field(input.requestSize),
+        nativeSize: field(input.nativeSize),
+        storedSize: field(input.storedSize),
+    };
+}
 export type GenerationLogAttemptSnapshot = {
+    channelEvidence?: ReturnType<typeof imageChannelEvidence>;
     attemptNo: number;
     channelId?: string;
     model: string;

@@ -12,7 +12,7 @@ export type CreativeMessageStatus = "running" | "completed" | "failed" | "cancel
 export type CreativeAssetType = "text" | "image" | "video" | "audio";
 export type CreativeAssetStatus = "ready" | "failed" | "deleted";
 
-export const ECOMMERCE_REFERENCE_PURPOSES = ["edit_target", "product_identity", "style", "lighting", "composition"] as const;
+export const ECOMMERCE_REFERENCE_PURPOSES = ["edit_target", "product_identity", "style", "lighting", "composition", "structure", "opening_state", "camera_angle"] as const;
 export type EcommerceReferencePurpose = (typeof ECOMMERCE_REFERENCE_PURPOSES)[number];
 export type CreativeReferenceReview = {
     version: "ecommerce-reference-review.v1";

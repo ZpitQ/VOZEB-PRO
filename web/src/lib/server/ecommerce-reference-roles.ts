@@ -181,7 +181,7 @@ export function resolveSourcesFromEcommerceReferenceDecision(
     if (decisionIds.some((id) => !assetIds.has(id))) return unresolvedSources("invalid_reference_selection");
 
     const sceneReferenceIds = decision.bindings
-        .filter((binding) => binding.purposes.some((purpose) => ["product_identity", "style", "lighting", "composition"].includes(purpose)))
+        .filter((binding) => binding.purposes.some((purpose) => purpose !== "edit_target"))
         .map((binding) => binding.assetId)
         .filter((id) => id !== decision.productAnchorId && id !== decision.currentSceneBaselineId);
     const selectedResult = selectedResults[0];

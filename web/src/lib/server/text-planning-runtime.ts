@@ -38,7 +38,9 @@ type RuntimeState = {
     lastSuccessAt?: number;
 };
 
+export type PlanningAttempt = { variant: TextPlanningSubmission["variant"]; startedAt: number; completedAt: number; outcome: TextPlanningRequestErrorReason | "failed" | "success" };
 export type StructuredTextRequest = {
+    attempts?: PlanningAttempt[];
     origin: string;
     cookie: string;
     candidate: TextPlanningCandidate;
@@ -127,13 +129,18 @@ export async function requestStructuredText(input: StructuredTextRequest): Promi
         for (const [index, prepared] of requests.entries()) {
             const request = prepared === "repair" ? planningProtocolRequest(input.candidate, planningMessages(input, true, validationIssues), "repair") : prepared;
             let submitted = false;
+            let sentAt = 0;
             try {
                 const response = await requestTextProtocol(input, request, () => {
                     submitted = true;
+                    sentAt = Date.now();
                 });
                 if (request.stream) await input.onStreamStart?.();
-                return await readStructuredResponse(input, request, response, startedAt);
+                const result = await readStructuredResponse(input, request, response, startedAt);
+                input.attempts?.push({ variant: request.variant, startedAt: sentAt, completedAt: Date.now(), outcome: "success" });
+                return result;
             } catch (error) {
+                if (submitted) input.attempts?.push({ variant: request.variant, startedAt: sentAt, completedAt: Date.now(), outcome: error instanceof TextPlanningRequestError ? error.reason : "failed" });
                 // A complete proxy 5xx can itself wrap an unknown upstream fetch.
                 if (error instanceof StructuredTextSubmissionRejectedError) throw error;
                 if (input.onBeforeRequest && submitted && (!(error instanceof TextPlanningRequestError) || error.reason === "transport" || (error.reason === "http" && (error.status >= 500 || error.status === 408))))

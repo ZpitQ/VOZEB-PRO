@@ -1,10 +1,11 @@
+import { ECOMMERCE_REFERENCE_PURPOSES } from "@/lib/creative-runtime-contract";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { resolveAgentTaskCount } from "./agent-run-validation";
 
 export const ECOMMERCE_EDIT_PLAN_VERSION = "ecommerce-edit.v5" as const;
 export const ECOMMERCE_EDIT_PLAN_V7_VERSION = "ecommerce-edit.v7" as const;
 export const ECOMMERCE_EDIT_PLAN_V6_VERSION = "ecommerce-edit.v6" as const;
-export const ECOMMERCE_REFERENCE_PURPOSE_VALUES = ["edit_target", "product_identity", "style", "lighting", "composition"] as const;
+export const ECOMMERCE_REFERENCE_PURPOSE_VALUES = ECOMMERCE_REFERENCE_PURPOSES;
 export type EcommerceReferencePurposeValue = (typeof ECOMMERCE_REFERENCE_PURPOSE_VALUES)[number];
 
 export type EcommerceReferenceUse = {
@@ -45,7 +46,7 @@ export const ecommercePhotographySchema = {
 
 export type EcommerceVisibleStructure = {
     objectId: string;
-    feature: "drawers" | "doors" | "handles" | "legs";
+    feature: string;
     count: number | null;
     certainty: "confirmed" | "uncertain";
     evidenceRegion: EcommerceManualRegion;
@@ -55,12 +56,12 @@ export function normalizeEcommerceVisibleStructure(value: unknown): EcommerceVis
     if (!Array.isArray(value)) return null;
     const facts: EcommerceVisibleStructure[] = [];
     for (const item of value) {
-        if (!isRecord(item) || typeof item.objectId !== "string" || !item.objectId.trim() || !["drawers", "doors", "handles", "legs"].includes(String(item.feature))) return null;
+        if (!isRecord(item) || typeof item.objectId !== "string" || !item.objectId.trim() || typeof item.feature !== "string" || !/^[\p{L}\p{N}][\p{L}\p{N} _·-]{0,47}$/u.test(item.feature.trim())) return null;
         if (item.certainty === "confirmed" ? !Number.isSafeInteger(item.count) || (item.count as number) < 0 : item.certainty !== "uncertain" || item.count !== null) return null;
         const region = normalizeManualRegion(item.evidenceRegion);
         if (!region || !Object.values(region).every(Number.isSafeInteger) || region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0) return null;
-        if (facts.some((fact) => fact.objectId === (item.objectId as string).trim() && fact.feature === item.feature)) return null;
-        facts.push({ objectId: item.objectId.trim(), feature: item.feature as EcommerceVisibleStructure["feature"], count: item.count as number | null, certainty: item.certainty as EcommerceVisibleStructure["certainty"], evidenceRegion: region });
+        if (facts.some((fact) => fact.objectId === (item.objectId as string).trim() && fact.feature === String(item.feature).trim())) return null;
+        facts.push({ objectId: item.objectId.trim(), feature: item.feature.trim(), count: item.count as number | null, certainty: item.certainty as EcommerceVisibleStructure["certainty"], evidenceRegion: region });
     }
     return facts;
 }
@@ -71,7 +72,7 @@ export const ecommerceVisibleStructureSchema = {
         type: "object",
         properties: {
             objectId: { type: "string" },
-            feature: { type: "string", enum: ["drawers", "doors", "handles", "legs"] },
+            feature: { type: "string", minLength: 1, maxLength: 48, description: "实际可见的对象位置和部件短名称，仅文字数字和空格，不写指令。不同实例分开记录。" },
             count: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
             certainty: { type: "string", enum: ["confirmed", "uncertain"] },
             evidenceRegion: {
