@@ -177,7 +177,18 @@ describe("generation log task service", () => {
                         status: "failed",
                         taskId: "expired-task",
                         prompt,
-                        attempts: [{ attemptNo: 1, model: "image-model", status: "failed", startedAt: 100, completedAt: 300, pointsCost: 0, pointsRecordId: "free-charge" }],
+                        attempts: [
+                            {
+                                attemptNo: 1,
+                                model: "image-model",
+                                channelEvidence: { requestQuality: "high", responseQuality: "low", requestSize: "1024x1024", nativeSize: "1254x1254", storedSize: "1024x1024", requestModel: "test", responseModel: "top", imageModel: "single" },
+                                status: "failed",
+                                startedAt: 100,
+                                completedAt: 300,
+                                pointsCost: 0,
+                                pointsRecordId: "free-charge",
+                            },
+                        ],
                         billing: { pointsCost: 0, pointsRecordId: "free-charge", refunded: true },
                     },
                 ],
@@ -192,7 +203,12 @@ describe("generation log task service", () => {
             userPrompt: "把桌子改成米色",
             run: { id: "run-one", inputMessageId: "message-one" },
             references: [{ alias: "图片1", providerIndex: 0, sha256: "a".repeat(64) }],
-            slots: [{ attempts: [{ model: "image-model", pointsCost: 0, pointsRecordId: "free-charge" }], billing: { pointsCost: 0, refunded: true } }],
+            slots: [
+                {
+                    attempts: [{ model: "image-model", channelEvidence: { requestQuality: "high", responseQuality: "low", nativeSize: "1254x1254", storedSize: "1024x1024" }, pointsCost: 0, pointsRecordId: "free-charge" }],
+                    billing: { pointsCost: 0, refunded: true },
+                },
+            ],
         });
     });
 

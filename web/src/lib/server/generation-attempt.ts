@@ -2,6 +2,7 @@ import type { LogicalModelCapability } from "@/lib/auth/store";
 import { recordChannelRuntimeFailure, recordChannelRuntimeSuccess } from "./channel-runtime-health";
 
 export type GenerationAttempt = {
+    channelEvidence?: import("@/lib/generation-log-snapshot").GenerationLogAttemptSnapshot["channelEvidence"];
     attemptNo: number;
     channelId?: string;
     model: string;

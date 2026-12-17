@@ -86,7 +86,9 @@ describe("OpenAI image provider over a live compatible fixture", () => {
         };
 
         try {
-            await expect(runOpenAiImageTask(task, "http://internal", "http://public", "", true)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/png;base64,iVBOR/) });
+            await expect(runOpenAiImageTask(task, "http://internal", "http://public", "", true)).resolves.toMatchObject({
+                dataUrl: expect.stringMatching(/^data:image\/png;base64,iVBOR/),
+            });
             expect(fixture.requests).toHaveLength(1);
             expect(fixture.requests[0]).toMatchObject({ method: "POST", path: "/v1/images/generations" });
             expect(fixture.requests[0]?.headers.authorization).toBe("Bearer fixture-key");
@@ -146,7 +148,12 @@ describe("OpenAI image provider over a live compatible fixture", () => {
         }
     });
 
-    it("sends sub2api edits to the native edits endpoint with image_url objects", async () => {
+    it.each([
+        ["gpt-image-1", "high"],
+        ["gpt-image-2.5-sunburst", "high"],
+        ["gpt-image-2.6-sunburst", undefined],
+        ["gpt-image-2.6-flare", undefined],
+    ])("sends native sub2api image_url edits with supported fidelity for %s", async (model, fidelity) => {
         const fixture = createProtocolFixtureServer({ sub2apiImageEdits: true });
         await new Promise<void>((resolve) => fixture.server.listen(0, "127.0.0.1", resolve));
         const address = fixture.server.address();
@@ -160,7 +167,7 @@ describe("OpenAI image provider over a live compatible fixture", () => {
                 baseUrl: origin,
                 apiKey: "fixture-key",
                 apiFormat: "openai",
-                model: "gpt-image-1",
+                model,
                 channelId: "fixture-sub2api",
                 advancedConfig: { ...emptyAdvancedConfig(), protocol: "sub2api", createPath: "/images/generations", supportsReferenceImage: true },
             },
@@ -173,7 +180,8 @@ describe("OpenAI image provider over a live compatible fixture", () => {
             const body = JSON.parse(fixture.requests[0]?.body.toString("utf8") || "{}");
             expect(body.images).toEqual([{ image_url: PNG_DATA_URL }]);
             expect(body.image_urls).toBeUndefined();
-            expect(body.input_fidelity).toBe("high");
+            expect(body.model).toBe(model);
+            expect(body.input_fidelity).toBe(fidelity);
             expect(body.prompt).toContain("source image");
             expect(body.prompt).not.toContain("binary edit mask");
             expect(fixture.requests[0]?.headers["idempotency-key"]).toBe("image-task:image-sub2api-live:attempt:1");
@@ -390,7 +398,7 @@ describe("OpenAI image provider over a live compatible fixture", () => {
                 return;
             }
             response.statusCode = 200;
-            response.end(JSON.stringify({ data: [{ b64_json: PNG_BASE64 }] }));
+            response.end(JSON.stringify({ model: "top", quality: "low", data: [{ model: "single", b64_json: PNG_BASE64 }] }));
         });
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         const address = server.address();
@@ -411,7 +419,10 @@ describe("OpenAI image provider over a live compatible fixture", () => {
         });
 
         try {
-            await expect(runOpenAiJsonImageEditTask(task, `${origin}/v1/images/edits`, origin, "", "high", "1024x1024", "", "b64_json", true)).resolves.toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/png;base64,/) });
+            await expect(runOpenAiJsonImageEditTask(task, `${origin}/v1/images/edits`, origin, "", "high", "1024x1024", "", "b64_json", true)).resolves.toMatchObject({
+                channelEvidence: { requestModel: "gpt-image-1", responseModel: "top", imageModel: "single", requestQuality: "high", responseQuality: "low", requestSize: "1024x1024" },
+                dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+            });
             expect(idempotencyKeys).toEqual(["image-task:image-json-body-billing:attempt:1", "image-task:image-json-body-billing:attempt:1:primary-2"]);
         } finally {
             await new Promise<void>((resolve, reject) => server.close((error?: Error) => (error ? reject(error) : resolve())));

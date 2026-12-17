@@ -119,9 +119,17 @@ export async function imageTaskLogRequestSnapshot(task: ImageTask & Partial<Gene
                 error: status === "failed" ? task.error : undefined,
                 attempts: task.attempts?.map((attempt) => {
                     const current = attempt.attemptNo === (task.attemptNo || task.attempts?.at(-1)?.attemptNo);
+                    const media = current ? task.result : undefined;
+                    const native = media?.canvasEvidence?.nativeSize ?? media?.nativeSource;
+                    const stored = media?.canvasEvidence?.storedSize ?? media;
                     const error = attempt.error || (current && status === "failed" ? task.error : undefined);
                     return {
                         attemptNo: attempt.attemptNo,
+                        channelEvidence: attempt.channelEvidence && {
+                            ...attempt.channelEvidence,
+                            ...(native ? { nativeSize: `${native.width}x${native.height}` } : {}),
+                            ...(stored?.width && stored.height ? { storedSize: `${stored.width}x${stored.height}` } : {}),
+                        },
                         channelId: attempt.channelId,
                         model: attempt.model,
                         status: current && attempt.status === "running" && status !== "pending" ? (status === "success" ? "succeeded" : "failed") : attempt.status,

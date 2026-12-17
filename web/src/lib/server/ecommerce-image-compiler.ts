@@ -3,8 +3,10 @@ import type { ImageProcessingGenerationInput } from "../image-processing/contrac
 import { ecommerceCanvasSize, type EcommerceCanvasConstraint, type EcommerceEditPlan, type EcommerceEditProtection, type EcommercePhotographyPlan, type EcommerceReferenceUse } from "./ecommerce-edit-plan";
 import type { EcommerceRoleCandidate, EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
 
+type GptImageVariant = `gpt-image-2.${number}-${"flare" | "sunburst"}`;
+
 export type EcommerceImageProviderProfile = {
-    profileId: "gpt-image-2.5-flare" | "gpt-image-2.5-sunburst" | "nano-banana-2";
+    profileId: GptImageVariant | "nano-banana-2";
     compilerFamily: "openai-image-2.5" | "nano-banana-2";
     supportsIndependentMask: boolean;
     modelSnapshot: EcommerceRoleRouteSnapshot;
@@ -41,10 +43,14 @@ export function isFullImageEcommerceExecution(execution: EcommerceCompiledImageR
     return execution?.compilerVersion === "ecommerce-openai-image-2.5.v5" || execution?.compilerVersion === "ecommerce-nano-banana-2.v5";
 }
 
+function isGptImageVariant(model: string): model is GptImageVariant {
+    return /^gpt-image-2\.\d+-(flare|sunburst)$/.test(model);
+}
+
 export function resolveEcommerceImageProviderProfile(snapshot: EcommerceRoleRouteSnapshot): EcommerceImageProviderProfile | null {
     if (snapshot.logicalRole !== "image_generation" || snapshot.capability !== "image") return null;
     const model = normalizeModelName(snapshot.upstreamModel);
-    if (model === "gpt-image-2.5-flare" || model === "gpt-image-2.5-sunburst") {
+    if (isGptImageVariant(model)) {
         return {
             profileId: model,
             compilerFamily: "openai-image-2.5",
@@ -101,6 +107,7 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
     const canvas = plan.canvas ? { ...plan.canvas, size: { ...plan.canvas.size } } : undefined;
     const prompt = [
         profile.compilerFamily === "openai-image-2.5" ? compileOpenAiPrompt(plan, referenceRoles) : compileNanoBananaPrompt(plan, referenceRoles),
+        ...newScenePhotography(plan),
         ...compilePhotography(plan),
         ...(plan.selectedSkills?.length ? [`执行本轮明确选择的 Skill，且不得突破上述参考用途和保护约束：\n${plan.selectedSkills.map((skill) => skill.instructions).join("\n\n")}`] : []),
         ...(plan.preserve.sourceFraming === "visible_extent" ? ["取景保护：保留原照片已可见的商品范围、拍摄角度与边缘截断，不得补全画面外的商品结构，不得新增或删除可见部件，不得拉伸或再次裁切商品。"] : []),
@@ -140,6 +147,22 @@ function productSceneReferences(plan: EcommerceEditPlan) {
     return uniqueReferences([{ assetId: plan.source.productAnchorId, role: "product" as const }, ...auxiliaryReferences(plan)]);
 }
 
+function newScenePhotography(plan: EcommerceEditPlan): string[] {
+    if (plan.operation !== "product_to_scene" || plan.continuity.parentResultId) return [];
+    const change = plan.delta.requestedChanges.join(" ");
+    if (/白底|白色背景|纯色背景|透明背景|white background|transparent background/i.test(change)) return ["按指定背景交付，保持轮廓与边缘干净，不添加陈设、道具或地平线。"];
+    if (
+        !/(?:放入|置于|融入|放在|摆放|放到|布置|换成|改成|生成|创建|打造|搭建|更换|新增|移到|place|stage|create|render|put|set)[^，。；,;\n]*(?:场景|室内|房间|客厅|卧室|餐厅|书房|厨房|玄关|阳台|浴室|户外|庭院|空间|环境|背景|room|scene|interior|kitchen|outdoor|patio|garden)/i.test(
+            change,
+        )
+    )
+        return [];
+    return [
+        "新场景摄影服从本轮构图和已授权参考。按实际支撑面、接触点、遮挡和统一透视安排尺度、主体占比与留白，避免悬浮、穿插和意外裁切。主光方向、白平衡、接触阴影与环境反射一致，避免高光溢出或暗部糊黑。",
+        "仅按可见材质表现真实纹理尺度与光泽，保留硬质连接与受力关系，柔性表面自然垂坠，透光和反射随实际机位及光源变化。不补造材质、隐藏结构或额外道具。",
+    ];
+}
+
 function compilePhotography(plan: EcommerceEditPlan): string[] {
     const photography = plan.photography;
     if (!photography) return [];
@@ -171,7 +194,7 @@ function mapReferenceUses(referenceRoles: Array<{ assetId: string; role: "produc
     const mapped = referenceRoles.map((reference, providerIndex) => {
         const use = byId.get(reference.assetId);
         if (!use) throw new Error(`参考来源缺少用途绑定：${reference.assetId}`);
-        if (use.purposes.some((purpose) => ["style", "lighting", "composition"].includes(purpose)) && !use.usedCueIds.length) throw new Error(`参考用途缺少已校验的视觉线索：${reference.assetId}`);
+        if (use.purposes.some((purpose) => purpose !== "edit_target" && purpose !== "product_identity") && !use.usedCueIds.length) throw new Error(`参考用途缺少已校验的视觉线索：${reference.assetId}`);
         return { assetId: reference.assetId, userAlias: use.alias, providerIndex, purposes: [...use.purposes] };
     });
     if (uses.some((use) => !referenceRoles.some((reference) => reference.assetId === use.assetId))) throw new Error("参考用途绑定更换了执行来源");
@@ -225,7 +248,7 @@ function compileNanoBananaPrompt(plan: EcommerceEditPlan, references: Array<{ as
                 `参考图${index + 1}（${reference.role === "product" ? "商品锚点" : "场景参考"}，providerIndex=${index}${usage?.get(reference.assetId)?.alias ? `，${usage.get(reference.assetId)!.alias}` : ""}）：${reference.assetId}${usage?.get(reference.assetId)?.purposes.length ? `；用途=${usage.get(reference.assetId)!.purposes.join("/")}` : ""}。`,
         ),
         ...(plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
-        `场景事实：${sceneFacts(plan)}。`,
+        `底图场景（修改前）：${sceneFacts(plan)}。`,
         `只执行本轮变化：${changes(plan)}。`,
         `禁止改变：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`,
     ].join("\n");
@@ -233,16 +256,24 @@ function compileNanoBananaPrompt(plan: EcommerceEditPlan, references: Array<{ as
 
 function compileFullImagePrompt(plan: EcommerceEditPlan, references: EcommerceCompiledImageRequest["referenceRoles"]) {
     const uses = new Map(plan.referenceUses!.map((use) => [use.assetId, use]));
+    const labels = { edit_target: "本轮底图", product_identity: "商品身份", style: "风格", lighting: "光线", composition: "构图", structure: "部件结构与排列", opening_state: "开合方向及展开程度", camera_angle: "拍摄角度与透视" };
+    const features = new Map(Object.entries({ drawers: "抽屉", doors: "柜门", handles: "把手", legs: "支腿" }));
+    const inherited = plan.continuity.parentResultId && plan.referenceUses!.some((use) => use.assetId === plan.source.productAnchorId && !use.alias && !use.purposes.includes("edit_target"));
+    const counts = (plan.visibleStructure || []).filter((item) => item.certainty === "confirmed").map((item) => `${features.get(item.feature) ?? item.feature} ${item.count}`);
     return [
         "根据完整参考图和本轮文字要求生成一张完整图片。第一张参考是本轮修改目标；保留未要求改变的内容与商品身份，不执行像素拼接。",
         ...references.map((reference, index) => {
             const use = uses.get(reference.assetId)!;
-            return `参考图${index + 1}：${reference.assetId}，角色=${reference.role}，用户编号=${use.alias || "历史参考"}，用途=${use.purposes.join("/")}，线索=${use.usedCueIds.join(",")}。`;
+            const role = use.purposes.map((purpose) => labels[purpose]).join("、");
+            return `参考图${index + 1}（${use.alias || "历史参考"}）：${index === 0 ? role : `仅参考${role}，不继承其他外观、背景或布景`}。`;
         }),
-        ...(plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
-        `场景事实：${sceneFacts(plan)}。`,
+        ...(!inherited && plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
+        ...(plan.baseline.sceneFacts ? [`底图场景（修改前）：${sceneFacts(plan)}。`] : []),
+        ...(counts.length ? [`对象定位与可见数量：${counts.join("、")}。名称中的外观与位置只用于定位底图对象。用户要求改色、增减、移动或替换时，以本轮要求为准，其余对象保持原样，不补猜遮挡部分。`] : []),
+        ...(plan.continuity.parentResultId ? ["以选中结果为准，不重做此前的布景。原商品图仅校准身份，不恢复旧场景。"] : []),
         `本轮要求：${changes(plan)}。`,
-        `其余保留目标：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`,
+        "除本轮明确改变的属性外，保持各对象的可见结构、材质、相对位置与遮挡关系。局部修改只作用于指定对象和区域。",
+        ...(inherited ? ["以第一张图确定各对象当前的颜色、形态、开合及位置，忽略身份参考中的旧状态。"] : [`其余保留目标：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`]),
         "修改要求优先于参考图原有的视角、颜色和构图；仅改变用户明确要求的属性，辅助参考只提供绑定用途和已选线索。",
     ].join("\n");
 }

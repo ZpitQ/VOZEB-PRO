@@ -27,7 +27,7 @@ import { EcommerceReferenceSourceChangedError } from "./ecommerce-reference-reco
 import type { EcommercePlanningAssetCandidate, EcommercePlanningInput } from "./ecommerce-generation-snapshot";
 import type { EcommerceRoleCandidate, EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
 import { boundEcommerceVisionImage } from "./ecommerce-vision-image";
-import { rankTextPlanningCandidates, requestStructuredText, TextPlanningRequestError, type TextPlanningBodyMeasurement } from "./text-planning-runtime";
+import { type PlanningAttempt, rankTextPlanningCandidates, requestStructuredText, TextPlanningRequestError, type TextPlanningBodyMeasurement } from "./text-planning-runtime";
 import { SYSTEM_PROXY_JSON_BODY_MAX_BYTES } from "./system-proxy-request-limits";
 import { ECOMMERCE_REFERENCE_PURPOSES, type EcommerceReferencePurposeSuggestion, type EcommerceReferenceIssue } from "./ecommerce-reference-purpose";
 
@@ -68,7 +68,7 @@ export type EcommerceVisualAnalysisContract = {
 export type EcommerceReferenceContentType = "isolated_product" | "product_detail" | "interior_scene" | "unknown";
 export type EcommerceReferenceCue = {
     id: string;
-    facet: "style" | "lighting" | "composition" | "material_appearance";
+    facet: "style" | "lighting" | "composition" | "structure" | "opening_state" | "camera_angle" | "material_appearance";
     description: string;
     confidence: "high" | "medium" | "low";
     evidenceRegion?: EcommerceManualRegion;
@@ -92,16 +92,18 @@ export type EcommerceVisualAnalysisV4Validation = {
     normalizationAudit: EcommerceVisualAnalysisV4Contract["normalizationAudit"];
 };
 export type EcommerceVisualAnalysis = EcommerceVisualAnalysisContract & {
-    visionEvidence?: { imageCount: number; transmissions: TextPlanningBodyMeasurement[] };
+    visionEvidence?: { imageCount: number; reusedAssetIds?: string[]; transmissions: TextPlanningBodyMeasurement[] };
     modelRole: Pick<EcommerceRoleRouteSnapshot, "logicalModelId" | "channelId" | "upstreamModel"> & Partial<Pick<EcommerceRoleRouteSnapshot, "capability" | "apiFormat">> & { logicalRole: "vision_analysis" };
 };
 export type EcommerceVisualAnalysisV4 = EcommerceVisualAnalysisV4Contract & Pick<EcommerceVisualAnalysis, "modelRole" | "visionEvidence">;
 export type EcommerceVisualAnalysisRequest = {
+    attempts?: PlanningAttempt[];
     origin: string;
     cookie: string;
     userId: string;
     requestId: string;
     planningInput: EcommercePlanningInput;
+    previousAnchor?: { reference: EcommerceVisualReferenceV4; contentSha256: string; width?: number; height?: number; modelRole: EcommerceVisualAnalysis["modelRole"] };
     preparedReferences?: PreparedEcommerceReference[];
     onSourcesLoaded?: (sources: EcommerceVisualSourceIdentity[]) => Promise<void>;
 };
@@ -163,38 +165,68 @@ export async function analyzeEcommerceReferences(
     // transport. A failed commit must escape the candidate/failover loop.
     await input.onSourcesLoaded?.(images.map((image, index) => ({ assetId: assets[index].id, contentSha256: image.contentSha256, sourceSize: image.size })));
     const decodedAssets = assets.map((asset, index) => ({ ...asset, ...images[index].size }));
-    const messages = (analysisVersion === ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION ? visualAnalysisV4Messages : visualAnalysisMessages)(
-        input.planningInput,
-        decodedAssets,
-        images.map((image) => image.url),
-    );
+    const v4 = analysisVersion === ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION;
+    const inherited = v4 && !input.planningInput.explicitReferenceBindings?.length ? input.planningInput.inheritedReferences : undefined;
+    const prior = input.previousAnchor;
+    const anchorIndex = decodedAssets.findIndex((asset) => asset.id === inherited?.productAnchorId);
+    const targetIndex = decodedAssets.findIndex((asset) => asset.id === inherited?.editTargetId);
+    const unchanged =
+        prior &&
+        assets.length === 2 &&
+        targetIndex >= 0 &&
+        anchorIndex >= 0 &&
+        targetIndex !== anchorIndex &&
+        prior.reference.assetId === inherited?.productAnchorId &&
+        prior.reference.confidence === "high" &&
+        prior.reference.productFacts &&
+        ["isolated_product", "product_detail"].includes(prior.reference.contentType) &&
+        prior.contentSha256 === images[anchorIndex].contentSha256 &&
+        prior.width === decodedAssets[anchorIndex].width &&
+        prior.height === decodedAssets[anchorIndex].height;
     let latestError: unknown;
     const attempts: EcommerceVisualAnalysisFailure["attempts"] = [];
     for (const candidate of rankTextPlanningCandidates(candidates)) {
+        // A failover may change the vision model even within one request.
+        const reused = unchanged && prior.modelRole.logicalModelId === candidate.logicalModelId && prior.modelRole.channelId === candidate.channelId && prior.modelRole.upstreamModel === candidate.upstreamModel ? prior.reference : undefined;
+        const sentAssets = reused ? [decodedAssets[targetIndex]] : decodedAssets;
+        const urls = reused ? [images[targetIndex].url] : images.map((image) => image.url);
+        const compact = targetIndex >= 0 && sentAssets.length === 1;
+        const messages = v4 ? visualAnalysisV4Messages(input.planningInput, sentAssets, urls, compact) : visualAnalysisMessages(input.planningInput, sentAssets, urls);
         const idempotencyKey = systemAiIdempotencyKey("ecommerce-visual-analysis", input.userId, input.requestId, candidate.logicalModelId, candidate.channelId, candidate.upstreamModel);
         const startedAt = Date.now();
         let lastValidation: EcommerceVisualAnalysisV4Validation | undefined;
         const validateV4 = (value: unknown) => {
-            lastValidation = validateEcommerceVisualAnalysisV4(value, decodedAssets);
+            const payload =
+                compact && isRecord(value) && Array.isArray(value.references)
+                    ? { analysisVersion: ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION, purposeSuggestions: [], ...value, references: value.references.map((ref) => (isRecord(ref) ? { cues: [], ...ref } : ref)) }
+                    : value;
+            lastValidation = validateEcommerceVisualAnalysisV4(payload, sentAssets);
+            if (compact && isRecord(value)) {
+                lastValidation.rawAnalysis = value;
+                if (lastValidation.analysis) lastValidation.analysis.rawAnalysis = value;
+            }
+            if (reused && lastValidation.analysis) lastValidation.analysis.references.splice(anchorIndex, 0, { ...reused, cues: [] });
             return lastValidation;
         };
         try {
             const transmissions: TextPlanningBodyMeasurement[] = [];
             const call = await requestStructuredText({
+                attempts: input.attempts,
                 origin: input.origin,
                 cookie: input.cookie,
                 candidate,
                 messages,
-                tool:
-                    analysisVersion === ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION
-                        ? {
-                              ...ecommerceVisualAnalysisV4Tool,
-                              parameters: {
-                                  ...ecommerceVisualAnalysisV4Tool.parameters,
-                                  properties: { ...ecommerceVisualAnalysisV4Tool.parameters.properties, references: { ...ecommerceVisualAnalysisV4Tool.parameters.properties.references, minItems: assets.length, maxItems: assets.length } },
-                              },
-                          }
-                        : ecommerceVisualAnalysisTool,
+                tool: compact
+                    ? currentTargetTool
+                    : analysisVersion === ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION
+                      ? {
+                            ...ecommerceVisualAnalysisV4Tool,
+                            parameters: {
+                                ...ecommerceVisualAnalysisV4Tool.parameters,
+                                properties: { ...ecommerceVisualAnalysisV4Tool.parameters.properties, references: { ...ecommerceVisualAnalysisV4Tool.parameters.properties.references, minItems: assets.length, maxItems: assets.length } },
+                            },
+                        }
+                      : ecommerceVisualAnalysisTool,
                 headers: systemAiBillingHeaders(candidate.logicalModelId, idempotencyKey, candidate.upstreamModel),
                 preferNativeTools: true,
                 requestBodyBudget: { maxBytes: SYSTEM_PROXY_JSON_BODY_MAX_BYTES, onMeasured: (measurement) => transmissions.push(measurement) },
@@ -220,7 +252,7 @@ export async function analyzeEcommerceReferences(
             return {
                 ...analysis,
                 modelRole: candidate.snapshot as EcommerceVisualAnalysis["modelRole"],
-                visionEvidence: { imageCount: images.length, transmissions },
+                visionEvidence: { imageCount: sentAssets.length, ...(reused ? { reusedAssetIds: [reused.assetId] } : {}), transmissions },
             };
         } catch (error) {
             latestError = error;
@@ -363,7 +395,7 @@ export function validateEcommerceVisualAnalysisV4(value: unknown, assets: Ecomme
                     continue;
                 }
                 if (!text(cue.id) || cues.some((item) => item.id === text(cue.id))) issue(`${cuePath}.id`, "视觉线索身份必须非空且唯一");
-                if (!["style", "lighting", "composition", "material_appearance"].includes(String(cue.facet))) issue(`${cuePath}.facet`, "视觉线索类别无效");
+                if (!["style", "lighting", "composition", "structure", "opening_state", "camera_angle", "material_appearance"].includes(String(cue.facet))) issue(`${cuePath}.facet`, "视觉线索类别无效");
                 if (!text(cue.description)) issue(`${cuePath}.description`, "视觉线索必须有实际观察描述");
                 if (!["high", "medium", "low"].includes(String(cue.confidence))) issue(`${cuePath}.confidence`, "视觉线索置信度无效");
                 const evidenceRegion = cue.evidenceRegion === undefined ? undefined : normalizePixelRegion(cue.evidenceRegion, asset);
@@ -511,7 +543,7 @@ function visualAnalysisMessages(planningInput: EcommercePlanningInput, assets: E
             text: JSON.stringify({
                 userRequest: planningInput.userRequest,
                 assets: assets.map((asset) => ({ id: asset.id, title: asset.title, width: asset.width, height: asset.height })),
-                rule: "每张图片必须按给定 assetId 独立判断；不得按标题、顺序或用户描述猜测角色。visibleStructure 对商品和场景中的受保护家具都适用，只数可见抽屉、柜门、把手、支腿；遮挡或不确定时 count=null、certainty=uncertain。evidenceRegion 使用服务端提供的原文件宽高下的像素坐标，不使用传输缩略图坐标。空数组不代表结构核验通过。photographyFacts 仅记录原图可见事实：逐对象纹理方向和尺度、粗糙度与光泽、主光方向与面积、补光、白平衡、接触阴影、商品明度层次、留白和纵深；不能推测材质参数、隐藏细节或写优化目标。不能可靠观察全部摄影事实时省略该字段，materials 仅包含确认可见的对象；跨图同一对象使用稳定 objectId。",
+                rule: "每张图片必须按给定 assetId 独立判断；不得按标题、顺序或用户描述猜测角色。visibleStructure 对商品和场景中的受保护家具都适用，按对象和位置分别记录实际可见部件，不合计不同实例；遮挡或不确定时 count=null、certainty=uncertain。evidenceRegion 使用服务端提供的原文件宽高下的像素坐标，不使用传输缩略图坐标。空数组不代表结构核验通过。photographyFacts 仅记录原图可见事实：逐对象纹理方向和尺度、粗糙度与光泽、主光方向与面积、补光、白平衡、接触阴影、商品明度层次、留白和纵深；不能推测材质参数、隐藏细节或写优化目标。不能可靠观察全部摄影事实时省略该字段，materials 仅包含确认可见的对象；跨图同一对象使用稳定 objectId。",
             }),
         },
     ];
@@ -528,16 +560,16 @@ function visualAnalysisMessages(planningInput: EcommercePlanningInput, assets: E
     ];
 }
 
-function visualAnalysisV4Messages(planningInput: EcommercePlanningInput, assets: EcommercePlanningAssetCandidate[], images: string[]) {
+function visualAnalysisV4Messages(planningInput: EcommercePlanningInput, assets: EcommercePlanningAssetCandidate[], images: string[], compact: boolean) {
     const aliases = new Map((planningInput.referenceAliases || []).map((item) => [item.assetId, item.alias]));
     const content: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> = [
         {
             type: "text",
             text: JSON.stringify({
                 userRequest: planningInput.userRequest,
-                referenceAliases: planningInput.referenceAliases || [],
+                referenceAliases: (planningInput.referenceAliases || []).filter((alias) => assets.some((asset) => asset.id === alias.assetId)),
                 explicitReferenceBindings: planningInput.explicitReferenceBindings || [],
-                ...(planningInput.inheritedReferences ? { inheritedReferences: planningInput.inheritedReferences } : {}),
+                ...(!compact && planningInput.inheritedReferences ? { inheritedReferences: planningInput.inheritedReferences } : {}),
                 assets: assets.map((asset) => ({ id: asset.id, width: asset.width, height: asset.height })),
             }),
         },
@@ -546,14 +578,15 @@ function visualAnalysisV4Messages(planningInput: EcommercePlanningInput, assets:
     return [
         {
             role: "system" as const,
-            content:
-                "你是电商图片视觉分析模型。contentType 仅描述可见内容，不代表用户用途。保留 completeScene 等原始布尔事实与内容置信度；近景、裁切、未知房间均可提供可靠的局部 cues。逐条记录实际可见的风格、光线、构图和材质表现，并独立给出线索 confidence。productFacts 的 identity、outline、color、material、view 只记录画面中可直接观察的商品事实。清晰的白底或透明底商品局部图可填写当前可见局部的事实，并在 identity、outline、view 中明确局部和裁切范围，不要求推断完整商品或画面外结构；任何必需商品事实无法可靠观察时 productFacts=null。缺少可靠完整场景事实时 sceneFacts=null，禁止编造房间布局或完整摄影事实。productCore/fusionHalo 使用归一化坐标，fusionHalo 必须包围 productCore；editableTargets 只包含安全的背景、环境、道具、光线和阴影。visibleStructure 遮挡或不确定时 certainty=uncertain、count=null，已确认数量才能用非负整数。cues.evidenceRegion 和结构 evidenceRegion 使用原文件尺寸下的像素坐标。purposeSuggestions 只给本次图片的用途建议，单图可有多个用途；建议置信度与内容和线索置信度独立。显式引用与确认优先，最终用途由服务端决定，不得互换图片或补造商品身份。完整摄影事实才可返回 photographyFacts，局部观察放入 cues；material_appearance 不代表允许改商品材质。",
+            content: compact
+                ? "连续编辑，只分析当前图片。仅返回 references，逐字复制 assetId。以画面为准，区分现状和用户期望。重点核对变化涉及的对象、同类实例及受保护结构，保留其相对位置、材质和当前状态，不推测画外内容。visibleStructure 按实例记录，feature 只写相对位置、对象和部件短名称，不含颜色或开合状态。遮挡或不确定时 certainty=uncertain、count=null。evidenceRegion 用原图像素，productCore 和 fusionHalo 用归一化坐标，后者包围前者。商品或完整场景证据不足时对应的 productFacts 或 sceneFacts 为 null。editableTargets 仅含安全的背景、环境、道具、光线和阴影。"
+                : "你是电商图片视觉分析模型。contentType 仅描述可见内容，不代表用户用途。保留 completeScene 等原始布尔事实与内容置信度；近景、裁切、未知房间均可提供可靠的局部 cues。按实例分别记录可见部件及数量到 visibleStructure，feature 只写相对位置、对象和部件短名称，不含颜色、开合等可变属性，跨图同一对象保持 objectId 稳定，勿合计不同实例。逐条记录实际可见的风格、光线、构图和材质表现。部件分区和排列用 structure，实际可见的开合方向和展开程度用 opening_state，机位与透视用 camera_angle。为这些用途分别提取同名 facet 的 cues，不得用风格或构图替代，并独立给出线索 confidence。productFacts 的 identity、outline、color、material、view 只记录画面中可直接观察的商品事实。清晰的白底或透明底商品局部图可填写当前可见局部的事实，并在 identity、outline、view 中明确局部和裁切范围，不要求推断完整商品或画面外结构；任何必需商品事实无法可靠观察时 productFacts=null。缺少可靠完整场景事实时 sceneFacts=null，禁止编造房间布局或完整摄影事实。productCore/fusionHalo 使用归一化坐标，fusionHalo 必须包围 productCore；editableTargets 只包含安全的背景、环境、道具、光线和阴影。visibleStructure 遮挡或不确定时 certainty=uncertain、count=null，已确认数量才能用非负整数。cues.evidenceRegion 和结构 evidenceRegion 使用原文件尺寸下的像素坐标。purposeSuggestions 只给本次图片的用途建议，单图可有多个用途；建议置信度与内容和线索置信度独立。显式引用与确认优先，最终用途由服务端决定，不得互换图片或补造商品身份。完整摄影事实才可返回 photographyFacts，局部观察放入 cues；material_appearance 不代表允许改商品材质。",
         },
         { role: "user" as const, content },
     ];
 }
 
-async function normalizePlanningImage(value: string, origin: string, cookie: string) {
+export async function normalizePlanningImage(value: string, origin: string, cookie: string) {
     const source = originalImageSourceUrl(value.trim());
     const dataMatch = source.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\r\n]+)$/i);
     if (dataMatch) {
@@ -790,7 +823,7 @@ export const ecommerceVisualAnalysisV4Tool = {
                                 type: "object",
                                 properties: {
                                     id: { type: "string", minLength: 1 },
-                                    facet: { type: "string", enum: ["style", "lighting", "composition", "material_appearance"] },
+                                    facet: { type: "string", enum: ["style", "lighting", "composition", "structure", "opening_state", "camera_angle", "material_appearance"] },
                                     description: { type: "string", minLength: 1 },
                                     confidence: { type: "string", enum: ["high", "medium", "low"] },
                                     evidenceRegion: ecommerceVisibleStructureSchema.items.properties.evidenceRegion,
@@ -818,5 +851,20 @@ export const ecommerceVisualAnalysisV4Tool = {
             },
         },
         required: ["analysisVersion", "references", "purposeSuggestions"],
+    },
+};
+
+const v4References = ecommerceVisualAnalysisV4Tool.parameters.properties.references;
+const targetProperties = { ...v4References.items.properties };
+Reflect.deleteProperty(targetProperties, "photographyFacts");
+Reflect.deleteProperty(targetProperties, "cues");
+const currentTargetTool = {
+    ...ecommerceVisualAnalysisV4Tool,
+    description: "记录本轮编辑目标的当前可见事实",
+    parameters: {
+        type: "object",
+        additionalProperties: false,
+        required: ["references"],
+        properties: { references: { ...v4References, minItems: 1, maxItems: 1, items: { ...v4References.items, properties: targetProperties, required: v4References.items.required.filter((key) => key !== "cues") } } },
     },
 };

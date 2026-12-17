@@ -495,7 +495,10 @@ export async function markImageTaskFailed(task: ImageTask, error: string) {
 
 async function handleImageProviderResult(task: ImageTask, result: ImageTaskRunResult, origin: string, authContext: string): Promise<ImageUpstreamStep> {
     const billing = result.pointsRecordId ? { pointsCost: result.pointsCost ?? 0, pointsRecordId: result.pointsRecordId, refunded: false } : undefined;
-    if (billing) await updateImageTask(task.id, { billing });
+    if (result.channelEvidence) {
+        task = { ...task, attempts: task.attempts?.map((attempt) => (attempt.attemptNo === task.attemptNo ? { ...attempt, channelEvidence: result.channelEvidence } : attempt)) };
+        await updateImageTask(task.id, { attempts: task.attempts, ...(billing ? { billing } : {}) });
+    } else if (billing) await updateImageTask(task.id, { billing });
     if (result.needsReview) {
         const submittedAt = Date.now();
         await updateImageTask(task.id, { upstream: result.needsReview.upstream, billing });

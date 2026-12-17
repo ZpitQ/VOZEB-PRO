@@ -440,7 +440,7 @@ describe("ecommerce quality check", () => {
         const messages = mocks.requestStructuredText.mock.calls[0][0].messages;
         const target = messages[1].content.find((part: { text?: string }) => part.text?.includes('"photography"'));
         expect(JSON.parse(target.text).plan.photography).toEqual(input.plan.photography);
-        expect(messages[0].content).toContain("木纹方向与尺度");
+        expect(messages[0].content).toContain("可见纹理方向与尺度");
         expect(messages[0].content).toContain("主光方向与面积");
     });
     it.each([3, 4])("independently observes a three-drawer scene when the plan says four and the result has %s", async (drawers) => {

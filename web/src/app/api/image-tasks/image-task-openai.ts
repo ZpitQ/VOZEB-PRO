@@ -1,3 +1,4 @@
+import { imageChannelEvidence } from "@/lib/generation-log-snapshot";
 import { SYSTEM_PROXY_JSON_BODY_MAX_BYTES } from "@/lib/server/system-proxy-request-limits";
 import { readEcommerceGenerationInput } from "@/lib/server/image-processing-service";
 import { isFullImageEcommerceExecution } from "@/lib/server/ecommerce-image-compiler";
@@ -199,7 +200,12 @@ export async function runOpenAiImageTask(task: ImageTask, origin: string, public
         await refundChargedImageResponse(task, response.headers);
         return runOpenAiImageTaskWithBase64Response(task, origin, publicOrigin, cookie, singleStep, "base64");
     }
-    return result;
+    return withImageEvidence(result, task, payload, quality, requestSize);
+}
+
+function withImageEvidence(result: ImageTaskRunResult, task: ImageTask, payload: ImageApiResponse, quality: string | undefined, requestSize: string | undefined): ImageTaskRunResult {
+    const image = Array.isArray(payload.data) ? payload.data[0] : undefined;
+    return { ...result, channelEvidence: imageChannelEvidence({ requestModel: task.config.model, requestQuality: quality, requestSize, responseModel: payload.model, imageModel: image?.model, responseQuality: image?.quality ?? payload.quality }) };
 }
 
 async function runGlobalAiOpcImageTask(task: ImageTask, origin: string, publicOrigin: string, cookie: string, quality: string | undefined, requestSize: string | undefined, singleStep: boolean): Promise<ImageTaskRunResult> {
@@ -301,7 +307,7 @@ async function runOpenAiJsonImageEditTaskUnlocked(
             await refundChargedImageResponse(task, response.headers);
             return runOpenAiJsonImageEditTaskUnlocked(task, url, origin, publicOrigin, quality, requestSize, cookie, "b64_json", singleStep, "base64");
         }
-        return result;
+        return withImageEvidence(result, task, payload, quality, requestSize);
     }
     if (allowProtocolFallback && shouldTryNextImageResponseFormat(responseFormat, 400, lastMessage)) {
         if (responseFormat === "url") return runOpenAiJsonImageEditTaskUnlocked(task, url, origin, publicOrigin, quality, requestSize, cookie, "b64_json", singleStep, "base64");
@@ -336,7 +342,7 @@ export async function runOpenAiImageTaskWithBase64Response(task: ImageTask, orig
         }
         const payload = await parseImageSubmissionJson<ImageApiResponse>(task, response);
         const resultBaseUrl = response.headers.get("x-vozeb-pro-upstream-url") || url;
-        return parseChargedImageResponse(task, response, () => parseImagePayloadOrPoll(config, payload, resultBaseUrl, cookie, url, singleStep));
+        return withImageEvidence(await parseChargedImageResponse(task, response, () => parseImagePayloadOrPoll(config, payload, resultBaseUrl, cookie, url, singleStep)), task, payload, quality, requestSize);
     }
 
     headers.set("content-type", "application/json");
@@ -362,7 +368,7 @@ export async function runOpenAiImageTaskWithBase64Response(task: ImageTask, orig
     }
     const payload = await parseImageSubmissionJson<ImageApiResponse>(task, response);
     const resultBaseUrl = response.headers.get("x-vozeb-pro-upstream-url") || url;
-    return parseChargedImageResponse(task, response, () => parseImagePayloadOrPoll(config, payload, resultBaseUrl, cookie, url, singleStep));
+    return withImageEvidence(await parseChargedImageResponse(task, response, () => parseImagePayloadOrPoll(config, payload, resultBaseUrl, cookie, url, singleStep)), task, payload, quality, requestSize);
 }
 
 export async function runOpenAiResponsesImageTask(task: ImageTask, origin: string, cookie: string, singleStep = false, billingVariant = "responses"): Promise<ImageTaskRunResult> {
@@ -451,10 +457,11 @@ export async function buildJsonImageEditBodies(
         ...(includeCompatibilityFields ? { response_format: responseFormat, output_format: IMAGE_OUTPUT_FORMAT } : {}),
         ...(task.config.outputBackground === "transparent" ? { background: "transparent" } : {}),
     };
+    const fidelity = /^(?:models\/)?gpt-image-2\.6(?:-|$)/i.test(task.config.model.trim()) ? {} : { input_fidelity: "high" };
     if (nativeSub2Api) {
         const sourceBytes = await estimateImageSubmissionSourceBytes({ userId: task.userId, references, mask: maskReference });
         const prefix = (reference: ImageTaskReference) => ({ image_url: `data:${reference.type || "image/png"};base64,` });
-        assertImageSubmissionJsonBudget(sourceBytes, references.length + (maskReference ? 1 : 0), { ...base, images: references.map(prefix), ...(maskReference ? { mask: prefix(maskReference) } : {}), input_fidelity: "high" });
+        assertImageSubmissionJsonBudget(sourceBytes, references.length + (maskReference ? 1 : 0), { ...base, images: references.map(prefix), ...(maskReference ? { mask: prefix(maskReference) } : {}), ...fidelity });
     }
     const images: string[] = [];
     for (const [index, reference] of references.entries()) {
@@ -472,7 +479,7 @@ export async function buildJsonImageEditBodies(
               ? await publicImageReferenceRequestUrl(maskReference, origin, publicOrigin, referenceContext)
               : jsonImageReferenceRequestUrl(maskReference, origin)
         : "";
-    if (nativeSub2Api) return [{ ...base, images: images.map((image_url) => ({ image_url })), ...(mask ? { mask: { image_url: mask } } : {}), input_fidelity: "high" }];
+    if (nativeSub2Api) return [{ ...base, images: images.map((image_url) => ({ image_url })), ...(mask ? { mask: { image_url: mask } } : {}), ...fidelity }];
     const baseWithMask = { ...base, ...(mask ? { mask } : {}) };
     if (!images.length) return [baseWithMask];
     const first = images[0];

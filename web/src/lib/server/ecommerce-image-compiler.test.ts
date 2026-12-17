@@ -6,6 +6,12 @@ import type { EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
 import { resolveImageEditProtocol } from "./image-edit-protocol";
 
 describe("ecommerce image compiler", () => {
+    it.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("grounds new environments without restaging local edits: %s", (model) => {
+        const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
+        expect(compileEcommerceImageRequest(plan(), profile).prompt).toContain("支撑面");
+        expect(compileEcommerceImageRequest(localEditPlan(), profile).prompt).not.toContain("支撑面");
+    });
+
     it.each(["gpt-image-2.5-flare", "nano-banana-2"])("successfully compiles only authorized lighting cues for v6 product-to-scene: %s", (model) => {
         const edit: EcommerceEditPlan = {
             ...plan(),
@@ -109,6 +115,8 @@ describe("ecommerce image compiler", () => {
     it.each([
         ["gpt-image-2.5-flare", "gpt-image-2.5-flare"],
         ["gpt-image-2.5-sunburst", "gpt-image-2.5-sunburst"],
+        ["gpt-image-2.6-sunburst", "gpt-image-2.6-sunburst"],
+        ["gpt-image-2.6-flare", "gpt-image-2.6-flare"],
     ])("keeps the %s execution profile distinct while using the OpenAI compiler family", (upstreamModel, profileId) => {
         const profile = resolveEcommerceImageProviderProfile(snapshot(upstreamModel, "openai"));
         const compiled = compileEcommerceImageRequest(plan(), profile!);

@@ -32,6 +32,32 @@ function plan(operation: EcommerceEditPlan["operation"]): EcommerceEditPlan {
 }
 
 describe("create full-image delivery", () => {
+    it("keeps current instance counts without importing the old product state", () => {
+        const edit = plan("local_edit");
+        edit.continuity.parentResultId = "prior";
+        edit.baseline.productFacts!.outline = "窗帘完全闭合";
+        const region = { x: 0, y: 0, width: 10, height: 10 };
+        edit.visibleStructure = [
+            { objectId: "left", feature: "左侧沙发的靠垫", count: 2, certainty: "confirmed", evidenceRegion: region },
+            { objectId: "right", feature: "右侧沙发的靠垫", count: 1, certainty: "confirmed", evidenceRegion: { ...region, x: 20 } },
+        ];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "scene", channelId: "fixture", upstreamModel: "gpt-image-2.6-sunburst", apiFormat: "openai" })!;
+        const { prompt } = compileEcommerceImageRequest(normalizeEcommerceEditPlan(edit)!, profile);
+        expect(prompt).toContain("左侧沙发的靠垫 2");
+        expect(prompt).toContain("名称中的外观与位置只用于定位底图对象");
+        expect(prompt).toContain("右侧沙发的靠垫 1");
+        expect(prompt).not.toMatch(/完全闭合|五金|木纹|抽屉|滑轨/);
+    });
+    it("carries confirmed visible counts and the latest edit without exposing asset IDs", () => {
+        const edit = plan("scene_edit");
+        edit.continuity.parentResultId = "prior";
+        edit.visibleStructure = [{ objectId: "drawer-group", feature: "drawers", count: 3, certainty: "confirmed", evidenceRegion: { x: 0, y: 0, width: 10, height: 10 } }];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "cabinet", channelId: "fixture", upstreamModel: "gpt-image-2.6-sunburst", apiFormat: "openai" })!;
+        const { prompt } = compileEcommerceImageRequest(edit, profile);
+        expect(prompt).toContain("抽屉 3");
+        expect(prompt).toContain("不重做此前的布景");
+        expect(prompt).not.toContain("参考图1：scene");
+    });
     it("honors the configured aspect ratio before inheriting the original picture", () => {
         const input = ecommerceCanvasInputFromRequest("移除左侧花瓶", "16:9", { width: 1513, height: 1511 });
         expect(resolveEcommerceCanvasConstraint({ ...input, operation: "scene_edit", strategy: "full_image" })).toMatchObject({ mode: "ratio", source: "explicit_size", size: { width: 16, height: 9 } });

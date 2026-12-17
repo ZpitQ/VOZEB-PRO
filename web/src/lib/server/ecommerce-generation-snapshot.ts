@@ -112,6 +112,8 @@ export type EcommerceGenerationSnapshot = {
     qualityPolicy?: "disabled" | "advisory";
     technicalCheck?: EcommerceResultTechnicalCheck;
     stageTimings?: {
+        analysisAttempts?: import("./text-planning-runtime").PlanningAttempt[];
+        planningAttempts?: import("./text-planning-runtime").PlanningAttempt[];
         analysisStartedAt?: number;
         analysisCompletedAt?: number;
         planningStartedAt?: number;

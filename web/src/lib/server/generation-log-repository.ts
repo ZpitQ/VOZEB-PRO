@@ -1,3 +1,4 @@
+import { imageChannelEvidence } from "@/lib/generation-log-snapshot";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import sharp from "sharp";
@@ -744,6 +745,7 @@ function normalizeSnapshotAttempt(value: unknown): GenerationLogAttemptSnapshot[
     return [
         {
             attemptNo,
+            channelEvidence: jsonObject(source.channelEvidence) ? imageChannelEvidence(jsonObject(source.channelEvidence)!) : undefined,
             model,
             status: source.status,
             startedAt,

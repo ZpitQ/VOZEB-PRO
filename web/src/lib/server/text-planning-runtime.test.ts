@@ -248,7 +248,9 @@ describe("text planning runtime protocol matrix", () => {
             .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '{"script":"输入回显"}' } }] }))
             .mockResolvedValueOnce(chatJsonResponse());
 
+        const attempts: import("./text-planning-runtime").PlanningAttempt[] = [];
         const result = await requestStructuredText({
+            attempts,
             ...requestInput(candidate("newapi")),
             headers: { "idempotency-key": "planning-repair", "x-vozeb-pro-logical-model": "planner", "x-vozeb-pro-points-idempotency-key": "billing-tool" },
             fallbackHeaders: { "idempotency-key": "planning-repair", "x-vozeb-pro-logical-model": "planner", "x-vozeb-pro-points-idempotency-key": "billing-json" },
@@ -259,6 +261,11 @@ describe("text planning runtime protocol matrix", () => {
 
         expect(result.arguments).toBe("{}");
         expect(mockedFetch).toHaveBeenCalledTimes(3);
+        expect(attempts).toMatchObject([
+            { variant: "tool", outcome: "invalid-structure" },
+            { variant: "json", outcome: "invalid-structure" },
+            { variant: "repair", outcome: "success" },
+        ]);
         const repairBody = JSON.parse(String(mockedFetch.mock.calls[2]?.[1]?.body)) as Record<string, unknown>;
         expect(repairBody).not.toHaveProperty("tools");
         expect(repairBody).toMatchObject({ response_format: { type: "json_object" } });

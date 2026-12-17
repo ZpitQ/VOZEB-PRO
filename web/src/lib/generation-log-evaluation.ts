@@ -1,6 +1,7 @@
 export type GenerationLogEvidence = { id: string; label: string; facts: unknown };
 
 export type GenerationLogReviewReport = {
+    checks?: Array<{ category: string; verdict: "通过" | "缺陷" | "不可判断"; location: string; expected: string; observed: string; evidenceIds: string[] }>;
     outcome: "no_issue_observed" | "issues_found" | "insufficient_evidence";
     summary: string;
     limitations: string[];
@@ -23,7 +24,7 @@ export type GenerationLogEvaluation = {
           status: "pending" | "completed" | "failed";
           review: {
               ruleVersion: string;
-              mode: "text_metadata";
+              mode: "text_metadata" | "visual";
               model: { logicalModelId: string; channelId: string; upstreamModel: string };
               factsDigest: string;
               evidence: GenerationLogEvidence[];
@@ -37,4 +38,4 @@ export type GenerationLogEvaluation = {
       }
 );
 
-export type GenerationLogEvaluationInput = { requestId: string } & ({ kind: "feedback"; sentiment: "satisfied" | "partly_satisfied" | "unsatisfied"; message: string } | { kind: "ai_review" });
+export type GenerationLogEvaluationInput = { requestId: string } & ({ kind: "feedback"; sentiment: "satisfied" | "partly_satisfied" | "unsatisfied"; message: string } | { kind: "ai_review"; mode?: "visual" });

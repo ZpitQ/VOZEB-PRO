@@ -28,9 +28,10 @@ import {
 import type { EcommerceRoleCandidate, EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
 import type { EcommerceSources } from "./ecommerce-reference-roles";
 import type { EcommerceEditableTarget, EcommerceNormalizedRegion, EcommerceVisualAnalysis, EcommerceVisualAnalysisV4 } from "./ecommerce-visual-analysis";
-import { rankTextPlanningCandidates, requestStructuredText, type TextPlanningValidationIssue } from "./text-planning-runtime";
+import { type PlanningAttempt, rankTextPlanningCandidates, requestStructuredText, type TextPlanningValidationIssue } from "./text-planning-runtime";
 
 export type EcommerceEditPlanningRequest = {
+    attempts?: PlanningAttempt[];
     origin: string;
     cookie: string;
     userId: string;
@@ -124,6 +125,7 @@ export async function planEcommerceEdit(input: EcommerceEditPlanningRequest, vis
         const idempotencyKey = systemAiIdempotencyKey("ecommerce-edit-planning", input.userId, input.requestId, candidate.logicalModelId, candidate.channelId, candidate.upstreamModel);
         try {
             const call = await requestStructuredText({
+                attempts: input.attempts,
                 origin: input.origin,
                 cookie: input.cookie,
                 candidate,
@@ -210,6 +212,7 @@ export function normalizePlannedEdit(value: unknown, input: EcommerceEditPlannin
         compatible.referenceUses = expected;
     }
     if (input.referenceDecision) {
+        if (compatible.photography !== undefined && !requestedPhotography(input)) delete compatible.photography;
         compatible.protection = { scope: "global", protectedObjectIds: [], preserveOutsideMask: false, allowLightingChange: true };
         const delta = plannerRecord(compatible.delta);
         const fullImageDelta: Record<string, unknown> = { ...delta, requestedChanges: [...new Set([input.planningInput.userRequest, ...plannerStrings(delta.requestedChanges)])] };
@@ -283,6 +286,15 @@ function assertReferenceCueEvidence(input: EcommerceEditPlanningRequest, analysi
     if (input.referenceDecision.state !== "resolved" || analysis.analysisVersion !== "ecommerce-visual-analysis.v4") throw planBoundaryError("referenceDecision.state", "参考用途与视觉证据尚未可靠解析完成");
     const issues = ecommerceReferenceCueIssues(input.referenceDecision, analysis);
     if (issues.length) throw new EcommerceEditPlanningError("参考用途缺少可靠视觉线索，不能进入编辑规划", 409, issues);
+}
+
+function requestedPhotography(input: EcommerceEditPlanningRequest) {
+    const changes = sceneEditChangeInstructions(input.planningInput.userRequest).join("\n");
+    return (
+        input.referenceDecision?.appliedCues.some((cue) => ["lighting", "camera_angle", "composition"].includes(cue.purpose)) ||
+        sceneCompositionChange(changes) ||
+        /光线|光照|日光|阳光|自然光|灯光|主光|补光|照明|光影|白平衡|亮度|提亮|调暗|黄昏|夜景|材质|材料|面料|纹理|反光|光泽|机位|镜头|视角|拍摄|俯视|仰视|构图|lighting|relight|brighten|material|texture|camera|perspective|composition/i.test(changes)
+    );
 }
 
 function sceneCompositionChange(instructions: string) {
@@ -507,7 +519,11 @@ function canonicalizeVisualBaseline(plan: EcommerceEditPlan, input: EcommerceEdi
     }
     return {
         ...plan,
-        visibleStructure: structuredClone(plan.visibleStructure || analysis.references.find((reference) => reference.assetId === (input.sources.currentSceneBaselineId || input.sources.productAnchorId))?.visibleStructure || []),
+        visibleStructure: structuredClone(
+            (plan.visibleStructure?.length && plan.visibleStructure) ||
+                analysis.references.find((reference) => reference.assetId === (input.sources.currentSceneBaselineId || input.sources.productAnchorId || input.referenceDecision?.editTargetId))?.visibleStructure ||
+                [],
+        ),
         baseline: {
             productFacts: productFacts ? { ...productFacts, brandText: [...productFacts.brandText] } : null,
             sceneFacts: sceneFacts ? { ...sceneFacts } : input.referenceDecision ? null : plan.baseline.sceneFacts,
@@ -583,11 +599,11 @@ function validatePlanBoundary(plan: EcommerceEditPlan, input: EcommerceEditPlann
 
 function editPlanningMessages(input: EcommerceEditPlanningRequest, analysis: EcommercePlannerVisualAnalysis, planningLogicalModelId: string) {
     const systemPrompt = input.referenceDecision
-        ? "你是图片编辑规划模型。以完整参考图和本轮要求规划整张图片重新生成，strategy 固定 full_image。商品锚点、编辑目标、参考用途和连续编辑关系由服务端确定，不得交换。只执行用户本轮明确要求及参考绑定用途下的已选线索，其余内容尽量保持。preserve 只包含未被要求修改的属性，不得同时要求换角度和保持原视角；用户明确修改颜色、材质或结构时也不得强制保留该属性。targetObjects/targetRegions 可以用语义描述或为空，不输出 manualRegion，不要求人工框选或像素保护。无商品锚点时 baseline.productFacts=null、preserve.productCore=[]；无场景基线时 baseline.sceneFacts=null。photography 可选，仅使用已确认事实，不能与用户要求冲突。"
-        : "你是电商图片编辑规划模型。把用户一句话转换为基线加增量的 EcommerceEditPlan。商品主参考、场景参考和连续编辑来源由服务端确定，不得交换。当 sources.productAnchorId 为空且 currentSceneBaselineId 有效时，必须使用 scene_edit、strategy=integrated_scene、baseline.productFacts=null、preserve.productCore=[]；不得输出 local_edit 或 strict_product。local_edit 的 targetObjects 和 targetRegions 都只能填写当前基线 editableTargets 中的精确 ID，targetRegions 可以为空，区域文字描述写入 requestedChanges；没有唯一候选时不得猜测坐标或目标。新增到商品旁边或周围的道具属于场景增量，不得写入 product_core 或商品本体。默认 strict_product；此策略下 preserve.productCore 必须是字符串数组，并逐项包含且只能依赖以下六个商品保护项：outline、brand_text、color、material、scale、view。即使某项看似未变化，也必须保留该项。photography 为可选摄影目标，必须依据 photographyFacts 逐项规划；事实不可确认时省略，不填空壳。材质目标只保持受保护商品的纹理方向/尺度、粗糙度/光泽；场景参考只借鉴空间、光线和风格。用户只加摆件时保留现有主光/补光/白平衡/构图，接触阴影与光影融合仅作用于允许区域；不得新增台灯照明、改变柜体颜色或重画木纹。白底商品到场景允许规划环境主光方向与面积、补光、白平衡、接触阴影、商品明度层次、留白与纵深。已有场景全局优化必须有本轮明确意图及对应 scope。禁止统一暖黄滤镜、油亮高光、过锐化和夸张豪华装饰。摄影目标不能改变商品身份或受保护材质。";
+        ? "你是图片编辑规划模型。以完整参考图和本轮要求规划整张图片重新生成，strategy 固定 full_image。商品锚点、编辑目标、参考用途和连续编辑关系由服务端确定，不得交换。只执行用户本轮明确要求及参考绑定用途下的已选线索，其余内容尽量保持。把已选线索的实际视觉描述写进 requestedChanges，不写内部编号。局部纠错只写本轮目标、位置和动作，不重复历史布景。visibleStructure 由服务端从当前底图自动绑定，不要输出该字段或复制证据坐标。数量变化只写入 delta。按位置和相邻关系区分同类实例，依据可见结构自然运动。全局光影变化不改变未授权对象的固有颜色。连续编辑以本轮底图确定状态，原商品仅供身份确认，禁止将旧状态写入保留项或变化项。preserve 只包含未被要求修改的属性，不得同时要求换角度和保持原视角；用户明确修改颜色、材质或结构时也不得强制保留该属性。targetObjects/targetRegions 可以用语义描述或为空，不输出 manualRegion，不要求人工框选或像素保护。无商品锚点时 baseline.productFacts=null、preserve.productCore=[]；无场景基线时 baseline.sceneFacts=null。明确的光照、视角、材质变化必须写入 delta。局部纠错或摄影事实不完整时省略 photography，禁止补猜。"
+        : "你是电商图片编辑规划模型。把用户一句话转换为基线加增量的 EcommerceEditPlan。商品主参考、场景参考和连续编辑来源由服务端确定，不得交换。当 sources.productAnchorId 为空且 currentSceneBaselineId 有效时，必须使用 scene_edit、strategy=integrated_scene、baseline.productFacts=null、preserve.productCore=[]；不得输出 local_edit 或 strict_product。local_edit 的 targetObjects 和 targetRegions 都只能填写当前基线 editableTargets 中的精确 ID，targetRegions 可以为空，区域文字描述写入 requestedChanges；没有唯一候选时不得猜测坐标或目标。新增到商品旁边或周围的道具属于场景增量，不得写入 product_core 或商品本体。默认 strict_product；此策略下 preserve.productCore 必须是字符串数组，并逐项包含且只能依赖以下六个商品保护项：outline、brand_text、color、material、scale、view。即使某项看似未变化，也必须保留该项。photography 为可选摄影目标，必须依据 photographyFacts 逐项规划；事实不可确认时省略，不填空壳。材质目标只保持受保护商品的纹理方向/尺度、粗糙度/光泽；场景参考只借鉴空间、光线和风格。用户只加摆件时保留现有主光/补光/白平衡/构图，接触阴影与光影融合仅作用于允许区域；不得新增台灯照明、改变受保护对象颜色或重画纹理。白底商品到场景允许规划环境主光方向与面积、补光、白平衡、接触阴影、商品明度层次、留白与纵深。已有场景全局优化必须有本轮明确意图及对应 scope。禁止统一暖黄滤镜、油亮高光、过锐化和夸张豪华装饰。摄影目标不能改变商品身份或受保护材质。";
     const capability = input.referenceDecision ? executableEditCapability(input.sources) : null;
     const executablePrompt = capability
-        ? `${systemPrompt} 当前已解析来源仅支持 operation=${capability.operation}、strategy=${capability.strategy}。操作名称只描述编辑来源，整图执行不授权额外变更，不授权额外变更；用户未要求新场景时不得新增房间或陈设，delta 只保留本轮请求和获准线索，baseline.sceneFacts 只来自实际场景基线，没有场景基线时必须为 null。不能执行的要求必须保留并报告限制，不得改写为其他需求。`
+        ? `${systemPrompt} 当前已解析来源仅支持 operation=${capability.operation}、strategy=${capability.strategy}。操作名称只描述编辑来源，整图执行不授权额外变更；仅在明确创建新环境时，在 requestedChanges 写清放置场景、尺度、支撑、遮挡、光源与构图目标，按可见材质安排反射与纹理，不猜测材质参数。白底不加陈设。局部修改不重排环境；用户未要求新场景时不得新增房间或陈设，delta 只保留本轮请求和获准线索，baseline.sceneFacts 只来自实际场景基线，没有场景基线时必须为 null。不能执行的要求必须保留并报告限制，不得改写为其他需求。`
         : systemPrompt;
     return [
         {
@@ -913,13 +929,15 @@ export const ecommerceEditPlanningTool = {
     },
 };
 
+// The server binds original evidence. Re-generating its pixel coordinates can invalidate a correct edit.
+const { visibleStructure: _structure, ...v7Properties } = ecommerceEditPlanningTool.parameters.properties;
 export const ecommerceEditPlanningV7Tool = {
     ...ecommerceEditPlanningTool,
     description: "依据 referenceDecision 的绑定用途、已选线索和目标/商品锚点事实生成 EcommerceEditPlan，不扩展辅助参考授权",
     parameters: {
         ...ecommerceEditPlanningTool.parameters,
         properties: {
-            ...ecommerceEditPlanningTool.parameters.properties,
+            ...v7Properties,
             planVersion: { type: "string", enum: [ECOMMERCE_EDIT_PLAN_V7_VERSION] },
             baseline: { ...ecommerceEditPlanningTool.parameters.properties.baseline, properties: { ...ecommerceEditPlanningTool.parameters.properties.baseline.properties, sceneFacts: { anyOf: [sceneFacts, { type: "null" }] } } },
             referenceUses: {

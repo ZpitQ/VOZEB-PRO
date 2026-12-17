@@ -53,6 +53,20 @@ export function parseExplicitEcommerceReferenceBindings(userRequest: string, ali
 }
 
 function parseExplicitReferenceRequest(userRequest: string, aliases: readonly EcommerceReferenceAlias[]) {
+    // Attachment chips may precede a second, explicit set of references in the sentence.
+    const body = userRequest.replace(/^(?:\s*@?图片\d+\s+)+/, "").replace(/图([一二三四五六七八九])(?![十百])/g, (_, digit: string) => `图片${"一二三四五六七八九".indexOf(digit) + 1}`);
+    if (aliases.length && aliases.every(({ alias }) => body.includes(alias))) userRequest = body;
+    // A leading attachment chip labels the only input. Lighting or composition
+    // mentioned in the edit itself is not a second reference purpose.
+    if (
+        aliases.length === 1 &&
+        /^\s*@?图片\d+\s+/.test(userRequest) &&
+        userRequest.trimStart().replace(/^@/, "").split(/\s/)[0] === aliases[0].alias &&
+        !/图片\s*\d+|参考|参照|借鉴|样图|示例|不要|不得|禁止|别改|不改动/.test(body) &&
+        /改为|改成|换成|替换|改色|调整|去掉|移除|删除|擦除|添加|增加|修正|修复|打开|关闭|翻转|移动|换色|放入|放到|放在|置于|换背景|remove|replace|change|recolor/i.test(body)
+    ) {
+        return { bindings: [{ ...aliases[0], purposes: ["edit_target"], source: "explicit" } satisfies EcommerceReferenceBinding], excludedTargetIds: [], recognized: true };
+    }
     const strict = parseStrictReferenceRequest(userRequest, aliases);
     return strict.recognized ? strict : parseLooseReferenceRequest(userRequest, aliases);
 }
@@ -170,7 +184,10 @@ function isProductAttributeProtection(before: string, after: string): boolean {
 function referencePurposes(context: string): EcommerceReferencePurpose[] {
     const purposes: EcommerceReferencePurpose[] = [];
     if (/光线|光照|灯光|日光|阳光|照明|白平衡/.test(context)) purposes.push("lighting");
-    if (/构图|机位|视角|布局|镜头|留白|纵深/.test(context)) purposes.push("composition");
+    if (/构图|布局|留白|纵深/.test(context)) purposes.push("composition");
+    if (/机位|视角|拍摄角度|镜头角度|相机角度/.test(context)) purposes.push("camera_angle");
+    if (/开合|开启|打开|拉出|开门方式|关闭状态|展开程度|折叠状态|拉开程度|合拢程度/.test(context)) purposes.push("opening_state");
+    if (/结构|分区|部件排列/.test(context)) purposes.push("structure");
     if (/商品身份|商品外观|产品身份|主体外观/.test(context)) purposes.push("product_identity");
     if (!purposes.length || /风格|材质|氛围|质感/.test(context)) purposes.push("style");
     return [...new Set(purposes)];
@@ -267,7 +284,7 @@ export function resolveEcommerceReferenceDecision(input: { planningInput: Ecomme
     const productAnchorId = primaryIdentity && reliableProduct(facts.get(primaryIdentity.assetId)) ? primaryIdentity.assetId : !identities.length && inheritedAnchor && reliableProduct(facts.get(inheritedAnchor)) ? inheritedAnchor : null;
     const appliedCues: EcommerceReferenceDecision["appliedCues"] = [];
     for (const binding of bindings) {
-        for (const purpose of binding.purposes.filter((purpose) => ["style", "lighting", "composition"].includes(purpose))) {
+        for (const purpose of binding.purposes.filter((purpose) => purpose !== "edit_target" && purpose !== "product_identity")) {
             const cueIds = (facts.get(binding.assetId)?.cues || []).filter((cue) => cue.confidence === "high" && (cue.facet === purpose || (purpose === "style" && cue.facet === "material_appearance"))).map((cue) => cue.id);
             if (cueIds.length) appliedCues.push({ assetId: binding.assetId, purpose, cueIds });
         }
@@ -290,7 +307,7 @@ export function ecommerceReferenceCueIssues(decision: Pick<EcommerceReferenceDec
     const issues: EcommerceReferenceIssue[] = [];
     for (const binding of decision.bindings) {
         const cues = analysis.references.find((reference) => reference.assetId === binding.assetId)?.cues || [];
-        for (const purpose of binding.purposes.filter((purpose) => ["style", "lighting", "composition"].includes(purpose))) {
+        for (const purpose of binding.purposes.filter((purpose) => purpose !== "edit_target" && purpose !== "product_identity")) {
             const applied = decision.appliedCues.filter((cue) => cue.assetId === binding.assetId && cue.purpose === purpose).flatMap((cue) => cue.cueIds);
             if (!applied.length || applied.some((id) => !cues.some((cue) => cue.id === id && cue.confidence === "high" && (cue.facet === purpose || (purpose === "style" && cue.facet === "material_appearance")))))
                 issues.push({ code: "reference_cue_unreliable", assetId: binding.assetId, path: `cues.${purpose}`, message: `${binding.alias}缺少可靠的${referencePurposeLabel(purpose)}线索，请重试分析或更换清晰参考图` });
@@ -300,6 +317,9 @@ export function ecommerceReferenceCueIssues(decision: Pick<EcommerceReferenceDec
 }
 
 function referencePurposeLabel(purpose: string | undefined): string {
+    if (purpose === "opening_state") return "开合状态";
+    if (purpose === "structure") return "商品结构";
+    if (purpose === "camera_angle") return "拍摄角度";
     return purpose === "lighting" ? "光线" : purpose === "composition" ? "构图" : "风格";
 }
 

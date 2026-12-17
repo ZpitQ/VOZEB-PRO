@@ -39,6 +39,8 @@ export type CreateImageTaskBody = {
 };
 
 export type ImageApiResponse = {
+    model?: unknown;
+    quality?: unknown;
     data?: Array<Record<string, unknown>>;
     error?: { message?: string };
     id?: string;
@@ -67,7 +69,7 @@ export type ImageTaskResult = ImageTaskMediaResult & {
         reason: string;
     };
 };
-export type ImageTaskRunResult = ImageTaskResult & { pointsRemaining?: number; pointsCost?: number; pointsRecordId?: string };
+export type ImageTaskRunResult = ImageTaskResult & { channelEvidence?: import("@/lib/generation-log-snapshot").GenerationLogAttemptSnapshot["channelEvidence"]; pointsRemaining?: number; pointsCost?: number; pointsRecordId?: string };
 
 export type GeminiPart = {
     text?: string;

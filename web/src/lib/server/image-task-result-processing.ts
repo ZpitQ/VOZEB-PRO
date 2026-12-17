@@ -604,7 +604,7 @@ export async function consumeCompletedImageTaskResultProcessing(input: ImageTask
                 const { results, batchEvidence } = completedImageResults(image, completion, requested);
                 const finalResult = results[0];
                 if (!finalResult) throw new Error("Completed image result processing has no successful final");
-                const logged = await writeImageGenerationLog(image, "success", results, Date.now() - image.createdAt, undefined, fullGuard);
+                const logged = await writeImageGenerationLog({ ...image, result: finalResult }, "success", results, Date.now() - image.createdAt, undefined, fullGuard);
                 fullGuard();
                 if (!logged.log) throw new Error("Completed image result generation log was not saved");
                 if (image.conversationId) {
@@ -763,7 +763,7 @@ async function consumePostgresCompletedResult(input: ImageTaskResultProcessingIn
         const { results, batchEvidence } = completedImageResults(image, completion, requested);
         const finalResult = results[0];
         if (!finalResult) throw new Error("Completed image result processing has no successful final");
-        const logged = await writeImageGenerationLog(image, "success", results, observed.server_now.getTime() - image.createdAt, undefined, undefined, executor);
+        const logged = await writeImageGenerationLog({ ...image, result: finalResult }, "success", results, observed.server_now.getTime() - image.createdAt, undefined, undefined, executor);
         if (!logged.log) throw new Error("Completed image result generation log was not saved");
         if (image.conversationId) {
             await registerGenerationTaskAssetsForUser(

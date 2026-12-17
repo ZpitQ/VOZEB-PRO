@@ -19,6 +19,7 @@ export type EcommerceGenerationTraceStage = { [key: string]: JsonValue } & {
     key: EcommerceGenerationTraceStageKey;
     status: string;
     model?: EcommerceGenerationTraceModel;
+    attempts?: import("./text-planning-runtime").PlanningAttempt[];
     startedAt?: number;
     completedAt?: number;
     output: JsonValue;
@@ -164,7 +165,8 @@ function stageTimings(key: EcommerceGenerationTraceStageKey, snapshot: Ecommerce
                 : snapshot.qualityPolicy === "disabled"
                   ? [undefined, undefined]
                   : [times?.qualityStartedAt, times?.qualityCompletedAt ?? snapshot.qualityCheck?.checkedAt];
-    return { ...(finiteTime(startedAt) ? { startedAt } : {}), ...(finiteTime(completedAt) ? { completedAt } : {}) };
+    const attempts = key === "visual_analysis" ? times?.analysisAttempts : key === "edit_planning" ? times?.planningAttempts : undefined;
+    return { ...(attempts?.length ? { attempts } : {}), ...(finiteTime(startedAt) ? { startedAt } : {}), ...(finiteTime(completedAt) ? { completedAt } : {}) };
 }
 
 export function normalizeEcommerceGenerationTrace(value: unknown): EcommerceGenerationTrace | undefined {
@@ -188,12 +190,23 @@ export function normalizeEcommerceGenerationTrace(value: unknown): EcommerceGene
     }) as EcommerceGenerationTrace;
 }
 
+function normalizeAttempts(value: unknown): import("./text-planning-runtime").PlanningAttempt[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((item) => {
+        if (!isRecord(item)) return [];
+        const { variant, startedAt, completedAt, outcome } = item;
+        if (!finiteTime(startedAt) || !finiteTime(completedAt) || completedAt < startedAt || (variant !== "tool" && variant !== "json" && variant !== "repair")) return [];
+        if (outcome !== "success" && outcome !== "failed" && outcome !== "http" && outcome !== "invalid-structure" && outcome !== "transport" && outcome !== "request-budget") return [];
+        return [{ variant, startedAt, completedAt, outcome }];
+    });
+}
 function normalizeStage(value: unknown): EcommerceGenerationTraceStage[] {
     if (!isRecord(value) || !isStageKey(value.key)) return [];
     const status = text(value.status);
     if (!status) return [];
     const model = isRecord(value.model) ? routeSnapshot(value.model) : undefined;
     const completedAt = finiteTime(value.completedAt) ? value.completedAt : undefined;
+    const attempts = normalizeAttempts(value.attempts);
     const startedAt = finiteTime(value.startedAt) ? value.startedAt : undefined;
     return [
         {
@@ -202,6 +215,7 @@ function normalizeStage(value: unknown): EcommerceGenerationTraceStage[] {
             ...(Object.values(model || {}).some(Boolean) ? { model } : {}),
             ...(completedAt !== undefined ? { completedAt } : {}),
             ...(startedAt !== undefined ? { startedAt } : {}),
+            ...(attempts.length ? { attempts } : {}),
             output: sanitizeTraceValue(value.output),
         },
     ];
