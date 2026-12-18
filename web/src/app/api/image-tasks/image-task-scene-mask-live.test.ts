@@ -31,9 +31,18 @@ afterEach(async () => {
     await rm(directory, { recursive: true, force: true });
 });
 
-async function setup(protocol: "openai" | "sub2api" | "custom" = "openai", nativeWidth = 6, nativeHeight = 4) {
-    const sourcePixels = Buffer.from(Array.from({ length: 6 * 4 * 4 }, (_, index) => (index % 4 === 3 ? 255 : index)));
-    const source = await sharp(sourcePixels, { raw: { width: 6, height: 4, channels: 4 } })
+function expectComposite(result: Buffer, source: Buffer) {
+    const expected = Buffer.from(source);
+    for (const row of [1, 2]) {
+        const offset = (row * 1008 + 2) * 4;
+        expected.fill(Buffer.from([255, 0, 0, 255]), offset, offset + 8);
+    }
+    expect(result.equals(expected)).toBe(true);
+}
+
+async function setup(protocol: "openai" | "sub2api" | "custom" = "openai", nativeWidth = 1008, nativeHeight = 672) {
+    const sourcePixels = Buffer.alloc(1008 * 672 * 4, Buffer.from([40, 80, 120, 255]));
+    const source = await sharp(sourcePixels, { raw: { width: 1008, height: 672, channels: 4 } })
         .png()
         .toBuffer();
     const native = await sharp({ create: { width: nativeWidth, height: nativeHeight, channels: 4, background: "red" } })
@@ -61,7 +70,7 @@ async function setup(protocol: "openai" | "sub2api" | "custom" = "openai", nativ
         kind: "edit",
         source: "agent",
         prompt: "add vase",
-        references: [{ id: "scene", dataUrl: "data:image/png;base64," + source.toString("base64"), width: 6, height: 4, ecommerceRole: "scene" }],
+        references: [{ id: "scene", dataUrl: "data:image/png;base64," + source.toString("base64"), width: 1008, height: 672, ecommerceRole: "scene" }],
         mask: protection.mask,
         sceneProtection: protection,
         ecommerceExecution: {
@@ -70,13 +79,13 @@ async function setup(protocol: "openai" | "sub2api" | "custom" = "openai", nativ
             providerProfileId: "gpt-image-2.5-flare",
             prompt: "add vase",
             referenceRoles: [{ assetId: "scene", role: "scene" }],
-            parameters: { variant: "gpt-image-2.5-flare", size: "6x4" },
-            canvas: { mode: "exact", size: { width: 6, height: 4 }, source: "baseline", allowReframe: false },
+            parameters: { variant: "gpt-image-2.5-flare", size: "1008x672" },
+            canvas: { mode: "exact", size: { width: 1008, height: 672 }, source: "baseline", allowReframe: false },
             protection: { scope: "local", protectedObjectIds: [], preserveOutsideMask: true, allowLightingChange: false },
             mask: { mode: "independent", required: true },
             modelSnapshot: { logicalRole: "image_generation", capability: "image", logicalModelId: "image", channelId: "fixture", upstreamModel: "gpt-image-2.5-flare", apiFormat: "openai" },
         },
-        config: { baseUrl: origin, apiKey: "fixture-only", model: "gpt-image-2.5-flare", apiFormat: "openai", size: "6x4", advancedConfig: { ...emptyAdvancedConfig(), protocol } },
+        config: { baseUrl: origin, apiKey: "fixture-only", model: "gpt-image-2.5-flare", apiFormat: "openai", size: "1008x672", advancedConfig: { ...emptyAdvancedConfig(), protocol } },
     });
     return { task, source, native, sourcePixels, requests, jsonRequests, origin, close: () => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))) };
 }
@@ -89,27 +98,22 @@ it("submits one native sub2api JSON edit with original source, alpha mask and pr
         expect(fixture.jsonRequests).toHaveLength(1);
         const { path, body } = fixture.jsonRequests[0];
         expect(path).toBe("/v1/images/edits");
-        expect(body).toMatchObject({ model: "gpt-image-2.5-flare", size: "6x4", input_fidelity: "high" });
+        expect(body).toMatchObject({ model: "gpt-image-2.5-flare", size: "1008x672", input_fidelity: "high" });
         expect(body.images).toHaveLength(1);
         expect(Buffer.from(body.images[0].image_url.split(",")[1], "base64")).toEqual(fixture.source);
         const rawMask = await sharp(Buffer.from(body.mask.image_url.split(",")[1], "base64"))
             .ensureAlpha()
             .raw()
             .toBuffer();
-        expect(rawMask[(1 * 6 + 2) * 4 + 3]).toBe(0);
-        expect(rawMask[(1 * 6 + 1) * 4 + 3]).toBe(255);
+        expect(rawMask[(1 * 1008 + 2) * 4 + 3]).toBe(0);
+        expect(rawMask[(1 * 1008 + 1) * 4 + 3]).toBe(255);
         const stored = (await getImageTask(fixture.task.id))!.result!;
-        expect(stored.sceneProtectionEvidence).toMatchObject({ nativeOutsideChangedPixels: 20, compositeOutsideChangedPixels: 0 });
+        expect(stored.sceneProtectionEvidence).toMatchObject({ nativeOutsideChangedPixels: 677372, compositeOutsideChangedPixels: 0 });
         const result = await sharp(await readFile(localAssetUrlToPath(stored.serverUrl!)))
             .ensureAlpha()
             .raw()
             .toBuffer();
-        for (let y = 0; y < 4; y++)
-            for (let x = 0; x < 6; x++)
-                if (!(x >= 2 && x < 4 && y >= 1 && y < 3)) {
-                    const offset = (y * 6 + x) * 4;
-                    expect(result.subarray(offset, offset + 4)).toEqual(fixture.sourcePixels.subarray(offset, offset + 4));
-                }
+        expectComposite(result, fixture.sourcePixels);
     } finally {
         await fixture.close();
     }
@@ -125,10 +129,10 @@ it("sends full original image and independent alpha mask over TCP and persists n
         const image = Buffer.from(await (form.get("image") as File).arrayBuffer());
         const mask = Buffer.from(await (form.get("mask") as File).arrayBuffer());
         expect(image.equals(fixture.source)).toBe(true);
-        expect(await sharp(image).metadata()).toMatchObject({ width: 6, height: 4 });
+        expect(await sharp(image).metadata()).toMatchObject({ width: 1008, height: 672 });
         const rawMask = await sharp(mask).ensureAlpha().raw().toBuffer();
-        expect(rawMask[(1 * 6 + 2) * 4 + 3]).toBe(0);
-        expect(rawMask[(1 * 6 + 1) * 4 + 3]).toBe(255);
+        expect(rawMask[(1 * 1008 + 2) * 4 + 3]).toBe(0);
+        expect(rawMask[(1 * 1008 + 1) * 4 + 3]).toBe(255);
         const stored = (await getImageTask(fixture.task.id))!.result!;
         const evidence = stored.sceneProtectionEvidence!;
         expect((await readFile(localAssetUrlToPath(evidence.nativeUrl!))).equals(fixture.native)).toBe(true);
@@ -136,13 +140,8 @@ it("sends full original image and independent alpha mask over TCP and persists n
             .ensureAlpha()
             .raw()
             .toBuffer();
-        for (let y = 0; y < 4; y++)
-            for (let x = 0; x < 6; x++)
-                if (!(x >= 2 && x < 4 && y >= 1 && y < 3)) {
-                    const offset = (y * 6 + x) * 4;
-                    expect(result.subarray(offset, offset + 4)).toEqual(fixture.sourcePixels.subarray(offset, offset + 4));
-                }
-        expect(evidence).toMatchObject({ nativeOutsideChangedPixels: 20, compositeOutsideChangedPixels: 0, targetRegion: { x: 2, y: 1, width: 2, height: 2 } });
+        expectComposite(result, fixture.sourcePixels);
+        expect(evidence).toMatchObject({ nativeOutsideChangedPixels: 677372, compositeOutsideChangedPixels: 0, targetRegion: { x: 2, y: 1, width: 2, height: 2 } });
     } finally {
         await fixture.close();
     }
@@ -151,8 +150,8 @@ it("sends full original image and independent alpha mask over TCP and persists n
 it.each([
     { protocol: "openai" as const, width: 3, height: 2 },
     { protocol: "sub2api" as const, width: 3, height: 2 },
-    { protocol: "openai" as const, width: 12, height: 8 },
-    { protocol: "sub2api" as const, width: 12, height: 8 },
+    { protocol: "openai" as const, width: 1152, height: 768 },
+    { protocol: "sub2api" as const, width: 1152, height: 768 },
     { protocol: "openai" as const, width: 5, height: 4 },
     { protocol: "sub2api" as const, width: 5, height: 4 },
 ])("delivers a $protocol $width x $height native on the original canvas with one TCP submission and unchanged source/mask bytes", async ({ protocol, width, height }) => {
@@ -164,34 +163,34 @@ it.each([
         let image: Buffer;
         let mask: Buffer;
         if (protocol === "sub2api") {
-            expect(fixture.jsonRequests[0]).toMatchObject({ path: "/v1/images/edits", body: { size: "6x4", input_fidelity: "high" } });
+            expect(fixture.jsonRequests[0]).toMatchObject({ path: "/v1/images/edits", body: { size: "1008x672", input_fidelity: "high" } });
             expect(fixture.jsonRequests[0].body.images).toHaveLength(1);
             image = Buffer.from(fixture.jsonRequests[0].body.images[0].image_url.split(",")[1], "base64");
             mask = Buffer.from(fixture.jsonRequests[0].body.mask.image_url.split(",")[1], "base64");
         } else {
             const form = fixture.requests[0];
-            expect(form.get("size")).toBe("6x4");
+            expect(form.get("size")).toBe("1008x672");
             expect(form.getAll("image")).toHaveLength(1);
             image = Buffer.from(await (form.get("image") as File).arrayBuffer());
             mask = Buffer.from(await (form.get("mask") as File).arrayBuffer());
         }
         expect(image).toEqual(fixture.source);
         expect(mask).toEqual(Buffer.from(fixture.task.mask!.dataUrl.split(",")[1], "base64"));
-        expect(await sharp(image).metadata()).toMatchObject({ width: 6, height: 4 });
-        expect(await sharp(mask).metadata()).toMatchObject({ width: 6, height: 4 });
+        expect(await sharp(image).metadata()).toMatchObject({ width: 1008, height: 672 });
+        expect(await sharp(mask).metadata()).toMatchObject({ width: 1008, height: 672 });
         const stored = (await getImageTask(fixture.task.id))!.result!;
         const evidence = stored.sceneProtectionEvidence!;
         const nativeStored = await readFile(localAssetUrlToPath(evidence.nativeUrl!));
         expect(nativeStored).toEqual(fixture.native);
         expect(await sharp(nativeStored).metadata()).toMatchObject({ width, height });
-        expect(stored).toMatchObject({ width: 6, height: 4, canvasEvidence: { nativeSize: { width, height }, storedSize: { width: 6, height: 4 }, normalization } });
-        expect((await getImageTask(fixture.task.id))!.ecommerceCanvasRequest).toMatchObject({ size: "6x4" });
+        expect(stored).toMatchObject({ width: 1008, height: 672, canvasEvidence: { nativeSize: { width, height }, storedSize: { width: 1008, height: 672 }, normalization } });
+        expect((await getImageTask(fixture.task.id))!.ecommerceCanvasRequest).toMatchObject({ size: "1008x672" });
         expect(evidence).toMatchObject({
             normalization,
             nativeSize: { width, height },
-            sourceSize: { width: 6, height: 4 },
-            maskSize: { width: 6, height: 4 },
-            mappedOutsideChangedPixels: 20,
+            sourceSize: { width: 1008, height: 672 },
+            maskSize: { width: 1008, height: 672 },
+            mappedOutsideChangedPixels: 677372,
             compositeOutsideChangedPixels: 0,
             nativeDigest: createHash("sha256").update(fixture.native).digest("hex"),
         });
@@ -200,12 +199,8 @@ it.each([
             .ensureAlpha()
             .raw()
             .toBuffer({ resolveWithObject: true });
-        expect(info).toMatchObject({ width: 6, height: 4, channels: 4 });
-        for (let y = 0; y < 4; y++)
-            for (let x = 0; x < 6; x++) {
-                const offset = (y * 6 + x) * 4;
-                expect(data.subarray(offset, offset + 4)).toEqual(x >= 2 && x < 4 && y >= 1 && y < 3 ? Buffer.from([255, 0, 0, 255]) : fixture.sourcePixels.subarray(offset, offset + 4));
-            }
+        expect(info).toMatchObject({ width: 1008, height: 672, channels: 4 });
+        expectComposite(data, fixture.sourcePixels);
         expect(fixture.requests.length + fixture.jsonRequests.length).toBe(1);
     } finally {
         await fixture.close();
@@ -251,7 +246,7 @@ it.each(["openai", "sub2api"] as const)("rejects a wrong-size %s native without 
         const response = await createImageTaskUpstreamStep(fixture.task, fixture.origin, fixture.origin, "fixture-session");
         expect(response).toMatchObject({ state: "failed", error: expect.stringContaining("原生画幅比例") });
         if (response.state === "failed") {
-            expect(response.error).toMatch(/6\s*[x×]\s*4/);
+            expect(response.error).toMatch(/1008\s*[x×]\s*672/);
             expect(response.error).toMatch(/5\s*[x×]\s*5/);
             expect(response.error).not.toMatch(/fixture-session|fixture-only|data:image/);
         }

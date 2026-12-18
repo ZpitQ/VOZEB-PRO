@@ -1,6 +1,6 @@
 import { closestImageAspectRatio, parseImageDimensions } from "./image-size";
 import { GenerationSubmissionSafeFailure } from "./server/generation-submission-error";
-import { ecommerceCanvasSize, validateEcommerceDimensions, type EcommerceCanvasConstraint } from "./server/ecommerce-edit-plan";
+import { ecommerceCanvasSize, matchesEcommerceCanvasDimensions, validateEcommerceDimensions, type EcommerceCanvasConstraint } from "./server/ecommerce-edit-plan";
 
 export const QUALITY_BASE: Record<string, number> = {
     low: 1024,
@@ -71,6 +71,18 @@ function gridSize(width: number, height: number, target: number) {
         if (legalGridSize(w, h) && delta < distance) {
             best = `${w}x${h}`;
             distance = delta;
+        }
+    }
+    // Large coprime source dimensions can only be reduced using the canvas rounding contract.
+    if (!best && target < width * height && Math.max(width, height) <= 3 * Math.min(width, height)) {
+        const canvas = { mode: "ratio", size: { width, height }, source: "baseline", allowReframe: false } as const;
+        for (let w = IMAGE_SIZE_STEP; w < width && w <= GPT_MAX_EDGE; w += IMAGE_SIZE_STEP) {
+            const h = Math.round((w * height) / width / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP;
+            const delta = Math.abs(w * h - target);
+            if (delta < distance && legalGridSize(w, h) && matchesEcommerceCanvasDimensions(canvas, { width: w, height: h })) {
+                best = `${w}x${h}`;
+                distance = delta;
+            }
         }
     }
     if (!best) throw new GenerationSubmissionSafeFailure("当前模型无法按原比例输出这张图，请调整画布比例后再生成。");

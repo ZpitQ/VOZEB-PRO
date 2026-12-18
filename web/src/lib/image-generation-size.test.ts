@@ -43,3 +43,7 @@ it("rejects an unsupported panorama", () => {
 it("rejects an unaligned fixed mask canvas", () => {
     expect(() => assertFixedImageSize(model, "1900x1600")).toThrow("保持指定尺寸");
 });
+
+it("keeps large coprime product references within the existing canvas rounding tolerance", () => {
+    expect(resolveEcommerceCanvasRequestSize({ ...canvas, size: { width: 7997, height: 5334 } }, "high", "auto", model)).toBe("2496x1664");
+});
