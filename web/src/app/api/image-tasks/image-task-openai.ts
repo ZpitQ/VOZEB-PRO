@@ -140,8 +140,8 @@ export async function runOpenAiImageTask(task: ImageTask, origin: string, public
     assertStrictProductProviderTask(task, "openai");
     const config = task.config;
     const quality = normalizeQuality(config.quality || "");
-    const requestSize = resolveCanvasRequestSize(task, quality);
     const globalPreset = globalAiOpcImagePreset(config);
+    const requestSize = resolveCanvasRequestSize(task, quality, globalPreset ? undefined : config.model);
     if (globalPreset) return runGlobalAiOpcImageTask(task, origin, publicOrigin, cookie, quality, requestSize, singleStep);
     const path = await openAiImageTaskPath(config, task.kind);
     const url = taskUrl(config, path, origin);
@@ -319,7 +319,7 @@ async function runOpenAiJsonImageEditTaskUnlocked(
 export async function runOpenAiImageTaskWithBase64Response(task: ImageTask, origin: string, publicOrigin: string, cookie: string, singleStep = false, billingVariant = "base64"): Promise<ImageTaskRunResult> {
     const config = task.config;
     const quality = normalizeQuality(config.quality || "");
-    const requestSize = resolveCanvasRequestSize(task, quality);
+    const requestSize = resolveCanvasRequestSize(task, quality, config.model);
     const path = await openAiImageTaskPath(config, task.kind);
     const url = taskUrl(config, path, origin);
     const allowProtocolFallback = !task.sceneProtection && !task.ecommerceExecution?.canvas && allowsImageProtocolFallback(config);

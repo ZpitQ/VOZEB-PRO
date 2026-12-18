@@ -3961,7 +3961,7 @@ function assertGenerationReferenceRequest(run: AgentRun, input: Extract<ImagePro
         run.tasks.some((task) => task.attempts || task.taskId || task.taskIds?.length || task.childTasks?.length)
     )
         throw new ImageProcessingInputError("生成参考缺少原计划、已分析引用或提交前的父任务身份", 409);
-    const requestSize = parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, normalizeQuality(generation.quality), `${generation.bounds.width}x${generation.bounds.height}`) || "");
+    const requestSize = parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, normalizeQuality(generation.quality), `${generation.bounds.width}x${generation.bounds.height}`, execution.modelSnapshot.upstreamModel) || "");
     if (!isDeepStrictEqual(requestSize, generation.bounds) || (previous && (!isDeepStrictEqual(previous.generationInput, generation) || previous.planDigest !== generationReferencePlanDigest(run))))
         throw new ImageProcessingInputError("生成参考与冻结画布、画质或计划不一致", 409);
 }
@@ -3977,7 +3977,7 @@ export async function prepareEcommerceGenerationReferences(run: AgentRun, execut
     if (execution.modelSnapshot.imageEdit?.protocol !== "sub2api") return true;
     const previous = snapshot.processing?.generationReferences?.[0]?.generationInput || execution.generationInput;
     const quality = previous?.quality || (ecommerceImagePreferences(snapshot.plan!, run.generationPreferences?.image).quality || defaults.imageQuality).trim();
-    const bounds = previous?.bounds || parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, normalizeQuality(quality), defaults.imageSize) || "");
+    const bounds = previous?.bounds || parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, normalizeQuality(quality), defaults.imageSize, execution.modelSnapshot.upstreamModel) || "");
     if (!bounds) return true;
     const fullImage = snapshot.plan?.planVersion === "ecommerce-edit.v7" && snapshot.plan.strategy === "full_image";
     const parentTaskId = snapshot.plan?.taskId || (fullImage ? "ecommerce-scene-edit" : snapshot.plan?.operation === "local_edit" ? "ecommerce-local-edit" : "ecommerce-product-scene");
@@ -4076,7 +4076,7 @@ export async function readEcommerceGenerationInput(image: ImageTask, quality: st
         !isDeepStrictEqual(execution, image.ecommerceExecution) ||
         (completed && (!isDeepStrictEqual(task.productProtectionRegions, completed.regions) || !isDeepStrictEqual(image.mask, completed.regions.editableBackground.mask?.reference))) ||
         !bounds ||
-        (fullImage && !isDeepStrictEqual(bounds, parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, quality, requestSize || "") || ""))) ||
+        (fullImage && !isDeepStrictEqual(bounds, parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, quality, requestSize || "", execution.modelSnapshot.upstreamModel) || ""))) ||
         (frozen && (quality !== normalizeQuality(frozen.quality) || !isDeepStrictEqual(bounds, frozen.bounds))) ||
         image.references.length !== execution.referenceRoles.length ||
         !image.references.every((reference, index) => {

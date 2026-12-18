@@ -1,6 +1,6 @@
 import { closestImageAspectRatio, parseImageDimensions } from "./image-size";
 import { GenerationSubmissionSafeFailure } from "./server/generation-submission-error";
-import { ecommerceCanvasSize, validateEcommerceDimensions, type EcommerceCanvasConstraint } from "./server/ecommerce-edit-plan";
+import { ecommerceCanvasSize, matchesEcommerceCanvasDimensions, validateEcommerceDimensions, type EcommerceCanvasConstraint } from "./server/ecommerce-edit-plan";
 
 export const QUALITY_BASE: Record<string, number> = {
     low: 1024,
@@ -24,14 +24,15 @@ export function normalizeQuality(quality: string) {
     return QUALITY_BASE[normalized] ? normalized : undefined;
 }
 
-export function resolveEcommerceCanvasRequestSize(canvas: EcommerceCanvasConstraint | undefined, quality: string | undefined, configuredSize: string): string | undefined {
-    if (!canvas) return resolveRequestSize(quality, configuredSize);
+export function resolveEcommerceCanvasRequestSize(canvas: EcommerceCanvasConstraint | undefined, quality: string | undefined, configuredSize: string, model?: string): string | undefined {
+    if (!canvas) return resolveRequestSize(quality, configuredSize, model);
     validateEcommerceDimensions(canvas.size);
     if (canvas.mode === "exact") return ecommerceCanvasSize(canvas);
     const ratio = ecommerceCanvasSize(canvas);
     const { width, height } = parseImageRatio(ratio);
     const basePixels = quality ? QUALITY_BASE[quality] : undefined;
     const targetPixels = basePixels ? basePixels * basePixels : DEFAULT_IMAGE_SHORT_SIDE * DEFAULT_IMAGE_SHORT_SIDE * (Math.max(width, height) / Math.min(width, height));
+    if (usesGptImageGrid(model)) return gridSize(width, height, targetPixels);
     const scale = Math.sqrt(targetPixels / (width * height));
     const pixels = { width: Math.round(width * scale), height: Math.round(height * scale) };
     const integerScale = Math.max(1, Math.round(scale));
@@ -40,24 +41,78 @@ export function resolveEcommerceCanvasRequestSize(canvas: EcommerceCanvasConstra
     return `${size.width}x${size.height}`;
 }
 
-export function resolveRequestSize(quality: string | undefined, size: string) {
+export function assertFixedImageSize(model: string, size: string) {
+    const dimensions = parseImageDimensions(size);
+    if (usesGptImageGrid(model) && dimensions && !legalGridSize(dimensions.width, dimensions.height)) {
+        throw new GenerationSubmissionSafeFailure("当前模型无法保持指定尺寸，请调整输出尺寸或选择按比例生成。");
+    }
+}
+
+function usesGptImageGrid(model?: string) {
+    return /^gpt-image-2(?:\.[56])?(?:-|$)/i.test(model || "");
+}
+
+const GPT_MAX_PIXELS = 8_294_400;
+const GPT_MAX_EDGE = 3840;
+
+function legalGridSize(width: number, height: number) {
+    const long = Math.max(width, height);
+    return width % IMAGE_SIZE_STEP === 0 && height % IMAGE_SIZE_STEP === 0 && long <= GPT_MAX_EDGE && long <= 3 * Math.min(width, height) && width * height >= IMAGE_MIN_PIXELS && width * height <= GPT_MAX_PIXELS;
+}
+
+// An exact reduced ratio requires a common multiplier divisible by the grid step.
+function gridSize(width: number, height: number, target: number) {
+    let best = "";
+    let distance = Infinity;
+    for (let k = IMAGE_SIZE_STEP; k * Math.max(width, height) <= GPT_MAX_EDGE; k += IMAGE_SIZE_STEP) {
+        const w = width * k;
+        const h = height * k;
+        const delta = Math.abs(w * h - target);
+        if (legalGridSize(w, h) && delta < distance) {
+            best = `${w}x${h}`;
+            distance = delta;
+        }
+    }
+    // Large coprime source dimensions can only be reduced using the canvas rounding contract.
+    if (!best && target < width * height && Math.max(width, height) <= 3 * Math.min(width, height)) {
+        const canvas = { mode: "ratio", size: { width, height }, source: "baseline", allowReframe: false } as const;
+        for (let w = IMAGE_SIZE_STEP; w < width && w <= GPT_MAX_EDGE; w += IMAGE_SIZE_STEP) {
+            const h = Math.round((w * height) / width / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP;
+            const delta = Math.abs(w * h - target);
+            if (delta < distance && legalGridSize(w, h) && matchesEcommerceCanvasDimensions(canvas, { width: w, height: h })) {
+                best = `${w}x${h}`;
+                distance = delta;
+            }
+        }
+    }
+    if (!best) throw new GenerationSubmissionSafeFailure("当前模型无法按原比例输出这张图，请调整画布比例后再生成。");
+    return best;
+}
+
+export function resolveRequestSize(quality: string | undefined, size: string, model?: string) {
     try {
         const value = size.trim();
         if (!value || value.toLowerCase() === "auto") return undefined;
         const dimensions = parseImageDimensions(value);
         if (dimensions) {
             validateImageDimensions(dimensions.width, dimensions.height);
+            if (usesGptImageGrid(model) && !legalGridSize(dimensions.width, dimensions.height)) {
+                const ratio = ecommerceCanvasSize({ mode: "ratio", size: dimensions, source: "explicit_size", allowReframe: false });
+                const { width, height } = parseImageRatio(ratio);
+                return gridSize(width, height, dimensions.width * dimensions.height);
+            }
             return upstreamImageSize(dimensions.width, dimensions.height);
         }
-        if (value.includes(":")) return resolveSize(quality, value);
+        if (value.includes(":")) return resolveSize(quality, value, model);
         throw new Error("图片尺寸格式不支持，请使用 auto、9:16 或 1024x1024");
     } catch (error) {
+        if (error instanceof GenerationSubmissionSafeFailure) throw error;
         if (error instanceof GenerationSubmissionSafeFailure) throw error;
         throw new GenerationSubmissionSafeFailure(error instanceof Error ? error.message : "图片尺寸参数无效");
     }
 }
 
-export function resolveResultSize(quality: string | undefined, size: string) {
+export function resolveResultSize(quality: string | undefined, size: string, model?: string) {
     const value = size.trim();
     const dimensions = parseImageDimensions(value);
     if (dimensions) {
@@ -68,7 +123,7 @@ export function resolveResultSize(quality: string | undefined, size: string) {
         .trim()
         .toLowerCase();
     const normalizedQuality = QUALITY_ALIASES[qualityValue] || qualityValue;
-    return resolveRequestSize(QUALITY_BASE[normalizedQuality] ? normalizedQuality : undefined, value);
+    return resolveRequestSize(QUALITY_BASE[normalizedQuality] ? normalizedQuality : undefined, value, model);
 }
 
 export function imageRequestAspectRatio(size: string) {
@@ -79,7 +134,7 @@ export function imageRequestAspectRatio(size: string) {
     return dimensions ? closestImageAspectRatio(dimensions.width, dimensions.height) : undefined;
 }
 
-export function resolveSize(quality: string | undefined, ratio: string): string {
+export function resolveSize(quality: string | undefined, ratio: string, model?: string): string {
     const parsedRatio = parseImageRatio(ratio);
     const basePixels = quality ? QUALITY_BASE[quality] : undefined;
     const isLandscape = parsedRatio.width >= parsedRatio.height;
@@ -94,6 +149,13 @@ export function resolveSize(quality: string | undefined, ratio: string): string 
     } else {
         shortSide = DEFAULT_IMAGE_SHORT_SIDE;
         longSide = Math.round((shortSide * longRatio) / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP;
+    }
+    if (usesGptImageGrid(model) && !legalGridSize(longSide, shortSide)) {
+        if (longRatio > 3) throw new GenerationSubmissionSafeFailure("当前模型要求长边不超过短边的 3 倍，请调整画布比例。");
+        longSide = Math.min(longSide, GPT_MAX_EDGE);
+        shortSide = Math.round(longSide / longRatio / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP;
+        if (longSide * shortSide > GPT_MAX_PIXELS) shortSide -= IMAGE_SIZE_STEP;
+        if (!legalGridSize(longSide, shortSide)) throw new GenerationSubmissionSafeFailure("当前模型无法按所选比例生成，请调整画布比例。");
     }
     const width = isLandscape ? longSide : shortSide;
     const height = isLandscape ? shortSide : longSide;

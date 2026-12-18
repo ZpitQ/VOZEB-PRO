@@ -2854,12 +2854,13 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                     const { compileEcommerceImageRequest, resolveEcommerceImageProviderProfile } = await import("./ecommerce-image-compiler");
                     const { compileStrictProductEdit } = await import("./ecommerce-product-regions");
                     const { emptyAdvancedConfig } = await import("@/lib/channel-protocol-registry");
-                    ({ run, input } = await seedReference(userId, opaqueProduct));
+                    const productBytes = await sharp(opaqueProduct).resize(1280, 960, { kernel: "nearest" }).png().toBuffer();
+                    ({ run, input } = await seedReference(userId, productBytes));
                     const prepare = await leasedPrepare();
                     const prepared = await nativeArtifact(prepare.task, prepare.identity);
                     const analysisArtifact = await service.writeImageProcessingOutput(prepare.task.id, "analysis", prepare.identity, { stream: imageBody(prepared.bytes), mimeType: prepared.result.artifacts[0].mimeType });
                     await service.completeImageProcessingTask(prepare.task.id, { ...prepare.identity, manifest: { ...prepared.result, artifacts: [analysisArtifact] }, metrics });
-                    const auxiliaryBytes = await sharp({ create: { width: 48, height: 36, channels: 3, background: "#5a7c9e" } })
+                    const auxiliaryBytes = await sharp({ create: { width: 1536, height: 1152, channels: 3, background: "#5a7c9e" } })
                         .png()
                         .toBuffer();
                     const { writeReferenceImageDataUrl } = await import("./reference-asset-store");
@@ -2933,7 +2934,7 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                         ...resumed.plan,
                         source: { ...resumed.plan.source, sceneReferenceIds: [auxiliary.id] },
                         planVersion: "ecommerce-edit.v1",
-                        canvas: { mode: "exact", size: { width: 12, height: 9 }, source: "user_text", allowReframe: false },
+                        canvas: { mode: "exact", size: { width: 1024, height: 768 }, source: "user_text", allowReframe: false },
                     };
                     const profile = resolveEcommerceImageProviderProfile(route);
                     assert(profile);
@@ -2978,7 +2979,7 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                     expect(await prepareEcommerceProtectionTask(ready, executionId, analysis, { imageQuality: "low", imageSize: "1024x1024" })).toBeUndefined();
                     const auxiliaryStage = await service.claimImageProcessingTasks({ workerId: "fixture-auxiliary-generation", profileVersion: prepare.task.payload.resource.profileVersion, availableMemoryBytes: 1024 * 1024 * 1024, slots: 1 });
                     expect(auxiliaryStage.tasks).toHaveLength(1);
-                    expect(auxiliaryStage.tasks[0].payload).toMatchObject({ operation: "prepare_reference", options: { generationInput: { bounds: { width: 12, height: 9 }, quality: "high" } }, inputs: [{ assetId: auxiliary.id }] });
+                    expect(auxiliaryStage.tasks[0].payload).toMatchObject({ operation: "prepare_reference", options: { generationInput: { bounds: { width: 1024, height: 768 }, quality: "high" } }, inputs: [{ assetId: auxiliary.id }] });
                     const generationTask = auxiliaryStage.tasks[0];
                     assert(generationTask.payload.operation === "prepare_reference");
                     const generationIdentity = { workerId: "fixture-auxiliary-generation", executionId: generationTask.executionId };
@@ -2996,7 +2997,7 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                     const { artifacts: _artifacts, ...generationManifest } = generated.result;
                     const completed = await postMaskComplete(generationTask, { ...generationIdentity, manifest: { ...generationManifest, artifacts: [auxiliaryReference] }, metrics });
                     expect(completed.status, await completed.clone().text()).toBe(200);
-                    expect(auxiliaryReference).toMatchObject({ kind: "generation_reference", width: 12, height: 9 });
+                    expect(auxiliaryReference).toMatchObject({ kind: "generation_reference", width: 1024, height: 768 });
                     expect(await tasks.getStoredGenerationTaskRecord("image_processing", auxPrepare.task.id)).toEqual(analysisBefore);
                     const nextExecutionId = randomUUID();
                     await tasks.mutateStoredGenerationTask<AgentRun>("agent", run.id, 60_000, (current) => ({ ...current, executionId: nextExecutionId }));
@@ -3015,7 +3016,7 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                         apiFormat: "openai",
                         model: "gpt-image-2.5-sunburst",
                         quality: "high",
-                        size: "12x9",
+                        size: "1024x768",
                         advancedConfig: { ...emptyAdvancedConfig(), protocol: "sub2api" },
                     };
                     const references = executable.references.map((reference) => ({ id: reference.assetId, url: reference.url, dataUrl: "", width: reference.width, height: reference.height, ecommerceRole: reference.ecommerceRole }));
@@ -3047,22 +3048,22 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                     const linked = await tasks.getStoredGenerationTask<import("./image-task-store").ImageTask>("image", image.id);
                     assert(linked);
                     expect(linked.parentTaskId).toBe(run.id);
-                    const pair = await service.readEcommerceGenerationInput(linked, "high", "12x9");
-                    expect(pair.references[0]).toMatchObject({ serverUrl: "/api/reference-assets/" + generationReference.storageKey, width: 12, height: 9 });
-                    expect(pair.references[1]).toMatchObject({ id: auxiliary.id, serverUrl: "/api/reference-assets/" + auxiliaryReference.storageKey, width: 12, height: 9 });
-                    expect(await service.readEcommerceGenerationInput(linked, "high", "12x9")).toEqual(pair);
+                    const pair = await service.readEcommerceGenerationInput(linked, "high", "1024x768");
+                    expect(pair.references[0]).toMatchObject({ serverUrl: "/api/reference-assets/" + generationReference.storageKey, width: 1024, height: 768 });
+                    expect(pair.references[1]).toMatchObject({ id: auxiliary.id, serverUrl: "/api/reference-assets/" + auxiliaryReference.storageKey, width: 1024, height: 768 });
+                    expect(await service.readEcommerceGenerationInput(linked, "high", "1024x768")).toEqual(pair);
                     await tasks.mutateStoredGenerationTask<import("./image-task-store").ImageTask>("image", image.id, 60_000, (value) => ({ ...value, executionId: "fixture-superseding-image-epoch" }));
-                    await expect(service.readEcommerceGenerationInput(linked, "high", "12x9")).rejects.toMatchObject({ status: 409 });
+                    await expect(service.readEcommerceGenerationInput(linked, "high", "1024x768")).rejects.toMatchObject({ status: 409 });
                     await tasks.mutateStoredGenerationTask<import("./image-task-store").ImageTask>("image", image.id, 60_000, (value) => ({ ...value, executionId: undefined }));
                     const secondAttempt = await tasks.mutateStoredGenerationTask<import("./image-task-store").ImageTask>("image", image.id, 60_000, (value) => ({ ...value, attemptNo: 2 }));
                     assert(secondAttempt);
-                    expect(await service.readEcommerceGenerationInput(secondAttempt, "high", "12x9")).toEqual(pair);
-                    await expect(service.readEcommerceGenerationInput(linked, "high", "12x9")).rejects.toMatchObject({ status: 409 });
+                    expect(await service.readEcommerceGenerationInput(secondAttempt, "high", "1024x768")).toEqual(pair);
+                    await expect(service.readEcommerceGenerationInput(linked, "high", "1024x768")).rejects.toMatchObject({ status: 409 });
                     await tasks.mutateStoredGenerationTask<import("./image-task-store").ImageTask>("image", image.id, 60_000, (value) => ({ ...value, attemptNo: 1 }));
                     const before = await tasks.getStoredGenerationTaskRecord("image", image.id);
-                    expect(pair.mask).toMatchObject({ serverUrl: "/api/reference-assets/" + generationMask.storageKey, width: 12, height: 9 });
+                    expect(pair.mask).toMatchObject({ serverUrl: "/api/reference-assets/" + generationMask.storageKey, width: 1024, height: 768 });
                     const { buildJsonImageEditBodies } = await import("@/app/api/image-tasks/image-task-openai");
-                    await expect(buildJsonImageEditBodies(linked, "low", "12x9", "url", "http://127.0.0.1", "http://127.0.0.1")).rejects.toMatchObject({
+                    await expect(buildJsonImageEditBodies(linked, "low", "1024x768", "url", "http://127.0.0.1", "http://127.0.0.1")).rejects.toMatchObject({
                         name: "GenerationSubmissionSafeFailure",
                         cause: { message: "生成输入副本与原计划、参考或实际请求不一致" },
                     });
@@ -3074,7 +3075,7 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                     const sourceUrl = linked.references[0].url;
                     assert(sourceUrl);
                     const media = new Map([
-                        [new URL(sourceUrl, "http://fixture").pathname, opaqueProduct],
+                        [new URL(sourceUrl, "http://fixture").pathname, productBytes],
                         [new URL(auxiliary.serverUrl!, "http://fixture").pathname, auxiliaryBytes],
                         ["/api/reference-assets/" + auxiliaryReference.storageKey, await readFile((await (await import("./reference-asset-store")).readReferenceAsset(auxiliaryReference.storageKey))!.filePath)],
                         ["/api/reference-assets/" + generationReference.storageKey, await readFile(native.result.artifacts[1].path)],
@@ -3106,7 +3107,7 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                         expect(received, JSON.stringify(step)).toBeDefined();
                         expect(step.state).toBe("failed");
                         assert(received);
-                        expect(received.size).toBe("12x9");
+                        expect(received.size).toBe("1024x768");
                         const submittedReference = Buffer.from(received.images[0].image_url.split(",")[1], "base64");
                         expect(
                             createHash("sha256")
@@ -3116,8 +3117,8 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                         const submittedMask = Buffer.from(received.mask.image_url.split(",")[1], "base64");
                         expect(createHash("sha256").update(submittedReference).digest("hex")).toBe(generationReference.sha256);
                         expect(createHash("sha256").update(submittedMask).digest("hex")).toBe(generationMask.sha256);
-                        expect(await sharp(submittedReference).metadata()).toMatchObject({ width: 12, height: 9 });
-                        expect(await sharp(submittedMask).metadata()).toMatchObject({ width: 12, height: 9 });
+                        expect(await sharp(submittedReference).metadata()).toMatchObject({ width: 1024, height: 768 });
+                        expect(await sharp(submittedMask).metadata()).toMatchObject({ width: 1024, height: 768 });
                         const saved = await tasks.getStoredGenerationTask<import("./image-task-store").ImageTask>("image", image.id);
                         expect(saved?.references).toEqual(linked.references);
                         expect(saved?.mask).toEqual(linked.mask);

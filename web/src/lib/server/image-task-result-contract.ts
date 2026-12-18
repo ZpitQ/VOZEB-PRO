@@ -229,7 +229,7 @@ export function imageTaskResultOptions(image: ImageTask, results: ImageProcessin
         const { url: _url, ...baseline } = delivery.baseline;
         return { mode: "product_protection", results, sourceInputIndex, maskInputIndex, protection, baseline };
     }
-    const targetSize = parseImageDimensions(resolveResultSize(image.config.quality, image.config.size || "auto") || "");
+    const targetSize = parseImageDimensions(resolveResultSize(image.config.quality, image.config.size || "auto", image.config.model) || "");
     return { mode: "ordinary", results, ...(targetSize && resolveResultSize(image.config.quality, "1:1") !== resolveResultSize("4k", "1:1") ? { targetSize } : {}), transparentBackground: image.config.outputBackground === "transparent" };
 }
 

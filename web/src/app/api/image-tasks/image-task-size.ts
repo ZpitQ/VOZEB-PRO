@@ -2,7 +2,7 @@ import { parseImageDimensions } from "@/lib/image-size";
 import { ecommerceCanvasSize, matchesEcommerceCanvasDimensions, validateEcommerceDimensions, type EcommerceCanvasProviderRequest } from "@/lib/server/ecommerce-edit-plan";
 import { updateImageTask, type ImageTask } from "@/lib/server/image-task-store";
 
-import { parseImageRatio, resolveEcommerceCanvasRequestSize } from "@/lib/image-generation-size";
+import { assertFixedImageSize, parseImageRatio, resolveEcommerceCanvasRequestSize } from "@/lib/image-generation-size";
 export { resolveRequestSize, resolveResultSize, imageRequestAspectRatio, resolveSize, parseImageRatio, parseImageDimensions, validateImageSize } from "@/lib/image-generation-size";
 
 export class EcommerceCanvasAdapterReview extends Error {
@@ -11,8 +11,11 @@ export class EcommerceCanvasAdapterReview extends Error {
     }
 }
 
-export function resolveCanvasRequestSize(task: ImageTask, quality: string | undefined): string | undefined {
-    return resolveEcommerceCanvasRequestSize(task.ecommerceExecution?.canvas, quality, task.config.size || "auto");
+export function resolveCanvasRequestSize(task: ImageTask, quality: string | undefined, model?: string): string | undefined {
+    const canvas = task.ecommerceExecution?.canvas;
+    if (model && canvas?.mode === "exact") assertFixedImageSize(model, ecommerceCanvasSize(canvas));
+    if (model && !canvas && (task.mask || task.config.outputMode === "layers")) assertFixedImageSize(model, task.config.size || "auto");
+    return resolveEcommerceCanvasRequestSize(canvas, quality, task.config.size || "auto", model);
 }
 
 export function canvasProviderDimensions(request: EcommerceCanvasProviderRequest | undefined) {

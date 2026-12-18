@@ -239,7 +239,7 @@ describe("agent canvas batch evidence through real file/runtime/QA services", { 
             modelRoles: { visionAnalysis: "planner", editPlanning: "planner", generation: "image-model", qualityCheck: advisory ? "planner" : null },
             continuity: { parentResultId: null, branchId: "delivery-branch" },
             validation: { requiredChecks: ["requested_edit"] },
-            canvas: { mode: "exact", size: { width: 120, height: 160 }, source: "baseline", allowReframe: false },
+            canvas: { mode: "exact", size: multipleModels ? { width: 768, height: 1024 } : { width: 120, height: 160 }, source: "baseline", allowReframe: false },
             protection: { scope: "global", protectedObjectIds: ["cabinet"], preserveOutsideMask: false, allowLightingChange: true },
             visibleStructure: structure,
         };
@@ -345,6 +345,7 @@ describe("agent canvas batch evidence through real file/runtime/QA services", { 
     it.each([false, true])(
         "reviews both delivered models and retains full-parent ownership (sibling changed: %s)",
         async (changeSibling) => {
+            baseline = await image(768, 1024, "blue");
             nativeResults = [{ dataUrl: baseline }];
             const { initial, reviewResponse } = await prepareDeliveryFixture(`multi-advisory-${changeSibling}`, true, true);
             const { runGenerationTaskRecoveryBatch } = await import("./generation-task-recovery-service");
