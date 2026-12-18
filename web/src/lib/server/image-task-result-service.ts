@@ -330,7 +330,7 @@ async function persistPreparedResults(task: ImageTask, results: ImageTaskMediaRe
     const preserveNative4k = requests4k(task) && !canvas && !requireAll;
     const requested4k = preserveNative4k;
     const preserveNativeSize = preserveNative4k || (task.config.advancedConfig?.protocol === "custom" && isCustomGeminiImageModel(task.config.model) && !parseImageDimensions(task.config.size || ""));
-    const targetSize = canvas || task.config.outputMode === "layers" || preserveNativeSize ? undefined : resolveResultSize(task.config.quality, task.config.size || "auto");
+    const targetSize = canvas || task.config.outputMode === "layers" || preserveNativeSize ? undefined : resolveResultSize(task.config.quality, task.config.size || "auto", task.config.model);
     const settled = await Promise.allSettled(
         results.map(async (item, index) => {
             if (requested4k && !item.dataUrl.startsWith("data:image/")) throw new Error("上游原图无法读取并冻结");

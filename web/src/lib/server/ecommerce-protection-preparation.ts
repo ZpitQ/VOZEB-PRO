@@ -71,7 +71,7 @@ export async function prepareEcommerceProtectionTask(run: AgentRun, executionId:
         let generationInput = previous?.generationInput;
         if (!previous && ecommerceExecution.mask && route.imageEdit?.protocol === "sub2api") {
             const quality = (ecommerceImagePreferences(plan, run.generationPreferences?.image).quality || defaults.imageQuality).trim();
-            const bounds = parseImageDimensions(resolveEcommerceCanvasRequestSize(ecommerceExecution.canvas, normalizeQuality(quality), defaults.imageSize) || "");
+            const bounds = parseImageDimensions(resolveEcommerceCanvasRequestSize(ecommerceExecution.canvas, normalizeQuality(quality), defaults.imageSize, ecommerceExecution.modelSnapshot.upstreamModel) || "");
             if (bounds) generationInput = { bounds, quality };
         }
         options = { transparentBackground: product.visualEvidence.transparentBackground, ...(plan.preserve.sourceFraming ? { sourceFraming: plan.preserve.sourceFraming } : {}), ...(generationInput ? { generationInput } : {}) };
