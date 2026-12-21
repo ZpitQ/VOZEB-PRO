@@ -53,11 +53,14 @@ export function EcommerceSeries({
             active = false;
         };
     }, [conversation, base, model, message]);
-    const save = useCallback((next?: Queue) => {
-        if (next) sessionStorage.setItem(key, JSON.stringify(next));
-        else sessionStorage.removeItem(key);
-        setQueue(next);
-    }, [key]);
+    const save = useCallback(
+        (next?: Queue) => {
+            if (next) sessionStorage.setItem(key, JSON.stringify(next));
+            else sessionStorage.removeItem(key);
+            setQueue(next);
+        },
+        [key],
+    );
     function start() {
         if (!base || !quote || lock.current || sessionStorage.getItem(key)) return;
         save({ id: `series-${nanoid()}`, base, model: quote.model, unit: quote.unit, views, index: 0, submitted: false, size: image?.size, quality: image?.quality });
