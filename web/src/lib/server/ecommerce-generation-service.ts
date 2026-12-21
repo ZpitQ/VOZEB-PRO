@@ -24,6 +24,13 @@ export type EcommerceRolloutSettings = { mode?: unknown; canaryUserIds?: unknown
 
 export { EcommerceProductSegmentationError };
 
+export function isIndependentEcommerceCreation(prompt: string) {
+    return (
+        /^(?:请|帮我|请帮我)?(?:生成|制作|创作|绘制|新建|设计)(?:一|两|多|几|\d+)张/.test(prompt.trim()) &&
+        !/同款|同一|这款|这个|这张|该商品|原图|原来|原有|上[一张次轮]|之前|刚才|参考|基于|沿用|继续|保持|保留|不变|再来|改成|换成|替换|图[一二三\d]/.test(prompt)
+    );
+}
+
 export function isEcommerceImageRequest(run: { generationPreferences?: CreativeGenerationPreferences }, selectedModelCapabilities: string[] = [], hasReferenceImage = false): boolean {
     const explicitMode = run.generationPreferences?.mode;
     if (explicitMode) return explicitMode === "image";

@@ -6,6 +6,13 @@ import type { CreativeAgentRun } from "@/services/api/creative";
 import { CreativeGenerationWaiting, creativeGenerationWaitingCopy, formatCreativeWaitingTime } from "./creative-generation-waiting";
 
 describe("creative generation waiting", () => {
+    it("excludes the reference pause from active waiting time", () => {
+        const run: CreativeAgentRun = { id: "resumed", conversationId: "c", inputMessageId: "in", assistantMessageId: "out", assetIds: [], status: "running", tasks: [], createdAt: Date.now() - 62000, referenceWaitMs: 60000 };
+        const markup = renderToStaticMarkup(<CreativeGenerationWaiting run={run} message={{ content: "正在识别商品", createdAt: 1 }} />);
+        expect(markup).not.toContain("1分");
+        expect(markup).toContain("2秒");
+    });
+
     it.each([
         ["confirm_purposes", "确认用途并继续"],
         ["retry_analysis", "重新分析"],

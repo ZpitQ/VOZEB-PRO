@@ -66,6 +66,8 @@ export function buildEcommerceGenerationTrace(input: {
                 output: analysis
                     ? {
                           analysisVersion: analysis.analysisVersion,
+                          ...(analysis.visionEvidence ? { analyzedImages: analysis.visionEvidence.imageCount, reusedProducts: analysis.visionEvidence.reusedAssetIds?.length ?? 0, reuseReason: analysis.visionEvidence.reuseReason } : {}),
+                          ...preflight(input.snapshot),
                           references: analysis.references,
                           ...(input.snapshot.referenceDecision ? { referenceDecision: input.snapshot.referenceDecision } : {}),
                       }
@@ -150,6 +152,23 @@ export function ecommerceImageGenerationTimings(images: Array<Pick<ImageTask, "a
     return {
         ...(attempts.every((attempt) => finiteTime(attempt.startedAt)) ? { generationStartedAt: Math.min(...attempts.map((attempt) => attempt.startedAt)) } : {}),
         ...(attempts.every((attempt) => finiteTime(attempt.completedAt)) ? { generationCompletedAt: Math.max(...attempts.map((attempt) => attempt.completedAt!)) } : {}),
+    };
+}
+
+function preflight(snapshot: EcommerceGenerationSnapshot) {
+    const t = snapshot.stageTimings;
+    if (!t) return {};
+    const checkpoint = snapshot.referenceCheckpoint;
+    const elapsed = (a?: number, b?: number) => (a !== undefined && b !== undefined && b >= a ? b - a : undefined);
+    const scene = snapshot.referenceDecision?.bindings.find((item) => item.assetId === snapshot.referenceDecision?.currentSceneBaselineId);
+    const product = snapshot.referenceDecision?.bindings.find((item) => item.assetId === snapshot.referenceDecision?.productAnchorId);
+    return {
+        queueMs: elapsed(t.acceptedAt, t.claimedAt),
+        reviewWaitMs: checkpoint?.reviewWaitMs,
+        resumeQueueMs: elapsed(checkpoint?.consumption?.acceptedAt, t.resumeClaimedAt),
+        compileMs: elapsed(t.compileStartedAt, t.compileCompletedAt),
+        sceneAlias: scene?.alias,
+        productAlias: product?.alias,
     };
 }
 

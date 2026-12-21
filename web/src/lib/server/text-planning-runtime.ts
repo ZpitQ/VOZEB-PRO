@@ -127,7 +127,12 @@ export async function requestStructuredText(input: StructuredTextRequest): Promi
     let validationIssues: TextPlanningValidationIssue[] = [];
     try {
         for (const [index, prepared] of requests.entries()) {
-            const request = prepared === "repair" ? planningProtocolRequest(input.candidate, planningMessages(input, true, validationIssues), "repair") : prepared;
+            const request =
+                prepared === "repair"
+                    ? planningProtocolRequest(input.candidate, planningMessages(input, true, validationIssues), "repair")
+                    : prepared.variant === "json" && validationIssues.length
+                      ? planningProtocolRequest(input.candidate, planningMessages(input, true, validationIssues), "json", undefined, input.stream === true)
+                      : prepared;
             let submitted = false;
             let sentAt = 0;
             try {

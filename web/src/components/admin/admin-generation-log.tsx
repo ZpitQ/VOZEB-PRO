@@ -210,6 +210,12 @@ function measuredDuration(start?: number, end?: number) {
 
 function GenerationLogRequestTimings({ log }: { log: StoredGenerationLog }) {
     const timing = log.requestSnapshot?.run?.timings;
+    const stages = log.ecommerceTrace?.stages;
+    const vision = stages?.find((item) => item.key === "visual_analysis");
+    const planning = stages?.find((item) => item.key === "edit_planning");
+    const image = stages?.find((item) => item.key === "image_generation");
+    const facts = traceOutput(vision);
+    const duration = (ms: unknown) => (typeof ms === "number" && ms >= 0 ? measuredDuration(0, ms) : "未知");
     const milestones = timing
         ? ([
               ["接收请求", timing.requestAcceptedAt],
@@ -228,6 +234,23 @@ function GenerationLogRequestTimings({ log }: { log: StoredGenerationLog }) {
             <h3 className="text-sm font-semibold">请求时间线</h3>
             <div className="text-xs">规划耗时：{measuredDuration(timing?.planningStartedAt, timing?.planningCompletedAt)}</div>
             <div className="text-xs text-stone-500 dark:text-stone-400">请求总耗时从接收请求到 Run 结束；生成及增强分别记录，未结束或缺失时间保持未知。</div>
+            {vision && (
+                <div className="grid grid-cols-2 gap-1 text-xs">
+                    <span>首次排队 {duration(facts.queueMs)}</span>
+                    <span>视觉分析 {measuredDuration(vision.startedAt, vision.completedAt)}</span>
+                    <span>复核等待 {duration(facts.reviewWaitMs)}</span>
+                    <span>恢复排队 {duration(facts.resumeQueueMs)}</span>
+                    <span>编辑规划 {measuredDuration(planning?.startedAt, planning?.completedAt)}</span>
+                    <span>提示词编译 {duration(facts.compileMs)}</span>
+                    <span>前置总计（含等待） {measuredDuration(timing?.requestAcceptedAt, image?.startedAt)}</span>
+                    <span>图片生成 {measuredDuration(image?.startedAt, image?.completedAt)}</span>
+                    {typeof facts.sceneAlias === "string" && typeof facts.productAlias === "string" && (
+                        <span>
+                            场景取{facts.sceneAlias}，商品取{facts.productAlias}
+                        </span>
+                    )}
+                </div>
+            )}
             {timing ? (
                 <details>
                     <summary className="cursor-pointer text-xs">查看实际时间点</summary>
@@ -429,6 +452,8 @@ function traceStageSummary(stage: EcommerceGenerationTraceStage) {
     if (stage.key === "quality_check")
         return stage.status === "not_run" ? (output.policy === "disabled" ? "本轮未开启视觉评价，结果按技术检查交付。" : "本轮尚未执行视觉评价，不能据此判断画面效果。") : "这是模型对画面的评价，具体结论和依据见结构化输出；不代表用户反馈。";
     if (stage.status === "not_run") return "本轮未执行此阶段。";
+    if (stage.key === "visual_analysis" && typeof output.analyzedImages === "number" && typeof output.reusedProducts === "number")
+        return `本轮分析 ${output.analyzedImages} 张，复用 ${output.reusedProducts} 张商品图。${typeof output.reuseReason === "string" ? output.reuseReason : ""}`;
     if (stage.key === "visual_analysis") return stage.status === "failed" ? "参考图分析失败，详细原因保留在原始证据中。" : `分析参考图的主体、用途与可编辑范围${Array.isArray(output.references) ? `，记录 ${output.references.length} 项参考分析` : ""}。`;
     if (stage.key === "edit_planning")
         return `将用户需求与参考用途转为编辑方案${typeof output.operation === "string" ? `：${({ product_to_scene: "商品入景", local_edit: "局部修改", scene_edit: "场景修改" } as Record<string, string>)[output.operation] || output.operation}` : ""}。`;

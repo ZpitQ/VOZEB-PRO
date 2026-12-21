@@ -274,12 +274,20 @@ test("reference-retry:真实分析服务失败刷新后重新分析原Run并完�
         await expect(panel).toBeVisible();
         await expect(panel.getByRole("img")).toHaveCount(1);
         await expect(panel.getByRole("radio")).toHaveCount(0);
+        const observer = await page.context().newPage();
+        await observer.goto(`/create?conversationId=${created.conversationId}`);
+        await expect(observer.getByTestId("creative-reference-review")).toBeVisible();
         const response = page.waitForResponse((value) => value.request().method() === "POST" && new URL(value.url()).pathname === `/api/agent/runs/${created.runId}/resume`);
         await panel.getByRole("button", { name: "重新分析", exact: true }).click();
         const resumed = await response;
         expect(resumed.ok(), await resumed.text()).toBe(true);
         expect(resumed.request().postDataJSON()).toEqual({ conversationId: created.conversationId, referenceRecovery: { reviewId: waiting.ecommerceReferenceReview!.reviewId, action: "retry_analysis" } });
         const completed = await waitForRun(request, created.runId, "completed");
+        expect(completed).toMatchObject({ referenceWaitMs: expect.any(Number) });
+        await observer.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(observer.getByTestId("creative-reference-review")).toHaveCount(0);
+        await expectProductResult(observer);
+        await observer.close();
         pausedRunForCleanup = undefined;
         expectLatestTraceVersions(await expectAdminTrace(request, created.runId, "passed"));
         const afterMessages = await request.get(`/api/creative/conversations/${created.conversationId}/messages`).then((value) => value.json());
@@ -574,6 +582,7 @@ function expectPublicWhitelist(run: PublicRun) {
             tasks: array,
             cancellation: object,
             timings: object,
+            referenceWaitMs: number,
             createdAt: number,
             updatedAt: number,
         },
@@ -865,6 +874,36 @@ test("large-product-reference:四千二百多万像素商品整图生成并刷�
     }
 });
 
+test("style-preset:个人风格保存、改名、优先级和取消", async ({ page }) => {
+    await page.goto("/create");
+    await page.getByRole("button", { name: "选择创作 Skill" }).click();
+    await page.getByText("电商生图", { exact: true }).last().click();
+    const button = page.getByRole("button", { name: "电商风格预设" });
+    const editor = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
+    await editor.fill("为客厅设计暖光氛围");
+    await button.click();
+    const modal = page.getByRole("dialog");
+    await expect(modal.getByText(/环境材质偏好/)).not.toContainText("中性日光");
+    await modal.getByLabel("预设名称").fill("测试风格");
+    await modal.getByText("保存预设").click();
+    await expect(modal.getByText("保存修改")).toBeVisible();
+    await modal.getByLabel("预设名称").fill("客厅样式");
+    const renamed = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().includes("/api/my-prompts/"));
+    await modal.getByText("保存修改").click();
+    expect((await renamed).ok()).toBe(true);
+    await modal.getByText("应用到本轮").click();
+    await expect(button).toContainText("客厅样式");
+    await editor.fill("只把右侧椅子改为红色");
+    await expect(button).toContainText("风格已暂停");
+    await button.click();
+    await expect(modal.getByLabel("预设名称")).toHaveValue("客厅样式");
+    await modal.getByText("删除预设").click();
+    await page.getByText("确认删除", { exact: true }).click();
+    await expect(modal.getByText("删除预设")).toHaveCount(0);
+    await modal.getByText("不使用风格").click();
+    await expect(button).toHaveText("风格预设");
+});
+
 test("historical-branch:关闭质检仍可下载连续编辑并从较早结果建立分支", async ({ page, request }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "连续性回归只在桌面 Chromium 执行");
     const saved = await request.patch("/api/admin/settings", { data: { ecommerceVisualQualityCheckEnabled: false, ecommerceModelRoles: { ...e2eSettingsPatch().ecommerceModelRoles, quality_check: [] } } });
@@ -895,6 +934,13 @@ test("historical-branch:关闭质检仍可下载连续编辑并从较早结果�
     await page.getByRole("menuitem", { name: "引用结果", exact: true }).click();
     await page.getByRole("button", { name: "更多本轮创作操作", exact: true }).last().click();
     await page.getByRole("menuitem", { name: "取消引用", exact: true }).click();
+
+    await page.getByRole("button", { name: "更多本轮创作操作", exact: true }).last().click();
+    await page.getByRole("menuitem", { name: "摄影视角 · 露出商品左侧约10°" }).click();
+    const draft = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
+    await expect(draft).toHaveValue(/@图片1 .*露出商品左侧约10°/);
+    await expect(page.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
+    await draft.fill("");
 
     const secondPrompt = "让场景光线再亮一点。";
     const second = await submitPrompt(page, secondPrompt, { reusePage: true });
@@ -1625,3 +1671,78 @@ async function conversationAssets(request: APIRequestContext, conversationId: st
     };
     return payload.data.assets;
 }
+
+test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page }) => {
+    await page.goto("/create");
+    await page.getByRole("button", { name: "选择创作 Skill" }).click();
+    await page.getByText("电商生图", { exact: true }).last().click();
+    const runs: string[] = [];
+    page.on("request", (r) => {
+        if (r.method() === "POST" && r.url().endsWith("/api/agent/runs")) runs.push(r.url());
+    });
+    await page.getByRole("button", { name: "常用与房间" }).click();
+    const modal = page.getByRole("dialog");
+    await modal.getByLabel("记录名称").fill("细节");
+    await modal.getByLabel("修改指令").fill("将@图片2改成暖光");
+    await modal.getByText("保存记录").click();
+    await expect(modal.getByText("保存修改")).toBeVisible();
+    await modal.getByText("填入指令").click();
+    await expect(page.getByText("请先引用至少 2 张图片")).toBeVisible();
+    await modal.getByLabel("修改指令").fill("生成一张椅子图");
+    await modal.getByText("保存修改").click();
+    await modal.getByText("填入指令").click();
+    await expect(page.getByRole("textbox", { name: "描述你想生成或修改的图片" })).toHaveValue("生成一张椅子图");
+    expect(runs).toEqual([]);
+});
+test("m5:系列图提交首项后取消剩余项，失效房间不允许复用", async ({ page, request }) => {
+    const created = await submitProductScene(page, cases[0]);
+    const run = await waitForRun(request, created.runId, "completed");
+    await expectProductResult(page);
+    const missing = await request.get(`/api/agent/runs?conversationId=${run.conversationId}&baseline=deleted&room=1`);
+    expect(missing.status()).toBe(404);
+    await page.getByRole("button", { name: "更多本轮创作操作" }).last().click();
+    await page.getByText("生成系列图", { exact: true }).click();
+    const modal = page.getByRole("dialog");
+    await modal.getByText("正面平视", { exact: true }).click();
+    await modal.getByText("细节特写", { exact: true }).click();
+    const first = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/agent/runs"));
+    await modal.getByText("确认生成").click();
+    const req = await first;
+    expect(req.postDataJSON().assetIds).toEqual([run.assetIds[0]]);
+    await page.getByText("取消未开始项").click();
+    await expect(page.getByText("核对并继续")).toHaveCount(0);
+    const response = await req.response();
+    expect(response?.ok()).toBe(true);
+    const body = await response!.json();
+    pausedRunForCleanup = { runId: body.data.run.id, conversationId: run.conversationId };
+    const duplicate = await request.post("/api/agent/runs", { data: req.postDataJSON() });
+    expect((await duplicate.json()).data).toMatchObject({ created: false, run: { id: body.data.run.id } });
+});
+
+test("m5:房间套用接受纯图片标签但不覆盖正文", async ({ page, request }) => {
+    const created = await submitProductScene(page, cases[0]);
+    await waitForRun(request, created.runId, "completed");
+    await expectProductResult(page);
+    await page.getByRole("button", { name: "更多本轮创作操作" }).last().click();
+    await page.getByText("保存房间", { exact: true }).click();
+    const modal = page.getByRole("dialog");
+    await modal.getByLabel("记录名称").fill("测试房间");
+    await modal.getByText("保存记录").click();
+    await expect(modal).not.toBeVisible();
+    await page.getByRole("button", { name: "选择创作 Skill" }).click();
+    await page.getByText("电商生图", { exact: true }).last().click();
+    await page.getByRole("button", { name: "引用当前对话资产" }).click();
+    await page.getByRole("button", { name: `选择${cases[0].productFileName}` }).click();
+    const editor = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
+    await editor.fill("@图片1 保持原构图");
+    await page.getByRole("button", { name: "常用与房间" }).click();
+    await modal.getByText("电商房间基准").click();
+    await modal.getByText("套用房间").click();
+    await expect(page.getByText("请先处理当前输入")).toBeVisible();
+    await modal.getByRole("button", { name: "Close" }).click();
+    await editor.fill("@图片1 ");
+    await page.getByRole("button", { name: "常用与房间" }).click();
+    await modal.getByText("电商房间基准").click();
+    await modal.getByText("套用房间").click();
+    await expect(editor).toHaveValue(/把@图片1的新商品放入@图片2的房间/);
+});

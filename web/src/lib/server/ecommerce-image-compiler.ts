@@ -254,26 +254,52 @@ function compileNanoBananaPrompt(plan: EcommerceEditPlan, references: Array<{ as
     ].join("\n");
 }
 
+function shotInstructions(request: string) {
+    const rules: string[] = [];
+    if (/视角|机位|侧面|侧视|正面图|角度|俯视|仰视|°|\d+度/.test(request))
+        rules.push("视角变化以商品正面为零点，‘再转’以当前机位为起点。左右指从正面观察时露出的对应侧面。小角度仅露出窄侧面。禁止镜像或平面旋转。保持非对称结构、物件身份和开合状态，随透视自然调整遮挡和反射。若只旋转指定物体，固定相机与其他物体。");
+    if (/软装|摆件|装饰|陈列|花瓶|花艺|餐具|抱枕|靠垫|墙饰|挂件|落地灯|布置|摆放|清空/.test(request))
+        rules.push(
+            "按指定区域和真实支撑面陈列，保持接触、留白和高低层次，玻璃后物件有自然遮挡与反射，不悬浮穿透，不挡关键特征和开合路径。靠垫仅依托画面已有支撑，平面座垫上可平放，不新增靠背、扶手或其他支撑结构，保留可用座面，挂件贴墙，落地物品接地。要求保留原物时沿用具体物件，仅借风格时不照搬。移除或清空时不补放，仅修复遮挡和阴影。不得擅自新增物件或层板。",
+        );
+    return rules;
+}
+
 function compileFullImagePrompt(plan: EcommerceEditPlan, references: EcommerceCompiledImageRequest["referenceRoles"]) {
     const uses = new Map(plan.referenceUses!.map((use) => [use.assetId, use]));
     const labels = { edit_target: "本轮底图", product_identity: "商品身份", style: "风格", lighting: "光线", composition: "构图", structure: "部件结构与排列", opening_state: "开合方向及展开程度", camera_angle: "拍摄角度与透视" };
     const features = new Map(Object.entries({ drawers: "抽屉", doors: "柜门", handles: "把手", legs: "支腿" }));
     const inherited = plan.continuity.parentResultId && plan.referenceUses!.some((use) => use.assetId === plan.source.productAnchorId && !use.alias && !use.purposes.includes("edit_target"));
+    const productIndex = references.findIndex((ref) => ref.assetId === plan.source.productAnchorId);
+    const transfer =
+        productIndex > 0 &&
+        uses.get(references[productIndex].assetId)?.alias &&
+        plan.source.currentSceneBaselineId &&
+        /(?:把|将)\s*@?(?:图片?[12一二]|第[12一二]张图片?)[^，,。；;\n]+?(?:套|放|移|融)(?:入|到|进)\s*@?(?:图片?[12一二]|第[12一二]张图片?)\s*的?(?:场景|房间|环境|空间)/.test(plan.delta.requestedChanges[0]);
     const counts = (plan.visibleStructure || []).filter((item) => item.certainty === "confirmed").map((item) => `${features.get(item.feature) ?? item.feature} ${item.count}`);
     return [
         "根据完整参考图和本轮文字要求生成一张完整图片。第一张参考是本轮修改目标；保留未要求改变的内容与商品身份，不执行像素拼接。",
         ...references.map((reference, index) => {
             const use = uses.get(reference.assetId)!;
             const role = use.purposes.map((purpose) => labels[purpose]).join("、");
-            return `参考图${index + 1}（${use.alias || "历史参考"}）：${index === 0 ? role : `仅参考${role}，不继承其他外观、背景或布景`}。`;
+            return `参考图${index + 1}（${use.alias || "历史参考"}）：${index === 0 ? role : transfer && index === productIndex ? "新商品身份、结构、材质及可见开合状态，以原图轮廓为准，不将软垫接缝或装饰线扩展为独立部件，不继承背景" : `仅参考${role}，不继承其他外观、背景或布景`}。`;
         }),
-        ...(!inherited && plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
+        ...(!transfer && !inherited && plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
         ...(plan.baseline.sceneFacts ? [`底图场景（修改前）：${sceneFacts(plan)}。`] : []),
-        ...(counts.length ? [`对象定位与可见数量：${counts.join("、")}。名称中的外观与位置只用于定位底图对象。用户要求改色、增减、移动或替换时，以本轮要求为准，其余对象保持原样，不补猜遮挡部分。`] : []),
-        ...(plan.continuity.parentResultId ? ["以选中结果为准，不重做此前的布景。原商品图仅校准身份，不恢复旧场景。"] : []),
-        `本轮要求：${changes(plan)}。`,
+        ...(transfer
+            ? [
+                  `参考图1提供房间、机位、光线和布景。以参考图${productIndex + 1}的商品替换指定旧物，移除旧物及旧影，不继承其结构或数量。保护相邻同款和前景，仅适配接触、反射、遮挡及用户指定陈列。按新商品图逐一核对外沿、厚度和部件连接，单块连续表面保持一体。没有独立轮廓的横线只保留为表面细节。`,
+              ]
+            : []),
+        ...shotInstructions(plan.delta.requestedChanges[0]),
+        ...(counts.length && !transfer ? [`对象定位与可见数量：${counts.join("、")}。名称中的外观与位置只用于定位底图对象。用户要求改色、增减、移动或替换时，以本轮要求为准，其余对象保持原样，不补猜遮挡部分。`] : []),
+        ...(plan.continuity.parentResultId && !transfer
+            ? ["以选中结果为准，不重做此前的布景。原商品图仅校准身份，不恢复旧场景。仅继承所选分支当前可见的开合、折叠、伸缩、颜色与摆放状态。换背景保留这些状态，调整机位不改变部件连接。只按本轮明确指令改变对应状态。"]
+            : []),
+        // In transfers a planner can turn an inferred seam into a requested structural change.
+        `本轮要求：${transfer ? plan.delta.requestedChanges[0] : changes(plan)}。`,
         "除本轮明确改变的属性外，保持各对象的可见结构、材质、相对位置与遮挡关系。局部修改只作用于指定对象和区域。",
-        ...(inherited ? ["以第一张图确定各对象当前的颜色、形态、开合及位置，忽略身份参考中的旧状态。"] : [`其余保留目标：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`]),
+        ...(transfer ? [] : inherited ? ["以第一张图确定各对象当前的颜色、形态、开合及位置，忽略身份参考中的旧状态。"] : [`其余保留目标：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`]),
         "修改要求优先于参考图原有的视角、颜色和构图；仅改变用户明确要求的属性，辅助参考只提供绑定用途和已选线索。",
     ].join("\n");
 }

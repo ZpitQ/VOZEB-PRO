@@ -99,6 +99,7 @@ function objectMessage(value: unknown) {
 }
 
 function normalizeActionableError(message: string) {
+    if (message === "编辑规划响应超时，尚未提交生图。请稍后点击直接重试，系统会重新核验图片分析。" || message === "编辑规划服务繁忙，尚未提交生图。请稍后点击直接重试，系统会核验并复用已完成的图片分析。") return message;
     if (/积分不足|余额不足/.test(message)) return "积分不足";
     if (/must use application\/json|requires? application\/json|content[- ]type[^\n]*application\/json/i.test(message)) return "当前视频渠道要求 application/json，请在后台选择匹配的内置协议，或使用自定义协议配置请求模板。";
     if (/\b(?:unauthorized|forbidden|permission denied)\b|未授权|权限不足|无权调用/i.test(message)) return "当前渠道拒绝了请求，请管理员检查 API Key 和模型权限。";

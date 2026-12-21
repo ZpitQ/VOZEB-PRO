@@ -33,7 +33,16 @@ import { agentRequestDigest, buildAgentRequest, serializeAgentRequest } from "@/
 import { orderCreativeAssetsByIds } from "@/lib/creative-asset-references";
 import { withDirectAgentExecutionContext } from "./agent-run-direct-context";
 import { buildEcommercePlanningInput, legacyPlanFallback, recordEcommerceGenerationSnapshot } from "./ecommerce-generation-snapshot";
-import { createEcommerceSceneEditTask, ecommerceCanvasInputFromRequest, ecommerceGenerationEnabled, ecommerceRolloutStage, isEcommerceImageRequest, isEcommerceNoAttachmentContinuation, publicEcommerceProgress } from "./ecommerce-generation-service";
+import {
+    createEcommerceSceneEditTask,
+    ecommerceCanvasInputFromRequest,
+    ecommerceGenerationEnabled,
+    ecommerceRolloutStage,
+    isIndependentEcommerceCreation,
+    isEcommerceImageRequest,
+    isEcommerceNoAttachmentContinuation,
+    publicEcommerceProgress,
+} from "./ecommerce-generation-service";
 import { prepareEcommerceReferences, verifyPreparedEcommerceReferenceSource, type PreparedEcommerceReference } from "./ecommerce-reference-preparation";
 import { prepareEcommerceFullImageTask, prepareEcommerceProtectionTask, prepareEcommerceSceneProtectionTask } from "./ecommerce-protection-preparation";
 import { planEcommerceEdit } from "./ecommerce-edit-planner";
@@ -134,12 +143,13 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         const directModelSelection = Boolean(claimed.requestedModelIds?.length && claimed.surface !== "chat");
         const frozenReference = claimed.ecommerceSnapshot?.referenceCheckpoint;
         const referenceContinuation = frozenReference?.version === "ecommerce-reference-checkpoint.v1" && ["consumed", "analyzing", "resolved"].includes(frozenReference.state) ? structuredClone(frozenReference) : undefined;
-        const usesMemoryCandidates = !directModelSelection && claimed.surface === "chat" && claimed.referencedAssetIds.length === 0;
+        const independentCreation = !referenceContinuation && claimed.surface === "chat" && !claimed.referencedAssetIds.length && claimed.selectedSkillIds?.includes("ecommerce-image") && isIndependentEcommerceCreation(claimed.prompt);
+        const usesMemoryCandidates = !independentCreation && !directModelSelection && claimed.surface === "chat" && claimed.referencedAssetIds.length === 0;
         const [settings, loadedExplicitAssets, conversationContext, memoryAssets] = await Promise.all([
             getAuthSettings(),
             referenceContinuation ? Promise.resolve(referenceContinuation.assets.map((item) => item.asset)) : getCreativeAssetsByIds(claimed.referencedAssetIds, claimed.userId),
-            referenceContinuation
-                ? Promise.resolve({ summary: referenceContinuation.planningInput.conversationContext.summary, summaryThroughSequence: 0, recentMessages: [] })
+            referenceContinuation || independentCreation || claimed.roomAssetId || claimed.clientRequestId.startsWith("series-")
+                ? Promise.resolve({ summary: referenceContinuation?.planningInput.conversationContext.summary ?? "", summaryThroughSequence: 0, recentMessages: [] })
                 : getCreativeConversationContext(claimed.conversationId, claimed.userId, claimed.id),
             usesMemoryCandidates && !referenceContinuation ? listRecentCreativeMediaAssets(claimed.conversationId, claimed.userId, 6) : Promise.resolve([]),
         ]);
@@ -148,6 +158,11 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             claimed.referencedAssetIds,
         );
         if (explicitAssets.length !== new Set(claimed.referencedAssetIds).size) throw new Error("参考素材不存在或不属于当前对话");
+        if (claimed.roomAssetId) {
+            const room = explicitAssets[1];
+            if (room?.id !== claimed.roomAssetId || !(await selectCurrentSceneBaseline(claimed.conversationId, room.id, claimed.userId))) throw new Error("房间已失效，请重新选择");
+            explicitAssets[1] = { ...room, title: "房间场景", metadata: {} };
+        }
         const allModels = agentModelOptions(settings);
         const plannerModels = prioritizeAgentPlannerModels(filterAgentPlannerModels(allModels, claimed), claimed, settings);
         const requestedModelOptions = claimed.generationPreferences?.mode ? plannerModels : allModels;
@@ -169,8 +184,8 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         const explicitBindings = buildEcommercePlanningInput(claimed, explicitAssets, conversationContext).explicitReferenceBindings || [];
         const explicitTarget = explicitBindings.find((binding) => binding.purposes.includes("edit_target")) || explicitBindings.find((binding) => binding.purposes.includes("product_identity"));
         const primaryReference = explicitTarget ? explicitAssets.find((asset) => asset.id === explicitTarget.assetId) : explicitAssets.find((asset) => asset.type === "image" && !explicitBindings.some((binding) => binding.assetId === asset.id));
-        const historicalTargetId = primaryReference && isHistoricalGeneratedAsset(primaryReference) ? primaryReference.id : undefined;
-        const usesLatestBaseline = !explicitTarget && !explicitHistory.length;
+        const historicalTargetId = claimed.roomAssetId || (primaryReference && isHistoricalGeneratedAsset(primaryReference) ? primaryReference.id : undefined);
+        const usesLatestBaseline = !independentCreation && !explicitTarget && !explicitHistory.length;
         const continuityResult = referenceContinuation
             ? referenceContinuation.assets.find((item) => item.asset.id === referenceContinuation.planningInput.inheritedReferences?.editTargetId)?.asset || null
             : (ecommerceOrchestrationEnabled || ecommerceRollout === "shadow") && claimed.surface === "chat" && (ecommerceImageRequest || isEcommerceNoAttachmentContinuation(claimed, requestedModelCapabilities))
@@ -232,7 +247,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 planningEvidence: Partial<Pick<NonNullable<AgentRun["ecommerceSnapshot"]>, "visualAnalysis" | "visualAnalysisFailure" | "referenceDecision" | "plan" | "modelRoles" | "modelRouteSnapshots" | "stageTimings">> = {},
             ) => {
                 if (referenceCheckpoint && (REFERENCE_CHECKPOINT_REASONS.has(reason) || reason === "reference_source_changed"))
-                    referenceCheckpoint = { ...referenceCheckpoint, state: "needs_review", reviewId: randomUUID(), ...(branchContinuity ? { continuity: branchContinuity } : {}) };
+                    referenceCheckpoint = { ...referenceCheckpoint, state: "needs_review", reviewStartedAt: Date.now(), reviewId: randomUUID(), ...(branchContinuity ? { continuity: branchContinuity } : {}) };
                 const preferences = ecommerceImagePreferences(planningInput, claimed.generationPreferences?.image);
                 const reviewTask = {
                     id: planningEvidence.plan?.operation === "scene_edit" ? "ecommerce-scene-edit" : localEdit ? "ecommerce-local-edit" : "ecommerce-product-scene",
@@ -289,7 +304,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 await pauseForReview("invalid_reference_selection", "无法读取选择的历史结果，请重新选择。", true);
                 return;
             }
-            if (!referenceContinuation && continuityResult) {
+            if (!referenceContinuation && continuityResult && !claimed.roomAssetId) {
                 const preliminary = resolveDualBaseline(claimed, { assets: [], decision: classifyReferenceRoles([], []), results: [continuityResult] });
                 if (preliminary.status !== "resolved" && !explicitNewImages.length) {
                     await pauseForReview(preliminary.ambiguityReason || "missing_product_anchor", preliminary.clarificationQuestion || "无法确认历史结果对应的原始商品图。", true);
@@ -354,7 +369,11 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             const analysisAttempts = [...(claimed.ecommerceSnapshot?.stageTimings?.analysisAttempts ?? [])];
             let analysisStartedAt = claimed.ecommerceSnapshot?.stageTimings?.analysisStartedAt;
             let analysisCompletedAt = claimed.ecommerceSnapshot?.stageTimings?.analysisCompletedAt;
-            const planningTimings: { planningStartedAt?: number; planningCompletedAt?: number } = {};
+            const planningTimings: NonNullable<NonNullable<AgentRun["ecommerceSnapshot"]>["stageTimings"]> = {
+                acceptedAt: claimed.timings?.requestAcceptedAt ?? claimed.createdAt,
+                claimedAt: claimed.ecommerceSnapshot?.stageTimings?.claimedAt ?? claimed.timings?.planningStartedAt,
+                ...(referenceCheckpoint.consumption ? { resumeClaimedAt: claimed.timings?.planningStartedAt } : {}),
+            };
             let preparedReferences: PreparedEcommerceReference[];
             try {
                 const prepared = await prepareEcommerceReferences(referenceRun, executionId);
@@ -369,9 +388,9 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 } else {
                     analysisStartedAt = Date.now();
                     analysisCompletedAt = undefined;
-                    if (!(await updateAgentRunById(run.id, { ecommerceSnapshot: { ...referenceRun.ecommerceSnapshot!, stageTimings: { analysisStartedAt } } }, undefined, ["running"], executionId))) return;
+                    if (!(await updateAgentRunById(run.id, { ecommerceSnapshot: { ...referenceRun.ecommerceSnapshot!, stageTimings: { ...planningTimings, analysisStartedAt } } }, undefined, ["running"], executionId))) return;
                     const anchorId = planningInput.inheritedReferences?.productAnchorId;
-                    const parent = anchorId && continuityResult?.sourceRunId && planningAssets.length === 2 && !planningInput.explicitReferenceBindings?.length ? await getAgentRun(continuityResult.sourceRunId) : undefined;
+                    const parent = !claimed.roomAssetId && anchorId && continuityResult?.sourceRunId && planningAssets.length >= 2 ? await getAgentRun(continuityResult.sourceRunId) : undefined;
                     const prior = parent?.status === "completed" && parent.userId === claimed.userId && parent.conversationId === claimed.conversationId && parent.surface === "chat" ? parent.ecommerceSnapshot?.referenceCheckpoint : undefined;
                     const original = prior?.assets.find((item) => item.asset.id === anchorId);
                     const previous = prior?.analysisStage.state === "completed" && prior.decision?.state === "resolved" && prior.decision.productAnchorId === anchorId ? prior.analysis : undefined;
@@ -421,7 +440,9 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     sourceChanged ? error.message : completedAnalysis ? "参考图片暂时无法读取，可重试后继续这次创作。" : "无法可靠分析参考图，任务已暂停等待复核。",
                     false,
                     undefined,
-                    error instanceof EcommerceVisualAnalysisError && error.failure ? { visualAnalysisFailure: error.failure, stageTimings: { analysisAttempts, planningAttempts, analysisStartedAt, analysisCompletedAt: Date.now() } } : {},
+                    error instanceof EcommerceVisualAnalysisError && error.failure
+                        ? { visualAnalysisFailure: error.failure, stageTimings: { ...planningTimings, analysisAttempts, planningAttempts, analysisStartedAt, analysisCompletedAt: Date.now() } }
+                        : {},
                 );
                 return;
             }
@@ -487,6 +508,13 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 return;
             }
 
+            if (claimed.roomAssetId) {
+                if (sources.productAnchorId !== claimed.referencedAssetIds[0] || sources.currentSceneBaselineId !== claimed.roomAssetId) {
+                    await pauseForReview("invalid_reference_selection", "请明确图片1为新商品、图片2为房间。", false, undefined, planningEvidence());
+                    return;
+                }
+                sources = { ...sources, sceneRootAssetId: claimed.roomAssetId, startsNewProductAnchor: true };
+            }
             if (!purposeDecision && sources.productAnchorId && sources.currentSceneBaselineId) {
                 const product = legacyAnalysis.references.find((reference) => reference.assetId === sources.productAnchorId && reference.role === "product" && reference.confidence === "high");
                 const scene = legacyAnalysis.references.find((reference) => reference.assetId === sources.currentSceneBaselineId && reference.role === "scene" && reference.confidence === "high");
@@ -570,7 +598,9 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             };
             if (!(await canContinue(run.id, executionId))) return;
             const editPlanningRouteSnapshot = executedEcommerceRouteSnapshot(editPlanningCandidates, planning.modelRole);
+            planningTimings.compileStartedAt = Date.now();
             const compilation = compileEcommerceImageCandidates(planning.plan, imageGenerationCandidates);
+            planningTimings.compileCompletedAt = Date.now();
             if (!compilation) {
                 await pauseForReview("unsupported_image_provider_profile", "当前生图模型尚未配置电商编译器，请切换模型或联系管理员。", Boolean(sources.currentSceneBaselineId), undefined, { ...planningEvidence(), plan: planning.plan });
                 return;

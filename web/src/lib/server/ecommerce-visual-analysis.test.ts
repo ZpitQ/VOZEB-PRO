@@ -27,6 +27,15 @@ const mockedRequest = vi.mocked(requestStructuredText);
 let fixtureImage = "";
 
 describe("ecommerce visual analysis", () => {
+    it("binds the version server-side and restricts the visual tool to supplied asset ids", async () => {
+        const { references, purposeSuggestions } = v4Fixture();
+        mockedRequest.mockResolvedValue(modelCall({ references, purposeSuggestions }));
+        const analysis = await analyzeEcommerceReferences({ ...requestInput(), analysisVersion: "ecommerce-visual-analysis.v4" }, role("vision_analysis", [candidate("primary")]));
+        expect(analysis.analysisVersion).toBe("ecommerce-visual-analysis.v4");
+        const parameters = mockedRequest.mock.calls[0][0].tool.parameters;
+        expect(parameters).toMatchObject({ required: ["references", "purposeSuggestions"], properties: { references: { items: { properties: { assetId: { enum: ["product", "scene"] } } } } } });
+    });
+
     it("accepts v4 detail cues without promoting partial content to a complete scene", () => {
         const value = v4Fixture();
         const result = normalizeEcommerceVisualAnalysis(value, planningInput().assetCandidates);
@@ -150,12 +159,15 @@ describe("ecommerce visual analysis", () => {
 
     it.each([
         ["match", 1],
+        ["current", 1],
+        ["other", 2],
         ["hash", 2],
         ["route", 2],
         ["dimensions", 2],
     ] as const)("checks inherited product against current source and route (%s)", async (change, count) => {
         const input = requestInput();
         input.planningInput.inheritedReferences = { editTargetId: "scene", productAnchorId: "product" };
+        if (change === "current" || change === "other") input.planningInput.explicitReferenceBindings = [{ assetId: change === "current" ? "scene" : "product", alias: "图片1", purposes: ["edit_target"], source: "explicit" }];
         const candidates = role("vision_analysis", [candidate("primary")]);
         const value = v4Fixture();
         const original = validateEcommerceVisualAnalysisV4(value, input.planningInput.assetCandidates).analysis!;
@@ -169,13 +181,52 @@ describe("ecommerce visual analysis", () => {
             height: 100,
             modelRole: { logicalRole: "vision_analysis" as const, logicalModelId: "vision-model", channelId: change === "route" ? "other" : "primary", upstreamModel: "vendor/primary" },
         };
-        mockedRequest.mockResolvedValue(modelCall(change === "match" ? { references: [{ ...value.references[1], cues: undefined }] } : value));
+        mockedRequest.mockResolvedValue(modelCall(count === 1 ? { references: [{ ...value.references[1], cues: undefined }] } : value));
         const result = await analyzeEcommerceReferences({ ...input, previousAnchor: anchor, analysisVersion: "ecommerce-visual-analysis.v4" }, candidates);
         expect(result.visionEvidence?.imageCount).toBe(count);
+        expect(result.visionEvidence?.reuseReason).toContain({ match: "已复用", current: "已复用", other: "参考用途", hash: "不匹配", route: "渠道变化", dimensions: "不匹配" }[change]);
         expect(JSON.stringify(mockedRequest.mock.calls[0][0].messages).match(/image_url":\{/g)).toHaveLength(count);
         expect(result.references.map((r) => r.assetId)).toEqual(["product", "scene"]);
     });
 
+    it("reanalyzes the selected result and new room while reusing only the original product", async () => {
+        const input = requestInput();
+        const value = v4Fixture();
+        const original = validateEcommerceVisualAnalysisV4(value, input.planningInput.assetCandidates).analysis!;
+        input.planningInput.inheritedReferences = { editTargetId: "scene", productAnchorId: "product" };
+        input.planningInput.assetCandidates.push({ id: "room", type: "image", title: "room.png", url: fixtureImage });
+        input.planningInput.referenceAliases = [
+            { assetId: "scene", alias: "图片1" },
+            { assetId: "room", alias: "图片2" },
+        ];
+        input.planningInput.explicitReferenceBindings = [
+            { assetId: "scene", alias: "图片1", purposes: ["edit_target"], source: "explicit" },
+            { assetId: "room", alias: "图片2", purposes: ["lighting"], source: "explicit" },
+        ];
+        const anchor = {
+            reference: original.references[0],
+            contentSha256: createHash("sha256")
+                .update(Buffer.from(fixtureImage.split(",")[1], "base64"))
+                .digest("hex"),
+            width: 100,
+            height: 100,
+            modelRole: { logicalRole: "vision_analysis" as const, logicalModelId: "vision-model", channelId: "primary", upstreamModel: "vendor/primary" },
+        };
+        mockedRequest.mockResolvedValue(
+            modelCall({
+                ...value,
+                references: [
+                    { ...value.references[1], cues: [] },
+                    { ...value.references[1], assetId: "room" },
+                ],
+                purposeSuggestions: [],
+            }),
+        );
+        const result = await analyzeEcommerceReferences({ ...input, previousAnchor: anchor, analysisVersion: "ecommerce-visual-analysis.v4" }, role("vision_analysis", [candidate("primary")]));
+        expect(result.visionEvidence).toMatchObject({ imageCount: 2, reusedAssetIds: ["product"] });
+        expect(result.references.map((item) => item.assetId)).toEqual(["product", "scene", "room"]);
+        expect(JSON.stringify(mockedRequest.mock.calls[0][0].messages).match(/image_url":\{/g)).toHaveLength(2);
+    });
     it("prepares v4 purposes in the same opted-in vision call while default calls remain v3", async () => {
         mockedRequest.mockResolvedValue(modelCall(v4Fixture()));
         const input = requestInput();

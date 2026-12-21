@@ -51,6 +51,7 @@ export function CreativeComposer({
     selectedAssetIds,
     skills,
     skillsLoading,
+    stylePicker,
     selectedSkill,
     models,
     selectedModels,
@@ -84,6 +85,7 @@ export function CreativeComposer({
     selectedAssetIds: string[];
     skills: SkillOption[];
     skillsLoading: boolean;
+    stylePicker?: React.ReactNode;
     selectedSkill?: SkillOption;
     models: CreativeModelOption[];
     selectedModels: CreativeModelOption[];
@@ -284,6 +286,7 @@ export function CreativeComposer({
                                 </button>
                             </span>
                         ) : null}
+                        {stylePicker}
                         {otherAttachments.map((asset) => {
                             const Icon = asset.type === "image" ? ImageIcon : asset.type === "video" ? FileVideo : FileAudio;
                             return (

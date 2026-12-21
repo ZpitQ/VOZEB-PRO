@@ -31,6 +31,7 @@ import { createConversationIdFromSearch, latestResumableAgentRun } from "./creat
 import { getCreateDraftAttachment, useCreateDraftAttachmentsStore } from "./use-create-draft-attachments-store";
 
 type PendingCreateSubmission = {
+    roomAssetId?: string;
     cancellation: { requested: boolean };
     clientRequestId: string;
     generation: number;
@@ -46,6 +47,8 @@ type PendingCreateSubmission = {
 };
 
 type CreateSubmitOptions = {
+    clientRequestId?: string;
+    roomAssetId?: string;
     publicPrompt?: string;
     assetIds?: string[];
     skillIds?: string[];
@@ -418,12 +421,22 @@ export function useCreateAgent() {
             .catch(() => undefined);
     }, [conversationId, isCurrentConversation, messages, runDetails, sending, watchRun]);
 
+    useEffect(() => {
+        if (!conversationId || sending || !Object.values(runDetails).some((run) => run.status === "paused" && run.ecommerceReferenceReview)) return;
+        const syncRecovery = () => {
+            if (!streamRef.current && activeConversationRef.current === conversationId) void refreshConversation(conversationId).catch((error) => window.reportError(error));
+        };
+        window.addEventListener("focus", syncRecovery);
+        return () => window.removeEventListener("focus", syncRecovery);
+    }, [conversationId, sending, runDetails, refreshConversation]);
+
     const executeSubmission = useCallback(
         async (snapshot: PendingCreateSubmission) => {
             let acceptedRun: CreativeAgentRun | undefined;
             try {
                 const created = await createCreativeAgentRun({
                     clientRequestId: snapshot.clientRequestId,
+                    roomAssetId: snapshot.roomAssetId,
                     surface: "chat",
                     conversationId: snapshot.conversationId,
                     prompt: snapshot.executionPrompt,
@@ -467,7 +480,7 @@ export function useCreateAgent() {
             } catch (error) {
                 if (acceptedRun) throw error;
                 if (!isCurrentConversation(snapshot.conversationId, snapshot.generation)) return false;
-                failedSubmissionsRef.current.set(snapshot.temporaryAssistantId, snapshot);
+                if (!snapshot.clientRequestId.startsWith("series-")) failedSubmissionsRef.current.set(snapshot.temporaryAssistantId, snapshot);
                 updateAssistant(snapshot.temporaryAssistantId, error instanceof Error ? error.message : "创作请求失败", "failed");
                 setSending(false);
                 submittingRef.current = false;
@@ -522,7 +535,8 @@ export function useCreateAgent() {
             const preferences = remapDraftAssetIds(options?.preferences, prepared.replacements);
             const snapshot: PendingCreateSubmission = {
                 cancellation,
-                clientRequestId: `create-${nanoid()}`,
+                clientRequestId: options?.clientRequestId ?? `create-${nanoid()}`,
+                roomAssetId: options?.roomAssetId,
                 generation,
                 conversationId: submittedConversationId,
                 content,

@@ -241,6 +241,18 @@ describe("text planning runtime protocol matrix", () => {
         expect(new Headers(mockedFetch.mock.calls[1]?.[1]?.headers).get("x-vozeb-pro-points-idempotency-key")).toBe("billing-stream:json");
     });
 
+    it("sends field validation feedback on the first JSON fallback without echoing the failed output", async () => {
+        mockedFetch.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '{"photography":"untrusted-output"}' } }] })).mockResolvedValueOnce(chatJsonResponse());
+        await requestStructuredText({
+            ...requestInput(candidate("newapi")),
+            preferNativeTools: true,
+            validateArguments: (raw) => ({ valid: !("photography" in JSON.parse(raw)), issues: [{ code: "unsupported", path: "photography", message: "请省略摄影字段" }] }),
+        });
+        const fallback = JSON.parse(String(mockedFetch.mock.calls[1]?.[1]?.body));
+        expect(fallback.messages[0].content).toContain("请省略摄影字段");
+        expect(fallback.messages[0].content).not.toContain("untrusted-output");
+    });
+
     it("工具和普通 JSON 都失败时只执行一次结构修复请求", async () => {
         const onInvalidResponse = vi.fn();
         mockedFetch

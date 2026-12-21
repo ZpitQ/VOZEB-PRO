@@ -48,6 +48,7 @@ export type CreativeAgentRun = {
         message?: string;
     };
     ecommerceSceneSelection?: { action: "regenerate_full_image" };
+    referenceWaitMs?: number;
     ecommerceReferenceReview?: CreativeReferenceReview | null;
     canCheckStatus?: boolean;
     imageProcessingRecovery?: { reason: "resource_failure" | "input_rejected"; canResume: boolean; message: string };
@@ -76,7 +77,12 @@ export type CreativeAgentRun = {
 };
 
 export type CreativeAgentRunSnapshot = Pick<CreativeAgentRun, "id" | "status"> &
-    Partial<Pick<CreativeAgentRun, "tasks" | "assetIds" | "ecommerceQualityStatus" | "ecommerceQualityReview" | "ecommerceSceneSelection" | "ecommerceReferenceReview" | "canCheckStatus" | "imageProcessingRecovery" | "cancellation" | "updatedAt">>;
+    Partial<
+        Pick<
+            CreativeAgentRun,
+            "tasks" | "assetIds" | "ecommerceQualityStatus" | "ecommerceQualityReview" | "ecommerceSceneSelection" | "referenceWaitMs" | "ecommerceReferenceReview" | "canCheckStatus" | "imageProcessingRecovery" | "cancellation" | "updatedAt"
+        >
+    >;
 
 type ApiResponse<T> = { code: number; data: T; msg: string };
 
@@ -119,6 +125,15 @@ export function uploadCreativeAsset(conversationId: string, file: File) {
     return request<{ asset: CreativeAsset }>("/api/creative/assets", { method: "POST", body }).then((data) => data.asset);
 }
 
+export function checkRoom(conversationId: string, baseline: string) {
+    return request(`/api/agent/runs?${new URLSearchParams({ conversationId, baseline, room: "1" })}`, { cache: "no-store" });
+}
+export function seriesQuote(conversationId: string, baseline: string, model: string) {
+    return request<{ model: string; unit: number; balance: number }>(`/api/agent/runs?${new URLSearchParams({ conversationId, baseline, model })}`, { cache: "no-store" });
+}
+export function seriesStatus(conversationId: string, seriesRequest: string) {
+    return request<Pick<CreativeAgentRun, "id" | "status"> | null>(`/api/agent/runs?${new URLSearchParams({ conversationId, seriesRequest })}`, { cache: "no-store" });
+}
 export function createCreativeAgentRun(input: CreativeRunRequest) {
     return request<{ run: CreativeAgentRun; conversation?: CreativeConversation; created: boolean }>("/api/agent/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
 }
@@ -338,6 +353,7 @@ function publicRunSnapshot(run: CreativeAgentRunSnapshot): CreativeAgentRunSnaps
         ecommerceQualityStatus: run.ecommerceQualityStatus,
         ecommerceQualityReview: run.ecommerceQualityReview,
         ecommerceSceneSelection: run.ecommerceSceneSelection,
+        ...(run.referenceWaitMs ? { referenceWaitMs: run.referenceWaitMs } : {}),
         ecommerceReferenceReview: run.ecommerceReferenceReview ?? null,
         canCheckStatus: run.canCheckStatus,
         imageProcessingRecovery: run.imageProcessingRecovery ? { reason: run.imageProcessingRecovery.reason, canResume: run.imageProcessingRecovery.canResume, message: run.imageProcessingRecovery.message } : undefined,

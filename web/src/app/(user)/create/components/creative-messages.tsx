@@ -48,6 +48,7 @@ export function CreativeMessages({
     onResumeImageProcessing,
     onEnhancementComplete,
     selectedAssetIds,
+    onShot,
     onToggleAsset,
     hasOlder,
     olderLoading,
@@ -70,6 +71,7 @@ export function CreativeMessages({
     onResumeImageProcessing?: (runId: string) => Promise<void>;
     onEnhancementComplete?: (conversationId: string) => Promise<void>;
     selectedAssetIds: string[];
+    onShot?: (id: string, view: string) => void;
     onToggleAsset: (id: string) => void;
     hasOlder?: boolean;
     olderLoading?: boolean;
@@ -157,6 +159,7 @@ export function CreativeMessages({
                             onResumeImageProcessing={onResumeImageProcessing}
                             onEnhancementComplete={onEnhancementComplete}
                             selectedAssetIds={selectedAssetIds}
+                            onShot={onShot}
                             onToggleAsset={onToggleAsset}
                         />
                     );
@@ -237,6 +240,7 @@ function CreativeMediaRound({
     onResumeImageProcessing,
     onEnhancementComplete,
     selectedAssetIds,
+    onShot,
     onToggleAsset,
 }: {
     userMessage: CreativeMessage;
@@ -257,6 +261,7 @@ function CreativeMediaRound({
     onResumeImageProcessing?: (runId: string) => Promise<void>;
     onEnhancementComplete?: (conversationId: string) => Promise<void>;
     selectedAssetIds: string[];
+    onShot?: (id: string, view: string) => void;
     onToggleAsset: (id: string) => void;
 }) {
     const siteLogoUrl = usePublicSessionStore((state) => state.payload?.settings?.site?.logoUrl || "/logo.svg");
@@ -301,7 +306,7 @@ function CreativeMediaRound({
                           ? "已为你生成音频"
                           : "已为你生成图片";
     const renderRoundActions = (activeAsset: CreativeAsset) =>
-        activeAsset.status === "ready" ? <CreativeRoundActions outputAssets={outputAssets} activeAsset={activeAsset} run={run} selectedAssetIds={selectedAssetIds} onToggleAsset={onToggleAsset} /> : null;
+        activeAsset.status === "ready" ? <CreativeRoundActions onShot={onShot} outputAssets={outputAssets} activeAsset={activeAsset} run={run} selectedAssetIds={selectedAssetIds} onToggleAsset={onToggleAsset} /> : null;
 
     return (
         <section data-testid="creative-media-round" className="pb-8 sm:pb-11">
@@ -619,7 +624,21 @@ export function creativeReferenceAction(activeAsset: CreativeAsset | undefined, 
     return { assetId: activeAsset.id, referenced: selectedAssetIds.includes(activeAsset.id) };
 }
 
-function CreativeRoundActions({ outputAssets, activeAsset, run, selectedAssetIds, onToggleAsset }: { outputAssets: CreativeAsset[]; activeAsset?: CreativeAsset; run?: CreativeAgentRun; selectedAssetIds: string[]; onToggleAsset: (id: string) => void }) {
+function CreativeRoundActions({
+    outputAssets,
+    activeAsset,
+    run,
+    selectedAssetIds,
+    onToggleAsset,
+    onShot,
+}: {
+    onShot?: (id: string, view: string) => void;
+    outputAssets: CreativeAsset[];
+    activeAsset?: CreativeAsset;
+    run?: CreativeAgentRun;
+    selectedAssetIds: string[];
+    onToggleAsset: (id: string) => void;
+}) {
     const { message } = App.useApp();
     const copyText = useCopyText();
     const [copyingPrompt, setCopyingPrompt] = useState(false);
@@ -629,9 +648,27 @@ function CreativeRoundActions({ outputAssets, activeAsset, run, selectedAssetIds
     const primaryDownload = downloads[0];
     const mode = creativeRunMode(run);
     const optimizedPrompt = creativeResultPrompt(activeAsset, outputAssets, run);
+    const shots = referenceAction && activeAsset?.type === "image" && onShot ? ["正面平视", "露出商品左侧约10°", "露出商品右侧约10°"] : [];
     const menuItems = [
         { key: "copy-prompt", label: copyingPrompt ? "正在复制提示词" : "复制提示词", icon: <Copy className="size-4" />, disabled: copyingPrompt },
         ...(primaryDownload ? [{ key: "copy-link", label: "复制链接", icon: <Link2 className="size-4" /> }] : []),
+        ...(shots.length
+            ? [
+                  { key: "系列图", label: "生成系列图" },
+                  { key: "保存房间", label: "保存房间" },
+              ]
+            : []),
+        ...shots.map((view) => ({
+            key: view,
+            label: `摄影视角 · ${view}`,
+            icon: (
+                <svg aria-hidden="true" viewBox="0 0 20 16" className="size-5" stroke="currentColor" fill="none">
+                    <rect x="4" y="2" width="12" height="12" />
+                    {view.includes("左") && <path fill="currentColor" d="M4 2 1 4v8l3 2Z" />}
+                    {view.includes("右") && <path fill="currentColor" d="M16 2l3 2v8l-3 2Z" />}
+                </svg>
+            ),
+        })),
         ...(referenceAction ? [{ key: "reference", label: referenceAction.referenced ? "取消引用" : "引用结果", icon: <Link2 className="size-4" /> }] : []),
     ];
     const actionClass =
@@ -685,6 +722,7 @@ function CreativeRoundActions({ outputAssets, activeAsset, run, selectedAssetIds
                         onClick: ({ key }) => {
                             if (key === "copy-prompt") void copyOptimizedPrompt();
                             if (key === "copy-link" && primaryDownload) void copyText(primaryDownload.url, "链接已复制");
+                            if (referenceAction && (shots.includes(key) || key === "系列图" || key === "保存房间")) onShot?.(referenceAction.assetId, key);
                             if (key === "reference" && referenceAction) onToggleAsset(referenceAction.assetId);
                         },
                     }}

@@ -61,6 +61,7 @@ export function publicAgentRun(run: AgentRun) {
         tasks: (run.tasks || []).map(publicAgentRunTask),
         cancellation: run.cancellation ? { pendingCount: run.cancellation.pendingChildTaskIds.length } : undefined,
         timings: run.timings,
+        ...(run.ecommerceSnapshot?.referenceCheckpoint?.reviewWaitMs ? { referenceWaitMs: run.ecommerceSnapshot.referenceCheckpoint.reviewWaitMs } : {}),
         createdAt: run.createdAt,
         updatedAt: run.updatedAt,
     };
@@ -76,6 +77,7 @@ export function publicAgentRunSnapshot(run: AgentRun) {
         ecommerceQualityStatus: value.ecommerceQualityStatus,
         ecommerceQualityReview: value.ecommerceQualityReview,
         cancellation: value.cancellation,
+        ...(value.referenceWaitMs ? { referenceWaitMs: value.referenceWaitMs } : {}),
         timings: value.timings,
         updatedAt: value.updatedAt,
     };

@@ -10,6 +10,8 @@ import type { EcommerceVisualAnalysisV4, EcommerceVisualAnalysisFailure, Ecommer
 
 export type EcommerceReferenceCheckpoint = {
     version: "ecommerce-reference-checkpoint.v1";
+    reviewStartedAt?: number;
+    reviewWaitMs?: number;
     reviewId: string;
     inputId: string;
     decisionId: string;
@@ -30,7 +32,7 @@ export type EcommerceReferenceCheckpoint = {
 };
 
 export const REFERENCE_CHECKPOINT_REASONS = new Set(["reference_purpose_confirmation_required", "reference_cue_unreliable", "visual_analysis_unavailable", "reference_source_unavailable", "reference_roles_need_review"]);
-const PURPOSE_AMBIGUITIES = new Set(["reference_expression_unresolved", "edit_target_required", "edit_target_ambiguous", "reference_purpose_required", "product_identity_ambiguous"]);
+const PURPOSE_AMBIGUITIES = new Set(["display_capacity", "reference_expression_unresolved", "edit_target_required", "edit_target_ambiguous", "reference_purpose_required", "product_identity_ambiguous"]);
 
 export class EcommerceReferenceSourceChangedError extends Error {
     constructor() {
@@ -206,5 +208,5 @@ export function referenceReviewQuestion(checkpoint: EcommerceReferenceCheckpoint
         if (checkpoint.decision.issues.every((issue) => PURPOSE_AMBIGUITIES.has(issue.code)) && referenceReviewKind(checkpoint) === "retry_analysis") return "当前参考图片缺少可用于确定完整用途的视觉线索，可重新分析后继续这次创作。";
         return ecommerceReferenceReviewMessage(checkpoint.decision);
     }
-    return checkpoint.failure?.kind === "input_media" ? "无法读取参考图片，请检查图片后重新分析。" : "参考图分析暂时不可用，可重新分析后继续这次创作。";
+    return checkpoint.failure?.kind === "input_media" ? "无法读取参考图片，请检查图片后重新分析。" : "参考图分析暂时不可用，尚未提交生图。服务恢复后点击“重新分析”继续原任务，无需重复发送。";
 }

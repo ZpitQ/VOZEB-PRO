@@ -6,6 +6,74 @@ import { normalizeEcommerceVisualAnalysis, type EcommerceVisualReferenceV4 } fro
 
 describe("ecommerce reference purpose preparation", () => {
     it.each([
+        ["@图片1 @图片2 把图二的柜子套进图一的场景，保留图一的房间、绿植和光线", "a", "b"],
+        ["@图片2 @图片1 将图一的书架放到图二的场景里", "b", "a"],
+        ["图片1 图片2 把第二张图的白底图套到第一张图的场景里", "a", "b"],
+    ])("distinguishes scene and replacement in %s", (prompt, scene, product) => {
+        const input = planning(prompt);
+        const room = reference(scene, "interior_scene");
+        room.sceneFacts = { space: "living room", composition: "front", lighting: "natural" };
+        const decision = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [room, reference(product)]) });
+        expect(decision).toMatchObject({ state: "resolved", editTargetId: scene, currentSceneBaselineId: scene, productAnchorId: product });
+    });
+    it("requests evidence before inventing a folding mechanism", () => {
+        const input = planning("把图一的桌子折叠起来", ["a"]);
+        const result = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [reference("a")]) });
+        expect(result.state).toBe("needs_confirmation");
+        expect(ecommerceReferenceReviewMessage(result)).toContain("折叠");
+    });
+    it("allows a supported folding mechanism", () => {
+        const input = planning("把图一的桌子折叠起来", ["a"]);
+        const product = reference("a");
+        product.cues = [{ id: "fold", facet: "opening_state", description: "折叠支架向内收起", confidence: "high", evidenceRegion: { x: 0, y: 0, width: 20, height: 30 } }];
+        expect(resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [product]) }).state).toBe("resolved");
+    });
+    it("requires a reference for hidden rear connectors even when roles are certain", () => {
+        const input = planning("把机位改为背面，准确展示所有接线孔", ["a"]);
+        const analysis = vision(input, [reference("a")]);
+        const result = resolveEcommerceReferenceDecision({ planningInput: input, analysis });
+        expect(result.state).toBe("needs_confirmation");
+        expect(ecommerceReferenceReviewMessage(result)).toContain("补充");
+    });
+    it("accepts confirmed evidence of the requested part", () => {
+        const input = planning("展示背面接线孔", ["a"]);
+        const product = reference("a");
+        product.visibleStructure = [{ objectId: "cabinet", feature: "背面接线孔", certainty: "confirmed", count: 1, evidenceRegion: { x: 0, y: 0, width: 20, height: 30 } }];
+        expect(resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [product]) }).state).toBe("resolved");
+    });
+    it.each(["只调整摄影机位至露出商品右侧约10°", "不要展示背面接线孔", "左侧增加盆栽。展示现有插座"])("allows edits without hidden details: %s", (request) => {
+        const input = planning(request, ["a"]);
+        expect(resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [reference("a")]) }).state).toBe("resolved");
+    });
+    it("checks each display area instead of summing unrelated shelf counts", () => {
+        const input = planning("把图二的书架套进图一的场景，保留每层全部摆件");
+        const room = reference("a", "interior_scene"),
+            product = reference("b");
+        room.sceneFacts = { space: "living room", composition: "front", lighting: "natural" };
+        const level = { objectId: "shelf", feature: "左区层数", certainty: "confirmed" as const, count: 5, evidenceRegion: { x: 0, y: 0, width: 20, height: 30 } };
+        room.visibleStructure = [level, { ...level, feature: "右区层数", count: 2 }];
+        product.visibleStructure = [
+            { ...level, count: 3 },
+            { ...level, feature: "右区层数", count: 4 },
+        ];
+        const result = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [room, product]) });
+        expect(result.state).toBe("needs_confirmation");
+        expect(ecommerceReferenceReviewMessage(result)).toContain("左区");
+    });
+    it("requires approval before redistributing a preserved display across fewer levels", () => {
+        const input = planning("图片1 图片2 把图二的书架套进图一的场景，保留每层全部摆件");
+        const room = reference("a", "interior_scene"),
+            product = reference("b");
+        room.sceneFacts = { space: "living room", composition: "front", lighting: "natural" };
+        room.visibleStructure = [{ objectId: "old", feature: "层数", certainty: "confirmed", count: 5, evidenceRegion: { x: 0, y: 0, width: 20, height: 30 } }];
+        product.visibleStructure = [{ ...room.visibleStructure[0], objectId: "new", count: 3 }];
+        const analysis = vision(input, [room, product]);
+        const decision = resolveEcommerceReferenceDecision({ planningInput: input, analysis });
+        expect(decision.state).toBe("needs_confirmation");
+        expect(ecommerceReferenceReviewMessage(decision)).toContain("5 层");
+        expect(resolveEcommerceReferenceDecision({ planningInput: input, analysis, confirmedBindings: decision.bindings }).state).toBe("resolved");
+    });
+    it.each([
         ["打开的样子", "opening_state"],
         ["柜体结构", "structure"],
         ["拍摄角度", "camera_angle"],

@@ -96,10 +96,16 @@ describe("manual generation log review", () => {
         const original = await png("white");
         const delivered = await png("blue");
         db.logs[0].assets = [{ type: "image", url: delivered }];
-        db.logs[0].requestSnapshot = { version: 1, userPrompt: "只改右侧椅子", parameters: {}, references: [{ id: "chair", kind: "image", name: "chair", mimeType: "image/png", url: "/api/reference-assets/chair", purposes: ["edit_target"] }], slots: [] };
+        db.logs[0].requestSnapshot = {
+            version: 1,
+            userPrompt: "只改右侧椅子，露出商品右侧约10°，保持展开状态",
+            parameters: {},
+            references: [{ id: "chair", kind: "image", name: "chair", mimeType: "image/png", url: "/api/reference-assets/chair", purposes: ["edit_target"] }],
+            slots: [],
+        };
         await writeJsonDataFile("generation-logs.json", db);
         report = {
-            checks: ["指令完成度", "画面合理性", "未授权变化"].map((category) => ({
+            checks: ["指令完成度", "画面合理性", "未授权变化", "视角方向", "商品状态", "修改越界"].map((category) => ({
                 category,
                 verdict: verdict === "错误引用" ? "通过" : verdict,
                 location: "右侧",
@@ -112,6 +118,7 @@ describe("manual generation log review", () => {
         const result = await evaluateGenerationLog(input);
         expect(await evaluateGenerationLog(input)).toEqual(result);
         expect(requests).toHaveLength(1);
+        expect(JSON.stringify(requests[0].body)).toContain("视角方向");
         expect(JSON.stringify(requests[0].body)).toContain(original);
         expect(JSON.stringify(requests[0].body)).toContain(delivered);
         expect(JSON.stringify(result)).not.toContain("data:image");
