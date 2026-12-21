@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { authorizedWorkerUserId, maintenanceWorkerContext } from "./maintenance-auth";
+import sharp from "sharp";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getAuthSettings, refundUserPoints, fetchInternalApi, resolveLogicalModel } = vi.hoisted(() => ({ getAuthSettings: vi.fn(), refundUserPoints: vi.fn(), fetchInternalApi: vi.fn(), resolveLogicalModel: vi.fn() }));
 
@@ -12,6 +14,9 @@ import { reviewCreativeOutputs } from "./creative-review-service";
 const foundation = { complexity: "simple" as const, brief: { objective: "生成商品主图" }, direction: { summary: "干净、可信、突出产品" } };
 
 describe("creative review service", () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
     beforeEach(() => {
         vi.clearAllMocks();
         getAuthSettings.mockResolvedValue({ site: { title: "星河创作" }, defaultModels: { textModel: "planner" } });
@@ -23,6 +28,28 @@ describe("creative review service", () => {
 
         expect(review).toMatchObject({ mode: "unavailable", status: "unavailable" });
         expect(getAuthSettings).not.toHaveBeenCalled();
+    });
+
+    it("reviews a large internal delivery using a bounded image copy", async () => {
+        vi.stubEnv("VOZEB_PRO_WORKER_TOKEN", "review-worker-test-only".repeat(2));
+        const png = await sharp({ create: { width: 1800, height: 1800, channels: 3, background: "white" } })
+            .png({ compressionLevel: 0 })
+            .toBuffer();
+        expect(png.length).toBeGreaterThan(8_000_000);
+        fetchInternalApi
+            .mockResolvedValueOnce(new Response(new Uint8Array(png), { headers: { "content-type": "image/png", "content-length": String(png.length) } }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ output: [{ type: "function_call", name: "review_creative_outputs", arguments: JSON.stringify({ mode: "visual", status: "passed", summary: "检查完成", issues: [], retryTaskIds: [] }) }] })));
+        const result = await reviewCreativeOutputs({
+            origin: "http://localhost:3000",
+            cookie: maintenanceWorkerContext("u"),
+            userId: "u",
+            foundation,
+            tasks: [{ id: "bed", title: "床", type: "image", prompt: "主图", resultSummary: "已生成", imageUrls: ["/api/reference-assets/temporary/bed.png"] }],
+        });
+        expect(result.mode).toBe("visual");
+        expect(authorizedWorkerUserId(new Request(fetchInternalApi.mock.calls[0][0], { headers: fetchInternalApi.mock.calls[0][1].headers }))).toBe("u");
+        expect(authorizedWorkerUserId(new Request(fetchInternalApi.mock.calls[1][0], { headers: fetchInternalApi.mock.calls[1][1].headers }))).toBe("u");
+        expect(fetchInternalApi.mock.calls[1][1].body).toContain("data:image/jpeg;base64,");
     });
 
     it("sends real images to the trusted logical model route", async () => {

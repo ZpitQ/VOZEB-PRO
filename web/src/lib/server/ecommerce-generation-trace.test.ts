@@ -3,6 +3,21 @@ import { describe, expect, it } from "vitest";
 import { buildEcommerceGenerationTrace, ecommerceImageGenerationTimings, normalizeEcommerceGenerationTrace } from "./ecommerce-generation-trace";
 
 describe("ecommerce generation observability trace", () => {
+    it("separates queue and review from compilation after trace persistence", () => {
+        const trace = buildEcommerceGenerationTrace({
+            runId: "r",
+            task: { id: "t" } as never,
+            snapshot: {
+                visualAnalysis: { analysisVersion: "ecommerce-visual-analysis.v4", references: [], visionEvidence: { imageCount: 1, reusedAssetIds: ["a"], transmissions: [] } },
+                stageTimings: { acceptedAt: 10, claimedAt: 20, resumeClaimedAt: 130, compileStartedAt: 171, compileCompletedAt: 173 },
+                referenceCheckpoint: { reviewWaitMs: 80, consumption: { acceptedAt: 120 } },
+            } as never,
+            imageTaskIds: [],
+            generationStatus: "completed",
+            finalStatus: "completed",
+        });
+        expect(normalizeEcommerceGenerationTrace(JSON.parse(JSON.stringify(trace)))?.stages[0].output).toMatchObject({ analyzedImages: 1, reusedProducts: 1, queueMs: 10, reviewWaitMs: 80, resumeQueueMs: 10, compileMs: 2 });
+    });
     it("keeps submission outcomes but discards untrusted attempt details", () => {
         const trace = buildEcommerceGenerationTrace({
             runId: "run",

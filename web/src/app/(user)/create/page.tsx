@@ -1,5 +1,7 @@
 "use client";
 
+import { EcommerceSeries } from "./components/ecommerce-series";
+import { EcommerceTools } from "./components/ecommerce-tools";
 import { App, Button, Drawer, Grid } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
 import { ChevronsDown, Clapperboard, FolderOpen, History, Play, Plus, ScanFace, ShoppingBag, Sparkles, X } from "lucide-react";
@@ -20,6 +22,7 @@ import type { PublicGalleryItem } from "@/services/api/work-governance";
 import { createAgentDraftFromHash } from "@/lib/create-agent-prompt";
 import { resolveSiteTitle } from "@/lib/site-brand";
 
+import { EcommerceStylePicker, styledRequest, type StyleSelection } from "./components/ecommerce-style-picker";
 import { CreativeComposer } from "./components/creative-composer";
 import { CreativeAssetsPanel } from "./components/creative-assets-panel";
 import { CreativeConversationList } from "./components/creative-conversation-list";
@@ -70,8 +73,13 @@ export default function CreatePage() {
     const [assetsOpen, setAssetsOpen] = useState(false);
     const [awayFromLatest, setAwayFromLatest] = useState(false);
     const [composerExpanded, setComposerExpanded] = useState(true);
+    const owner = usePublicSessionStore((state) => state.payload?.user?.id);
+    const [style, setStyle] = useState<StyleSelection>();
     const publicSettings = usePublicSessionStore((state) => state.payload?.settings);
     const siteTitle = resolveSiteTitle(publicSettings?.site?.title);
+    const [series, setSeries] = useState<string>();
+    const [roomBase, setRoomBase] = useState<string>();
+    const [room, setRoom] = useState<string>();
     const agent = useCreateAgent();
     const openAgentConversation = agent.openConversation;
     const newAgentConversation = agent.newConversation;
@@ -138,6 +146,9 @@ export default function CreatePage() {
     }, [agent.conversationId, router]);
 
     useEffect(() => {
+        setSeries(undefined);
+        setRoomBase(undefined);
+        setRoom(undefined);
         previousScrollTopRef.current = 0;
         awayFromLatestRef.current = false;
         scrollingAwayFromLatestRef.current = false;
@@ -176,6 +187,7 @@ export default function CreatePage() {
         navigationConversationRef.current = id;
         promptRevisionRef.current += 1;
         router.push(createConversationHref(id));
+        setStyle(undefined);
         void openAgentConversation(id).catch((error) => {
             message.error(error instanceof Error ? error.message : "打开对话失败");
             router.replace("/create");
@@ -185,10 +197,12 @@ export default function CreatePage() {
     const newConversation = () => {
         navigationConversationRef.current = undefined;
         promptRevisionRef.current += 1;
+        setStyle(undefined);
         newAgentConversation();
         router.replace("/create");
     };
 
+    const activeStyle = selectedSkillId === "ecommerce-image" && style && owner === style.owner && style.conversation === agent.conversationId ? style : undefined;
     const submit = async () => {
         if (!prompt.trim()) {
             message.warning("请先描述你的创作需求");
@@ -205,11 +219,17 @@ export default function CreatePage() {
         }
         const revision = ++promptRevisionRef.current;
         try {
+            if (room && (agent.selectedAssetIds.length !== 2 || agent.selectedAssetIds[1] !== room || selectedSkillId !== "ecommerce-image")) {
+                message.warning("房间引用已变化，请取消套用后重新选择");
+                return;
+            }
+            const requestText = styledRequest(prompt, activeStyle?.values);
             const preferences = { ...generationPreferences, mode: "image" as const };
             const assetIds = agent.selectedAssets.filter((asset) => asset.type === "image").map((asset) => asset.id);
             if (
-                await agent.submit(prompt, {
-                    publicPrompt: publicCreativeAssetPrompt(prompt),
+                await agent.submit(requestText, {
+                    roomAssetId: room,
+                    publicPrompt: publicCreativeAssetPrompt(requestText),
                     assetIds,
                     skillIds: selectedSkillId ? [selectedSkillId] : [],
                     ...(!smartPlanning && selectedModelIds.length ? { modelIds: selectedModelIds } : {}),
@@ -217,7 +237,9 @@ export default function CreatePage() {
                 })
             ) {
                 if (promptRevisionRef.current === revision) {
+                    setRoom(undefined);
                     updatePrompt("");
+                    setStyle(undefined);
                     setSelectedSkillId(undefined);
                 }
             }
@@ -338,6 +360,7 @@ export default function CreatePage() {
 
     const selectSkill = (skill: AgentSkillSummary) => {
         promptRevisionRef.current += 1;
+        setStyle(undefined);
         setSelectedSkillId(skill.id);
         window.requestAnimationFrame(() => inputRef.current?.focus());
     };
@@ -384,6 +407,34 @@ export default function CreatePage() {
         agent.toggleAsset(id);
         if (nextPrompt !== promptValueRef.current) updatePrompt(nextPrompt);
         return true;
+    };
+
+    const prepareShot = (id: string, view: string) => {
+        if (view === "保存房间") {
+            setRoomBase(id);
+            return;
+        }
+        if (view === "系列图") {
+            if (!smartPlanning && selectedModelIds.length !== 1) {
+                message.warning("系列图请选一个图片模型或智能规划");
+                return;
+            }
+            if (agent.sending || agent.selectedAssetIds.length || promptValueRef.current.trim()) {
+                message.warning("请先处理当前任务、输入和引用");
+                return;
+            }
+            setSeries(id);
+            return;
+        }
+        if (agent.sending || promptValueRef.current.trim() || agent.selectedAssetIds.some((value) => value !== id) || (selectedSkillId && selectedSkillId !== "ecommerce-image")) {
+            message.warning("请先处理当前输入、其他引用或已选 Skill，再选择基准图视角");
+            return;
+        }
+        if (!agent.selectedAssetIds.includes(id) && !toggleReferencedAsset(id)) return;
+        setStyle(undefined);
+        setSelectedSkillId("ecommerce-image");
+        updatePrompt(`@图片1 以这张图为基准，只调整摄影机位至${view}。保持商品结构、开合状态、房间、软装和光线不变。`);
+        window.requestAnimationFrame(() => inputRef.current?.focus());
     };
 
     const setAwayFromLatestState = (away: boolean) => {
@@ -463,6 +514,24 @@ export default function CreatePage() {
             skills={skills}
             skillsLoading={skillsLoading}
             selectedSkill={selectedSkill}
+            stylePicker={
+                selectedSkill?.id === "ecommerce-image" && owner ? (
+                    <>
+                        <EcommerceTools
+                            key={`tools:${owner}:${agent.conversationId}`}
+                            agent={agent}
+                            prompt={prompt}
+                            close={() => setRoomBase(undefined)}
+                            fill={(value, id) => {
+                                setRoom(id);
+                                setStyle(undefined);
+                                updatePrompt(value);
+                            }}
+                        />
+                        <EcommerceStylePicker key={`${owner}:${agent.conversationId}`} prompt={prompt} selected={activeStyle} onChange={(choice) => setStyle(choice ? { ...choice, owner, conversation: agent.conversationId } : undefined)} />
+                    </>
+                ) : null
+            }
             models={modelOptions}
             selectedModels={selectedModels}
             smartPlanning={smartPlanning}
@@ -476,6 +545,7 @@ export default function CreatePage() {
             onRemoveAttachment={removeAttachment}
             onSelectSkill={selectSkill}
             onRemoveSkill={() => {
+                setStyle(undefined);
                 promptRevisionRef.current += 1;
                 setSelectedSkillId(undefined);
             }}
@@ -547,6 +617,30 @@ export default function CreatePage() {
 
     return (
         <main className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[linear-gradient(180deg,#ffffff_0%,#fcfdff_100%)] text-[#20242a] dark:bg-[linear-gradient(180deg,#111316_0%,#12151a_100%)] dark:text-[#f3f5f7]">
+            {owner && agent.conversationId && (
+                <EcommerceSeries
+                    key={`${owner}:${agent.conversationId}`}
+                    owner={owner}
+                    conversation={agent.conversationId}
+                    agent={agent}
+                    base={series}
+                    close={() => setSeries(undefined)}
+                    model={smartPlanning ? "" : selectedModelIds[0]}
+                    image={generationPreferences.image}
+                />
+            )}
+            {roomBase && <EcommerceTools key={roomBase} base={roomBase} agent={agent} prompt={prompt} close={() => setRoomBase(undefined)} fill={updatePrompt} />}
+            {room && (
+                <Button
+                    onClick={() => {
+                        setRoom(undefined);
+                        updatePrompt("");
+                        agent.removeAttachment(room);
+                    }}
+                >
+                    取消套用房间
+                </Button>
+            )}
             <div className="flex min-h-0 flex-1">
                 {historyOpen && screens.lg ? <aside className="h-full min-h-0 w-[min(280px,24vw)] shrink-0 border-r border-[#eceef1] dark:border-[#2b3036]">{historyPanel}</aside> : null}
                 <div className="relative flex min-w-0 flex-1 flex-col">
@@ -644,6 +738,7 @@ export default function CreatePage() {
                                 onResumeImageProcessing={agent.resumeImageProcessing}
                                 onEnhancementComplete={agent.refreshAssets}
                                 selectedAssetIds={selectedImageAssetIds}
+                                onShot={skills.some((skill) => skill.id === "ecommerce-image") ? prepareShot : undefined}
                                 onToggleAsset={toggleReferencedAsset}
                                 hasOlder={agent.hasOlderMessages}
                                 olderLoading={agent.olderMessagesLoading}

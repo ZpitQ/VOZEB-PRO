@@ -130,7 +130,7 @@ export async function planEcommerceEdit(input: EcommerceEditPlanningRequest, vis
                 cookie: input.cookie,
                 candidate,
                 messages,
-                tool: input.referenceDecision ? executableEditPlanningTool(input.sources, executionReferenceUses(input.sources, input.referenceDecision)) : ecommerceEditPlanningTool,
+                tool: input.referenceDecision ? executableEditPlanningTool(input, visualAnalysis, executionReferenceUses(input.sources, input.referenceDecision)) : ecommerceEditPlanningTool,
                 headers: systemAiBillingHeaders(candidate.logicalModelId, idempotencyKey, candidate.upstreamModel),
                 preferNativeTools: true,
                 validateArguments: (argumentsText) => validPlanArguments(argumentsText, input, visualAnalysis, candidate.logicalModelId),
@@ -151,6 +151,10 @@ export async function planEcommerceEdit(input: EcommerceEditPlanningRequest, vis
         }
     }
     if (latestError instanceof EcommerceEditPlanningError) throw latestError;
+    if (latestError instanceof Error && "reason" in latestError && latestError.reason === "transport" && latestError.message.includes("超时"))
+        throw new EcommerceEditPlanningError("编辑规划响应超时，尚未提交生图。请稍后点击直接重试，系统会重新核验图片分析。", 504);
+    if (latestError instanceof Error && "reason" in latestError && latestError.reason === "http" && (latestError.message.toLowerCase().includes("overloaded") || ("status" in latestError && (latestError.status === 429 || latestError.status === 503))))
+        throw new EcommerceEditPlanningError("编辑规划服务繁忙，尚未提交生图。请稍后点击直接重试，系统会核验并复用已完成的图片分析。", 503);
     throw new EcommerceEditPlanningError(latestError instanceof Error ? latestError.message : "编辑规划失败，请检查模型角色配置");
 }
 
@@ -210,6 +214,11 @@ export function normalizePlannedEdit(value: unknown, input: EcommerceEditPlannin
         }
         compatible.planVersion = ECOMMERCE_EDIT_PLAN_V7_VERSION;
         compatible.referenceUses = expected;
+        const anchor = input.referenceDecision.productAnchorId;
+        if (anchor && input.planningInput.inheritedReferences?.productAnchorId === anchor) {
+            const facts = visualAnalysis.references.find((reference) => reference.assetId === anchor)?.productFacts;
+            if (facts) compatible.baseline = { ...plannerRecord(compatible.baseline), productFacts: facts };
+        }
     }
     if (input.referenceDecision) {
         if (compatible.photography !== undefined && !requestedPhotography(input)) delete compatible.photography;
@@ -290,11 +299,11 @@ function assertReferenceCueEvidence(input: EcommerceEditPlanningRequest, analysi
 
 function requestedPhotography(input: EcommerceEditPlanningRequest) {
     const changes = sceneEditChangeInstructions(input.planningInput.userRequest).join("\n");
-    return (
-        input.referenceDecision?.appliedCues.some((cue) => ["lighting", "camera_angle", "composition"].includes(cue.purpose)) ||
-        sceneCompositionChange(changes) ||
-        /光线|光照|日光|阳光|自然光|灯光|主光|补光|照明|光影|白平衡|亮度|提亮|调暗|黄昏|夜景|材质|材料|面料|纹理|反光|光泽|机位|镜头|视角|拍摄|俯视|仰视|构图|lighting|relight|brighten|material|texture|camera|perspective|composition/i.test(changes)
-    );
+    if (input.referenceDecision?.appliedCues.some((cue) => ["lighting", "camera_angle", "composition"].includes(cue.purpose))) return true;
+    if (/光线|光照|日光|阳光|自然光|灯光|主光|补光|照明|光影|白平衡|亮度|提亮|调暗|黄昏|夜景|材质|材料|面料|纹理|反光|光泽|lighting|relight|brighten|material|texture/i.test(changes)) return true;
+    // A viewpoint change on an existing result needs only the source and delta.
+    if (sceneCompositionChange(changes)) return !input.planningInput.inheritedReferences;
+    return /机位|镜头|视角|拍摄|俯视|仰视|构图|camera|perspective|composition/i.test(changes);
 }
 
 function sceneCompositionChange(instructions: string) {
@@ -536,7 +545,7 @@ function boundPhotographyTargets(plan: EcommerceEditPlan, analysis: EcommercePla
     const baseline = analysis.references.find((reference) => reference.assetId === (plan.source.currentSceneBaselineId || plan.source.productAnchorId));
     const anchor = plan.source.productAnchorId ? analysis.references.find((reference) => reference.assetId === plan.source.productAnchorId) : undefined;
     const materialFacts = (anchor || baseline)?.photographyFacts;
-    if (!materialFacts || (plan.protection?.scope === "local" && !baseline?.photographyFacts)) throw new EcommerceEditPlanningError("缺少可信的原图摄影事实，不能规划材质与摄影变化");
+    if (!materialFacts || (plan.protection?.scope === "local" && !baseline?.photographyFacts)) throw planBoundaryError("photography", "缺少可信的原图摄影事实，不能规划材质与摄影变化。请省略 photography，保留本轮明确要求到 delta.requestedChanges");
     if (plan.photography.materials.some((target) => !materialFacts.materials.some((fact) => fact.objectId === target.objectId))) throw new EcommerceEditPlanningError("摄影材质对象必须来自商品锚点或主基线的可见事实");
     if (plan.strategy === "full_image") return;
     // Material goals are preservation constraints. Scene style never supplies product material.
@@ -603,7 +612,7 @@ function editPlanningMessages(input: EcommerceEditPlanningRequest, analysis: Eco
         : "你是电商图片编辑规划模型。把用户一句话转换为基线加增量的 EcommerceEditPlan。商品主参考、场景参考和连续编辑来源由服务端确定，不得交换。当 sources.productAnchorId 为空且 currentSceneBaselineId 有效时，必须使用 scene_edit、strategy=integrated_scene、baseline.productFacts=null、preserve.productCore=[]；不得输出 local_edit 或 strict_product。local_edit 的 targetObjects 和 targetRegions 都只能填写当前基线 editableTargets 中的精确 ID，targetRegions 可以为空，区域文字描述写入 requestedChanges；没有唯一候选时不得猜测坐标或目标。新增到商品旁边或周围的道具属于场景增量，不得写入 product_core 或商品本体。默认 strict_product；此策略下 preserve.productCore 必须是字符串数组，并逐项包含且只能依赖以下六个商品保护项：outline、brand_text、color、material、scale、view。即使某项看似未变化，也必须保留该项。photography 为可选摄影目标，必须依据 photographyFacts 逐项规划；事实不可确认时省略，不填空壳。材质目标只保持受保护商品的纹理方向/尺度、粗糙度/光泽；场景参考只借鉴空间、光线和风格。用户只加摆件时保留现有主光/补光/白平衡/构图，接触阴影与光影融合仅作用于允许区域；不得新增台灯照明、改变受保护对象颜色或重画纹理。白底商品到场景允许规划环境主光方向与面积、补光、白平衡、接触阴影、商品明度层次、留白与纵深。已有场景全局优化必须有本轮明确意图及对应 scope。禁止统一暖黄滤镜、油亮高光、过锐化和夸张豪华装饰。摄影目标不能改变商品身份或受保护材质。";
     const capability = input.referenceDecision ? executableEditCapability(input.sources) : null;
     const executablePrompt = capability
-        ? `${systemPrompt} 当前已解析来源仅支持 operation=${capability.operation}、strategy=${capability.strategy}。操作名称只描述编辑来源，整图执行不授权额外变更；仅在明确创建新环境时，在 requestedChanges 写清放置场景、尺度、支撑、遮挡、光源与构图目标，按可见材质安排反射与纹理，不猜测材质参数。白底不加陈设。局部修改不重排环境；用户未要求新场景时不得新增房间或陈设，delta 只保留本轮请求和获准线索，baseline.sceneFacts 只来自实际场景基线，没有场景基线时必须为 null。不能执行的要求必须保留并报告限制，不得改写为其他需求。`
+        ? `${systemPrompt} 当前已解析来源仅支持 operation=${capability.operation}、strategy=${capability.strategy}。操作名称只描述编辑来源，整图执行不授权额外变更；不要从用户要求添加的软装反推商品已有结构。没有明确支撑证据时使用现有表面，不要新增靠背、支架或隔板。仅改变机位时省略 photography，将视角写入 delta.requestedChanges。双图替换时区分被替换物和新商品，保留场景的机位及未指定对象，旧物部件不属于新商品。涉及软装时区分原物保留、借鉴风格、重新布置、清空，按真实支撑面安排陈列并留出活动空间。摄影角度相对正面，要求再转时相对当前机位，区分移动相机与只转动单个物体。仅在明确创建新环境时，在 requestedChanges 写清放置场景、尺度、支撑、遮挡、光源与构图目标，按可见材质安排反射与纹理，不猜测材质参数。白底不加陈设。局部修改不重排环境；用户未要求新场景时不得新增房间或陈设，delta 只保留本轮请求和获准线索，baseline.sceneFacts 只来自实际场景基线，没有场景基线时必须为 null。不能执行的要求必须保留并报告限制，不得改写为其他需求。`
         : systemPrompt;
     return [
         {
@@ -650,14 +659,19 @@ function executionReferenceUses(sources: EcommerceSources, decision: EcommerceRe
     return referenceUsesFromEcommerceDecision({ decision, sourceOrder });
 }
 
-function executableEditPlanningTool(sources: EcommerceSources, referenceUses: ReturnType<typeof executionReferenceUses>) {
+function executableEditPlanningTool(input: EcommerceEditPlanningRequest, analysis: EcommercePlannerVisualAnalysis, referenceUses: ReturnType<typeof executionReferenceUses>) {
+    const { sources } = input;
+    const evidenceId = sources.productAnchorId || sources.currentSceneBaselineId;
+    const { photography, ...properties } = ecommerceEditPlanningV7Tool.parameters.properties;
+    const allowPhotography = requestedPhotography(input) && analysis.references.some((reference) => reference.assetId === evidenceId && reference.photographyFacts);
     const capability = executableEditCapability(sources);
     return {
         ...ecommerceEditPlanningV7Tool,
         parameters: {
             ...ecommerceEditPlanningV7Tool.parameters,
             properties: {
-                ...ecommerceEditPlanningV7Tool.parameters.properties,
+                ...properties,
+                ...(allowPhotography ? { photography } : {}),
                 operation: { type: "string", enum: [capability.operation] },
                 strategy: { type: "string", enum: [capability.strategy] },
                 source: {

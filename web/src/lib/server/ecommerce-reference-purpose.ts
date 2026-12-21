@@ -33,6 +33,10 @@ export type EcommerceReferenceDecision = {
 };
 
 export function ecommerceReferenceReviewMessage(decision: EcommerceReferenceDecision): string {
+    const hidden = decision.issues.find((issue) => issue.code === "missing_view_detail" || issue.code === "missing_state_evidence");
+    if (hidden) return hidden.message;
+    const capacity = decision.issues.find((issue) => issue.code === "display_capacity");
+    if (capacity) return capacity.message;
     const issueCodes = new Set(decision.issues.map((issue) => issue.code));
     if (issueCodes.has("product_identity_unreliable") || issueCodes.has("continuity_anchor_unreliable")) {
         return "已识别本次要编辑的图片，但无法可靠确认完整商品外观或保护区域。请上传完整、清晰的白底商品图。";
@@ -66,6 +70,26 @@ function parseExplicitReferenceRequest(userRequest: string, aliases: readonly Ec
         /改为|改成|换成|替换|改色|调整|去掉|移除|删除|擦除|添加|增加|修正|修复|打开|关闭|翻转|移动|换色|放入|放到|放在|置于|换背景|remove|replace|change|recolor/i.test(body)
     ) {
         return { bindings: [{ ...aliases[0], purposes: ["edit_target"], source: "explicit" } satisfies EcommerceReferenceBinding], excludedTargetIds: [], recognized: true };
+    }
+    if (aliases.length === 2) {
+        const sentence = body.replace(/第([一二12])张图(?:片)?/g, (_, n) => `图片${n === "一" || n === "1" ? 1 : 2}`).replace(/图([12])(?!\d)/g, "图片$1");
+        const move = sentence.match(/^\s*(?:请)?(?:把|将)\s*@?(图片\d+)\s*(?:中|里)?的?(白底图|[^图，,。；;\n]+?)(?:套|放|移|融)(?:入|到|进)\s*@?(图片\d+)\s*(?:的)?(?:场景|房间|环境|空间)/);
+        if (
+            move &&
+            !/(?:不要|不许|不能|禁止|别|风格|光线|配色|构图|背景|色调|角度)/.test(move[2]) &&
+            !/(?:套|放|移|融)(?:入|到|进)|改为参考|只参考/.test(sentence.slice(move[0].length)) &&
+            [...sentence.matchAll(/图片\d+/g)].every(([name]) => aliases.some((a) => a.alias === name))
+        ) {
+            const product = aliases.find((item) => item.alias === move[1]);
+            const scene = aliases.find((item) => item.alias === move[3]);
+            if (product && scene && product !== scene) {
+                const bindings: EcommerceReferenceBinding[] = [
+                    { ...scene, purposes: ["edit_target"], source: "explicit" },
+                    { ...product, purposes: ["product_identity"], source: "explicit" },
+                ];
+                return { bindings, excludedTargetIds: [], recognized: true };
+            }
+        }
     }
     const strict = parseStrictReferenceRequest(userRequest, aliases);
     return strict.recognized ? strict : parseLooseReferenceRequest(userRequest, aliases);
@@ -282,6 +306,57 @@ export function resolveEcommerceReferenceDecision(input: { planningInput: Ecomme
     const primaryIdentity = identities.find((binding) => binding.assetId === editTargetId) || identities.find((binding) => binding.assetId === inheritedAnchor) || (identities.length === 1 ? identities[0] : undefined);
     if (identities.length > 1 && !primaryIdentity) issues.push({ code: "product_identity_ambiguous", path: "bindings", message: "请选择唯一商品主图，其余商品图可作为身份参考" });
     const productAnchorId = primaryIdentity && reliableProduct(facts.get(primaryIdentity.assetId)) ? primaryIdentity.assetId : !identities.length && inheritedAnchor && reliableProduct(facts.get(inheritedAnchor)) ? inheritedAnchor : null;
+    const stateChange = planningInput.userRequest
+        .split(/[，,。；;！？\n]/)
+        .some((part) => !/(保持|保留|不变|不要|禁止|无需|别|不折叠|不展开)/.test(part) && /折叠$|折叠起来|折起来|收拢起来|展开(?:到|成|为|来|$)|完全展开|(?:把|将).+(?:折叠|展开)|切换(?:到|成)(?:折叠|展开)/.test(part));
+    if (editTargetId && stateChange) {
+        const stateSources = new Set([productAnchorId || editTargetId, ...bindings.filter((item) => item.purposes.includes("opening_state") || item.purposes.includes("structure")).map((item) => item.assetId)]);
+        if (inheritedAnchor && productAnchorId === inheritedAnchor) stateSources.add(editTargetId);
+        const supported = analysis.references.some(
+            (ref) =>
+                stateSources.has(ref.assetId) &&
+                ref.confidence === "high" &&
+                ref.cues.some(
+                    (cue) =>
+                        (cue.facet === "opening_state" || cue.facet === "structure") &&
+                        cue.confidence === "high" &&
+                        cue.evidenceRegion &&
+                        /折叠|折起|折合|展开|收拢|伸缩/.test(cue.description) &&
+                        !/未知|无法|不支持|不可|不具备|不能|未见|不确定/.test(cue.description),
+                ),
+        );
+        if (!supported) issues.push({ code: "missing_state_evidence", message: "无法确认商品的折叠或展开方式。请补充能看清活动结构和目标状态的参考图，或保留当前状态。" });
+    }
+    for (const sentence of planningInput.userRequest.split(/[。；;！？\n]/)) {
+        if (!editTargetId) break;
+        const detail = sentence.match(/(?:展示|看清|呈现|显示|查看|露出|还原|拍摄|看)[^，,]*(接线孔|走线孔|穿线孔|开孔|接口|插座|铰链|滑轨)/);
+        if (!detail || /(?:不要|无需|不必|禁止|别|不)[^，,]*$/.test(sentence.slice(0, detail.index))) continue;
+        const side = detail[0].match(/背面|背部|后侧|左侧|右侧/)?.[0] || sentence.slice(0, detail.index).match(/(背面|背部|后侧|左侧|右侧)(?:视角|机位)?[，, ]*(?:准确|清晰)?$/)?.[1];
+        if (!side) continue;
+        const sources = new Set([productAnchorId || editTargetId, ...bindings.filter((binding) => binding.purposes.includes("structure")).map((binding) => binding.assetId)]);
+        if (inherited?.productAnchorId === productAnchorId && inherited?.editTargetId === editTargetId) sources.add(editTargetId);
+        const visible = analysis.references.some(
+            (ref) =>
+                sources.has(ref.assetId) &&
+                ref.confidence === "high" &&
+                ref.visibleStructure.some((part) => part.certainty === "confirmed" && part.count !== null && part.count > 0 && part.feature.includes(detail[1]) && (part.feature.includes(side) || ref.productFacts?.view.includes(side))),
+        );
+        if (!visible) issues.push({ code: "missing_view_detail", message: `现有图片无法确认${side}的${detail[1]}。请补充能看清该部件的商品图后重新提交，或去掉展示该部件的要求。` });
+    }
+    if (!confirmedBindings && productAnchorId && target?.contentType === "interior_scene" && /(?:每一?层|逐层)/.test(planningInput.userRequest) && /保留|不变|照搬/.test(planningInput.userRequest)) {
+        const levels = (ref: EcommerceVisualReferenceV4) => ref.visibleStructure.filter((item) => item.certainty === "confirmed" && /(?:层数|陈列层|置物层|可用层|shelf_levels)$/.test(item.feature));
+        const old = levels(target),
+            next = levels(facts.get(productAnchorId)!);
+        const conflicts: string[] = [];
+        for (const area of old) {
+            const single = old.length === 1 && next.length === 1;
+            const matches = next.filter((item) => item.feature === area.feature);
+            if (matches.length !== 1 || (!single && old.filter((item) => item.feature === area.feature).length !== 1)) continue;
+            const count = matches[0].count;
+            if (area.count !== null && count !== null && area.count > count) conflicts.push(`${single ? "" : area.feature + "，"}原场景有 ${area.count} 层，新商品只有 ${count} 层。`);
+        }
+        if (conflicts.length) issues.push({ code: "display_capacity", message: `${conflicts.join("")}确认继续将按新商品的层数重新安排摆件，不增加层板。如需逐层保留，请更换参考图。` });
+    }
     const appliedCues: EcommerceReferenceDecision["appliedCues"] = [];
     for (const binding of bindings) {
         for (const purpose of binding.purposes.filter((purpose) => purpose !== "edit_target" && purpose !== "product_identity")) {

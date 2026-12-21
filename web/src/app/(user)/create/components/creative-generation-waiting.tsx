@@ -85,7 +85,7 @@ export function CreativeGenerationWaiting({
         return () => window.clearInterval(timer);
     }, [startedAt, active]);
 
-    const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+    const elapsedSeconds = Math.max(0, Math.floor((now - startedAt - (run?.referenceWaitMs ?? 0)) / 1000));
     const reviewText = run?.status === "paused" ? run.tasks.find((task) => task.status === "needs_review" && task.error?.trim())?.error : undefined;
     const resourceRecovery = run?.status === "paused" ? run.imageProcessingRecovery : undefined;
     const copy = resourceRecovery

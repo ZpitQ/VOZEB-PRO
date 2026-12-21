@@ -44,9 +44,37 @@ describe("ecommerce edit planner", () => {
         });
     });
 
+    it("omits unsupported photography from a lighting request even when the scene has lighting facts", async () => {
+        const { input, analysis } = productPurposeFixture("参考图片1风格，调整自然光亮度");
+        analysis.references.find((reference) => reference.assetId === "scene")!.photographyFacts = photographyFacts();
+        mockedRequest.mockRejectedValueOnce(new Error("captured lighting contract"));
+        await expect(planEcommerceEdit(input, analysis, plannerRole([candidate("planner")]))).rejects.toThrow("captured lighting contract");
+        expect(mockedRequest.mock.lastCall![0].tool.parameters).not.toHaveProperty("properties.photography");
+    });
+
     it.each(["调整自然光亮度", "改成正面视角", "把面料换成亚麻材质"])("keeps evidence checks for %s", (request) => {
         const { input, analysis, plan } = productPurposeFixture(`参考图片1风格，${request}`);
         expect(() => normalizePlannedEdit({ ...plan, photography: photographyFacts() }, input, analysis, "planner-model")).toThrow("缺少可信的原图摄影事实");
+    });
+    it("preserves a camera-only request without accepting unsupported material and lighting targets", () => {
+        const { input, analysis, plan } = productPurposeFixture("参考图片1风格，只调整摄影机位至露出商品右侧约10°。保持商品结构、房间和光线不变。");
+        input.planningInput.inheritedReferences = { editTargetId: "scene", productAnchorId: "product" };
+        const result = normalizePlannedEdit({ ...plan, photography: photographyFacts() }, input, analysis, "planner-model");
+        expect(result?.photography).toBeUndefined();
+        expect(result?.delta.requestedChanges).toContain(input.planningInput.userRequest);
+    });
+    it("keeps the evidence requirement for mixed camera and lighting edits", () => {
+        const { input, analysis, plan } = productPurposeFixture("参考图片1风格，调整摄影机位并且提亮光线");
+        input.planningInput.inheritedReferences = { editTargetId: "scene", productAnchorId: "product" };
+        expect(() => normalizePlannedEdit({ ...plan, photography: photographyFacts() }, input, analysis, "planner-model")).toThrow("缺少可信的原图摄影事实");
+    });
+    it.each([
+        ["Our servers are currently overloaded.", "http", 503],
+        ["文本模型规划响应超时，正在切换备用渠道", "transport", 504],
+    ] as const)("explains recovery after %s", async (message, reason, status) => {
+        const { input, analysis } = productPurposeFixture("参考图片1风格，修改图片2背景");
+        mockedRequest.mockRejectedValueOnce(Object.assign(new Error(message), { reason, status }));
+        await expect(planEcommerceEdit(input, analysis, plannerRole([candidate("planner")]))).rejects.toThrow("尚未提交生图");
     });
     it("drops unsolicited photography for a local correction without dropping the request", () => {
         const { input, analysis, plan } = productPurposeFixture("参考图片1风格，只把图片2左侧抱枕改绿，保持原机位");
@@ -600,6 +628,12 @@ describe("ecommerce edit planner", () => {
         mocks.refundUserPoints.mockClear();
     });
 
+    it("uses the bound product evidence when a follow-up planner omits product facts", () => {
+        const { input, analysis, plan } = productPurposeFixture("只调整摄影机位至露出商品右侧约10°");
+        input.planningInput.inheritedReferences = { editTargetId: "scene", productAnchorId: "product" };
+        const result = normalizePlannedEdit({ ...plan, baseline: { ...plan.baseline, productFacts: null } }, input, analysis, "planner-model");
+        expect(result?.baseline.productFacts).toEqual(productFacts());
+    });
     it("keeps the historical detail as the first execution reference during natural-light brightening", async () => {
         const { input: base, analysis } = productPurposeFixture("把当前结果的自然光略微提亮，保持取景和商品不变");
         const planningInput = { ...base.planningInput, referenceAliases: [{ assetId: "scene", alias: "图片1" }], inheritedReferences: { editTargetId: "scene", productAnchorId: "product" } };

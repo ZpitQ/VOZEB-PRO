@@ -114,6 +114,11 @@ export type EcommerceGenerationSnapshot = {
     stageTimings?: {
         analysisAttempts?: import("./text-planning-runtime").PlanningAttempt[];
         planningAttempts?: import("./text-planning-runtime").PlanningAttempt[];
+        acceptedAt?: number;
+        claimedAt?: number;
+        resumeClaimedAt?: number;
+        compileStartedAt?: number;
+        compileCompletedAt?: number;
         analysisStartedAt?: number;
         analysisCompletedAt?: number;
         planningStartedAt?: number;

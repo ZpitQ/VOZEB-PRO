@@ -1,5 +1,8 @@
+import { CREATIVE_UPLOAD_MAX_BYTES } from "@/lib/creative-upload";
+import { boundEcommerceVisionImage } from "./ecommerce-vision-image";
 import { getAuthSettings, refundUserPoints } from "@/lib/auth/store";
 import { normalizeCreativeReview, unavailableCreativeReview, type CreativeFoundation, type CreativeMediaType, type CreativeReview } from "@/lib/creative-agent-contract";
+import { maintenanceWorkerContextHeaders } from "./maintenance-auth";
 import { fetchInternalApi } from "@/lib/server/internal-origin";
 import { resolveLogicalModel } from "@/lib/server/logical-model-router";
 import { fetchOptionalResponses } from "@/lib/server/responses-request";
@@ -21,7 +24,8 @@ type ReviewCall = { arguments: string } & SystemAiBilling;
 
 export async function reviewCreativeOutputs(input: { origin: string; cookie: string; userId: string; billingId?: string; foundation: CreativeFoundation; tasks: CreativeReviewTaskInput[] }): Promise<CreativeReview> {
     const validTaskIds = new Set(input.tasks.map((task) => task.id));
-    const imageInputs = await reviewImages(input.tasks, input.origin, input.cookie);
+    const auth = maintenanceWorkerContextHeaders(input.cookie) || { cookie: input.cookie };
+    const imageInputs = await reviewImages(input.tasks, input.origin, auth);
     const hasTextResult = input.tasks.some((task) => task.type === "text" && task.resultSummary.trim());
     if (!imageInputs.length && !hasTextResult) return unavailableCreativeReview("当前产物没有可供默认文本模型检查的图片或文本内容，生成结果已保留，但本轮未完成视觉复盘。");
 
@@ -44,7 +48,7 @@ export async function reviewCreativeOutputs(input: { origin: string; cookie: str
 
     try {
         const idempotencyKey = input.billingId ? systemAiIdempotencyKey("creative-review", input.userId, input.billingId, resolved.channel.id) : undefined;
-        const headers = { "Content-Type": "application/json", cookie: input.cookie, ...systemAiBillingHeaders(model, idempotencyKey, resolved.upstreamModel) };
+        const headers = { "Content-Type": "application/json", ...auth, ...systemAiBillingHeaders(model, idempotencyKey, resolved.upstreamModel) };
         let call = await callResponses(input.origin, resolved.channel.id, resolved.upstreamModel, responsesInput, headers, input.userId, model);
         if (!call) call = await callChat(input.origin, resolved.channel.id, resolved.upstreamModel, chatMessages, headers, input.userId, model);
         if (!call) return unavailableCreativeReview("默认文本模型没有返回有效复盘结果，生成结果已保留。");
@@ -99,25 +103,27 @@ async function callChat(origin: string, channelId: string, upstreamModel: string
     return null;
 }
 
-async function reviewImages(tasks: CreativeReviewTaskInput[], origin: string, cookie: string) {
+async function reviewImages(tasks: CreativeReviewTaskInput[], origin: string, auth: Record<string, string>) {
     const candidates = tasks.flatMap((task) => (task.imageUrls || []).map((url) => ({ taskId: task.id, url })));
-    const images = await Promise.all(candidates.map(async (item) => ({ ...item, url: await normalizeReviewImage(item.url, origin, cookie) })));
+    const images = await Promise.all(candidates.map(async (item) => ({ ...item, url: await normalizeReviewImage(item.url, origin, auth) })));
     return images.filter((item): item is { taskId: string; url: string } => Boolean(item.url));
 }
 
-async function normalizeReviewImage(value: string, origin: string, cookie: string) {
+async function normalizeReviewImage(value: string, origin: string, auth: Record<string, string>) {
     const url = value.trim();
     if (/^data:image\//i.test(url)) return url.length <= 12_000_000 ? url : "";
     if (/^https:\/\//i.test(url)) return url;
     if (!url.startsWith("/api/")) return "";
     try {
-        const response = await fetchInternalApi(`${origin}${url}`, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+        const response = await fetchInternalApi(`${origin}${url}`, { headers: auth, cache: "no-store", signal: AbortSignal.timeout(15_000) });
         const contentType = response.headers.get("content-type")?.split(";")[0] || "";
+        const limit = url.startsWith("/api/reference-assets/") ? CREATIVE_UPLOAD_MAX_BYTES : 8_000_000;
         const length = Number(response.headers.get("content-length") || 0);
-        if (!response.ok || !contentType.startsWith("image/") || length > 8_000_000) return "";
+        if (!response.ok || !contentType.startsWith("image/") || length > limit) return "";
         const bytes = Buffer.from(await response.arrayBuffer());
-        if (bytes.length > 8_000_000) return "";
-        return `data:${contentType};base64,${bytes.toString("base64")}`;
+        if (bytes.length > limit) return "";
+        const image = `data:${contentType};base64,${bytes.toString("base64")}`;
+        return bytes.length > 8_000_000 ? await boundEcommerceVisionImage(image) : image;
     } catch {
         return "";
     }

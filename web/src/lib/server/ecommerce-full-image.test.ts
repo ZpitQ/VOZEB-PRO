@@ -32,6 +32,35 @@ function plan(operation: EcommerceEditPlan["operation"]): EcommerceEditPlan {
 }
 
 describe("create full-image delivery", () => {
+    it.each([
+        ["@图片1 @图片2 把图二的沙发套进图一的场景", true],
+        ["仅在边桌上放入一只花瓶", false],
+    ] as const)("limits product replacement to explicit transfers: %s", (request, transfer) => {
+        const edit = plan("local_edit");
+        edit.referenceUses![1].alias = "图片2";
+        edit.continuity.parentResultId = "prior";
+        edit.delta.requestedChanges = [request, "保留上部后方软垫"];
+        edit.preserve.productCore = ["后方软垫"];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "scene", channelId: "fixture", upstreamModel: "gpt-image-2.6-sunburst", apiFormat: "openai" })!;
+        const { prompt } = compileEcommerceImageRequest(edit, profile);
+        expect(prompt).toContain(request);
+        expect(prompt.includes("后方软垫")).toBe(!transfer);
+        expect(prompt.includes("four doors")).toBe(!transfer);
+        expect(prompt.includes("以参考图2的商品替换指定旧物")).toBe(transfer);
+        expect(prompt.includes("所选分支当前可见")).toBe(!transfer);
+        expect(prompt.includes("原商品图仅校准身份")).toBe(!transfer);
+    });
+    it.each([
+        ["露出商品左侧约10°", "禁止镜像"],
+        ["柜顶只增加花瓶", "支撑面"],
+        ["长凳左端增加一个靠垫", "不新增靠背"],
+        ["移除左侧花瓶", "不补放"],
+    ])("constrains the requested shot: %s", (request, rule) => {
+        const edit = plan("scene_edit");
+        edit.delta.requestedChanges = [request];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "scene", channelId: "fixture", upstreamModel: "gpt-image-2.6-sunburst", apiFormat: "openai" })!;
+        expect(compileEcommerceImageRequest(edit, profile).prompt).toContain(rule);
+    });
     it("keeps current instance counts without importing the old product state", () => {
         const edit = plan("local_edit");
         edit.continuity.parentResultId = "prior";

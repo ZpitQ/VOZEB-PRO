@@ -14,7 +14,17 @@ import { resolveImageEditProtocol } from "./image-edit-protocol";
 import type { EcommerceVisualAnalysis } from "./ecommerce-visual-analysis";
 import { createEcommerceSceneEditTask, createEcommerceLocalEditTask, decodeEcommerceCanvasSize, loadEcommercePlanningImage } from "./ecommerce-generation-service";
 import { authorizedWorkerUserId, maintenanceWorkerContext } from "./maintenance-auth";
-import { createEcommerceProductSceneTask, ecommerceGenerationEnabled, ecommerceRolloutStage, publicEcommerceProgress } from "./ecommerce-generation-service";
+import { isIndependentEcommerceCreation, createEcommerceProductSceneTask, ecommerceGenerationEnabled, ecommerceRolloutStage, publicEcommerceProgress } from "./ecommerce-generation-service";
+
+it.each([
+    ["生成一张写实客厅场景图，主体是一张深蓝色双人沙发", true],
+    ["新建一张以陶瓷台灯为主体的白底图", true],
+    ["生成一张同款商品的夜景图", false],
+    ["生成一张沙发主图，保持上一张的机位", false],
+    ["只把右侧灯罩改成绿色", false],
+])("distinguishes a fresh brief from an edit: %s", (prompt, independent) => {
+    expect(isIndependentEcommerceCreation(prompt)).toBe(independent);
+});
 
 describe("ecommerce generation service", () => {
     describe("original reference dimensions", () => {

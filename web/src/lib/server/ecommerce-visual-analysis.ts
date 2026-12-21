@@ -92,7 +92,7 @@ export type EcommerceVisualAnalysisV4Validation = {
     normalizationAudit: EcommerceVisualAnalysisV4Contract["normalizationAudit"];
 };
 export type EcommerceVisualAnalysis = EcommerceVisualAnalysisContract & {
-    visionEvidence?: { imageCount: number; reusedAssetIds?: string[]; transmissions: TextPlanningBodyMeasurement[] };
+    visionEvidence?: { imageCount: number; reuseReason?: string; reusedAssetIds?: string[]; transmissions: TextPlanningBodyMeasurement[] };
     modelRole: Pick<EcommerceRoleRouteSnapshot, "logicalModelId" | "channelId" | "upstreamModel"> & Partial<Pick<EcommerceRoleRouteSnapshot, "capability" | "apiFormat">> & { logicalRole: "vision_analysis" };
 };
 export type EcommerceVisualAnalysisV4 = EcommerceVisualAnalysisV4Contract & Pick<EcommerceVisualAnalysis, "modelRole" | "visionEvidence">;
@@ -166,13 +166,23 @@ export async function analyzeEcommerceReferences(
     await input.onSourcesLoaded?.(images.map((image, index) => ({ assetId: assets[index].id, contentSha256: image.contentSha256, sourceSize: image.size })));
     const decodedAssets = assets.map((asset, index) => ({ ...asset, ...images[index].size }));
     const v4 = analysisVersion === ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION;
-    const inherited = v4 && !input.planningInput.explicitReferenceBindings?.length ? input.planningInput.inheritedReferences : undefined;
+    const { inheritedReferences, explicitReferenceBindings } = input.planningInput;
+    // A newly supplied auxiliary reference always goes to vision. Only an implicit, unchanged anchor may be omitted.
+    const reusableRoles =
+        !input.planningInput.referenceAliases?.some((item) => item.assetId === inheritedReferences?.productAnchorId) &&
+        (!explicitReferenceBindings?.length ||
+            explicitReferenceBindings.every((binding) =>
+                binding.assetId === inheritedReferences?.editTargetId
+                    ? binding.purposes.length === 1 && binding.purposes[0] === "edit_target"
+                    : binding.assetId !== inheritedReferences?.productAnchorId && binding.purposes.every((purpose) => ["style", "lighting", "composition", "camera_angle"].includes(purpose)),
+            ));
+    const inherited = v4 && reusableRoles ? inheritedReferences : undefined;
     const prior = input.previousAnchor;
     const anchorIndex = decodedAssets.findIndex((asset) => asset.id === inherited?.productAnchorId);
     const targetIndex = decodedAssets.findIndex((asset) => asset.id === inherited?.editTargetId);
     const unchanged =
         prior &&
-        assets.length === 2 &&
+        assets.length >= 2 &&
         targetIndex >= 0 &&
         anchorIndex >= 0 &&
         targetIndex !== anchorIndex &&
@@ -188,9 +198,9 @@ export async function analyzeEcommerceReferences(
     for (const candidate of rankTextPlanningCandidates(candidates)) {
         // A failover may change the vision model even within one request.
         const reused = unchanged && prior.modelRole.logicalModelId === candidate.logicalModelId && prior.modelRole.channelId === candidate.channelId && prior.modelRole.upstreamModel === candidate.upstreamModel ? prior.reference : undefined;
-        const sentAssets = reused ? [decodedAssets[targetIndex]] : decodedAssets;
-        const urls = reused ? [images[targetIndex].url] : images.map((image) => image.url);
-        const compact = targetIndex >= 0 && sentAssets.length === 1;
+        const sentAssets = reused ? decodedAssets.filter((_, index) => index !== anchorIndex) : decodedAssets;
+        const urls = images.filter((_, index) => !reused || index !== anchorIndex).map((image) => image.url);
+        const compact = targetIndex >= 0 && sentAssets.length === 1 && !/折叠|折起|展开|收拢/.test(input.planningInput.userRequest);
         const messages = v4 ? visualAnalysisV4Messages(input.planningInput, sentAssets, urls, compact) : visualAnalysisMessages(input.planningInput, sentAssets, urls);
         const idempotencyKey = systemAiIdempotencyKey("ecommerce-visual-analysis", input.userId, input.requestId, candidate.logicalModelId, candidate.channelId, candidate.upstreamModel);
         const startedAt = Date.now();
@@ -199,13 +209,15 @@ export async function analyzeEcommerceReferences(
             const payload =
                 compact && isRecord(value) && Array.isArray(value.references)
                     ? { analysisVersion: ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION, purposeSuggestions: [], ...value, references: value.references.map((ref) => (isRecord(ref) ? { cues: [], ...ref } : ref)) }
-                    : value;
+                    : isRecord(value)
+                      ? { analysisVersion: ECOMMERCE_VISUAL_ANALYSIS_V4_VERSION, ...value }
+                      : value;
             lastValidation = validateEcommerceVisualAnalysisV4(payload, sentAssets);
-            if (compact && isRecord(value)) {
+            if (isRecord(value)) {
                 lastValidation.rawAnalysis = value;
                 if (lastValidation.analysis) lastValidation.analysis.rawAnalysis = value;
             }
-            if (reused && lastValidation.analysis) lastValidation.analysis.references.splice(anchorIndex, 0, { ...reused, cues: [] });
+            if (reused && lastValidation.analysis) lastValidation.analysis.references.splice(anchorIndex, 0, { ...reused, cues: reused.cues.filter((cue) => cue.facet === "structure" && cue.confidence === "high" && cue.evidenceRegion) });
             return lastValidation;
         };
         try {
@@ -223,7 +235,16 @@ export async function analyzeEcommerceReferences(
                             ...ecommerceVisualAnalysisV4Tool,
                             parameters: {
                                 ...ecommerceVisualAnalysisV4Tool.parameters,
-                                properties: { ...ecommerceVisualAnalysisV4Tool.parameters.properties, references: { ...ecommerceVisualAnalysisV4Tool.parameters.properties.references, minItems: assets.length, maxItems: assets.length } },
+                                required: ["references", "purposeSuggestions"],
+                                properties: {
+                                    ...ecommerceVisualAnalysisV4Tool.parameters.properties,
+                                    references: {
+                                        ...v4References,
+                                        minItems: sentAssets.length,
+                                        maxItems: sentAssets.length,
+                                        items: { ...v4References.items, properties: { ...v4References.items.properties, assetId: { type: "string", enum: sentAssets.map((asset) => asset.id) } } },
+                                    },
+                                },
                             },
                         }
                       : ecommerceVisualAnalysisTool,
@@ -252,7 +273,12 @@ export async function analyzeEcommerceReferences(
             return {
                 ...analysis,
                 modelRole: candidate.snapshot as EcommerceVisualAnalysis["modelRole"],
-                visionEvidence: { imageCount: sentAssets.length, ...(reused ? { reusedAssetIds: [reused.assetId] } : {}), transmissions },
+                visionEvidence: {
+                    imageCount: sentAssets.length,
+                    reuseReason: reused ? "原商品内容、尺寸和视觉渠道一致，已复用高置信度商品事实" : !prior ? "无可复用的同分支商品证据" : !reusableRoles ? "参考用途已变化" : !unchanged ? "商品来源、尺寸或证据不匹配" : "视觉模型或渠道变化",
+                    ...(reused ? { reusedAssetIds: [reused.assetId] } : {}),
+                    transmissions,
+                },
             };
         } catch (error) {
             latestError = error;
@@ -569,7 +595,7 @@ function visualAnalysisV4Messages(planningInput: EcommercePlanningInput, assets:
                 userRequest: planningInput.userRequest,
                 referenceAliases: (planningInput.referenceAliases || []).filter((alias) => assets.some((asset) => asset.id === alias.assetId)),
                 explicitReferenceBindings: planningInput.explicitReferenceBindings || [],
-                ...(!compact && planningInput.inheritedReferences ? { inheritedReferences: planningInput.inheritedReferences } : {}),
+                ...(!compact && planningInput.inheritedReferences && assets.some((asset) => asset.id === planningInput.inheritedReferences?.productAnchorId) ? { inheritedReferences: planningInput.inheritedReferences } : {}),
                 assets: assets.map((asset) => ({ id: asset.id, width: asset.width, height: asset.height })),
             }),
         },
@@ -579,8 +605,8 @@ function visualAnalysisV4Messages(planningInput: EcommercePlanningInput, assets:
         {
             role: "system" as const,
             content: compact
-                ? "连续编辑，只分析当前图片。仅返回 references，逐字复制 assetId。以画面为准，区分现状和用户期望。重点核对变化涉及的对象、同类实例及受保护结构，保留其相对位置、材质和当前状态，不推测画外内容。visibleStructure 按实例记录，feature 只写相对位置、对象和部件短名称，不含颜色或开合状态。遮挡或不确定时 certainty=uncertain、count=null。evidenceRegion 用原图像素，productCore 和 fusionHalo 用归一化坐标，后者包围前者。商品或完整场景证据不足时对应的 productFacts 或 sceneFacts 为 null。editableTargets 仅含安全的背景、环境、道具、光线和阴影。"
-                : "你是电商图片视觉分析模型。contentType 仅描述可见内容，不代表用户用途。保留 completeScene 等原始布尔事实与内容置信度；近景、裁切、未知房间均可提供可靠的局部 cues。按实例分别记录可见部件及数量到 visibleStructure，feature 只写相对位置、对象和部件短名称，不含颜色、开合等可变属性，跨图同一对象保持 objectId 稳定，勿合计不同实例。逐条记录实际可见的风格、光线、构图和材质表现。部件分区和排列用 structure，实际可见的开合方向和展开程度用 opening_state，机位与透视用 camera_angle。为这些用途分别提取同名 facet 的 cues，不得用风格或构图替代，并独立给出线索 confidence。productFacts 的 identity、outline、color、material、view 只记录画面中可直接观察的商品事实。清晰的白底或透明底商品局部图可填写当前可见局部的事实，并在 identity、outline、view 中明确局部和裁切范围，不要求推断完整商品或画面外结构；任何必需商品事实无法可靠观察时 productFacts=null。缺少可靠完整场景事实时 sceneFacts=null，禁止编造房间布局或完整摄影事实。productCore/fusionHalo 使用归一化坐标，fusionHalo 必须包围 productCore；editableTargets 只包含安全的背景、环境、道具、光线和阴影。visibleStructure 遮挡或不确定时 certainty=uncertain、count=null，已确认数量才能用非负整数。cues.evidenceRegion 和结构 evidenceRegion 使用原文件尺寸下的像素坐标。purposeSuggestions 只给本次图片的用途建议，单图可有多个用途；建议置信度与内容和线索置信度独立。显式引用与确认优先，最终用途由服务端决定，不得互换图片或补造商品身份。完整摄影事实才可返回 photographyFacts，局部观察放入 cues；material_appearance 不代表允许改商品材质。",
+                ? "连续编辑，只分析当前图片。仅返回 references，逐字复制 assetId。以画面为准，区分现状和用户期望。重点核对变化涉及的对象、同类实例及受保护结构，保留其相对位置、材质和当前状态，不推测画外内容。用户指定侧面部件时在 feature 写明实际可见的方向和部件名。接缝、色块或装饰线不足以确认独立部件，不用拟新增的陈设推断现有结构。visibleStructure 按实例记录，feature 只写相对位置、对象和部件短名称，不含颜色或开合状态。遮挡或不确定时 certainty=uncertain、count=null。evidenceRegion 用原图像素，productCore 和 fusionHalo 用归一化坐标，后者包围前者。商品或完整场景证据不足时对应的 productFacts 或 sceneFacts 为 null。editableTargets 仅含安全的背景、环境、道具、光线和阴影。"
+                : "你是电商图片视觉分析模型。每张图仅返回一条 references，assetId 必须逐字对应输入；无需回传版本号。无品牌文字时 brandText=[]；无可靠结构或可编辑区域时分别返回空数组。contentType 仅描述可见内容，不代表用户用途。保留 completeScene 等原始布尔事实与内容置信度；近景、裁切、未知房间均可提供可靠的局部 cues。商品事实必须来自原图可独立辨认的轮廓、连接与遮挡。不得从待添加物件推断已有部件。示意图的接缝、描边、色块和阴影不是独立结构证据，例如单块软垫上的横线不能证明存在靠背，装饰线不能证明存在抽屉。有歧义时仅描述可见轮廓，不将猜测写入商品身份或外形。按实例分别记录可见部件及数量到 visibleStructure，涉及逐层陈列时按对象记录可用置物空间的层数，单一区域 feature 使用“层数”，多区按对应位置分别记录为“左区层数”“右区层数”等，不得合计。用户要求观察特定侧面部件时在 feature 写明可见方向和部件名，仅清晰可见时标为 confirmed，不把层板数量当成空间层数，feature 只写相对位置、对象和部件短名称，不含颜色、开合等可变属性，跨图同一对象保持 objectId 稳定，勿合计不同实例。逐条记录实际可见的风格、光线、构图和材质表现。部件分区和排列用 structure，实际可见的开合方向和展开程度用 opening_state，折叠或展开时记录可见机构、方向与像素证据区域，机位与透视用 camera_angle。为这些用途分别提取同名 facet 的 cues，不得用风格或构图替代，并独立给出线索 confidence。productFacts 的 identity、outline、color、material、view 只记录画面中可直接观察的商品事实。清晰的白底或透明底商品局部图可填写当前可见局部的事实，并在 identity、outline、view 中明确局部和裁切范围，不要求推断完整商品或画面外结构；任何必需商品事实无法可靠观察时 productFacts=null。缺少可靠完整场景事实时 sceneFacts=null，禁止编造房间布局或完整摄影事实。productCore/fusionHalo 使用归一化坐标，fusionHalo 必须包围 productCore；editableTargets 只包含安全的背景、环境、道具、光线和阴影。visibleStructure 遮挡或不确定时 certainty=uncertain、count=null，已确认数量才能用非负整数。cues.evidenceRegion 和结构 evidenceRegion 使用原文件尺寸下的像素坐标。purposeSuggestions 只给本次图片的用途建议，单图可有多个用途；建议置信度与内容和线索置信度独立。显式引用与确认优先，最终用途由服务端决定，不得互换图片或补造商品身份。完整摄影事实才可返回 photographyFacts，局部观察放入 cues；material_appearance 不代表允许改商品材质。",
         },
         { role: "user" as const, content },
     ];

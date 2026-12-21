@@ -153,6 +153,7 @@ export type CreativeGenerationPreferences = {
 };
 
 export type CreativeRunRequest = {
+    roomAssetId?: string;
     clientRequestId: string;
     surface: CreativeSurface;
     conversationId?: string;
@@ -207,7 +208,23 @@ export function normalizeCreativeRunRequest(value: unknown): CreativeRunRequest 
     const canHydrateProjectSnapshot = Boolean(projectId) && (surface === "canvas" || surface === "drama");
     if (snapshot !== undefined && !canHydrateProjectSnapshot && new TextEncoder().encode(JSON.stringify(snapshot)).length > MAX_SNAPSHOT_BYTES) throw new CreativeRuntimeInputError("当前项目快照过大", 413);
 
-    return { clientRequestId, surface, conversationId, projectId, prompt, ...(publicPrompt && publicPrompt !== prompt ? { publicPrompt } : {}), snapshot, assetIds, skillIds, modelIds, ...(preferences ? { preferences } : {}) };
+    const roomAssetId = optionalText(input.roomAssetId, MAX_ID);
+    if (roomAssetId && (surface !== "chat" || !conversationId || skillIds.length !== 1 || skillIds[0] !== "ecommerce-image" || preferences?.mode !== "image" || assetIds.length !== 2 || assetIds[1] !== roomAssetId))
+        throw new CreativeRuntimeInputError("请重新选择一个新商品和一个房间");
+    return {
+        ...(roomAssetId ? { roomAssetId } : {}),
+        clientRequestId,
+        surface,
+        conversationId,
+        projectId,
+        prompt,
+        ...(publicPrompt && publicPrompt !== prompt ? { publicPrompt } : {}),
+        snapshot,
+        assetIds,
+        skillIds,
+        modelIds,
+        ...(preferences ? { preferences } : {}),
+    };
 }
 
 function normalizeCreativeGenerationPreferences(value: unknown): CreativeGenerationPreferences | undefined {

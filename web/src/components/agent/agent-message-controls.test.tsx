@@ -72,6 +72,10 @@ describe("agent message controls", () => {
         expect(formatAgentMessageText('{"error":"status=429"}')).toBe("请求过于频繁，请稍后重试。");
     });
 
+    it.each(["编辑规划响应超时，尚未提交生图。请稍后点击直接重试，系统会重新核验图片分析。", "编辑规划服务繁忙，尚未提交生图。请稍后点击直接重试，系统会核验并复用已完成的图片分析。"])("preserves the planning recovery action for %s", (message) => {
+        expect(formatAgentMessageText(JSON.stringify({ error: message }))).toBe(message);
+    });
+
     it("identifies rejected image inputs separately from unsupported request parameters", () => {
         const expected = "模型拒绝了输入图片，请检查图片格式和尺寸后重试。";
         expect(friendlyAgentError("Invalid input image file. Please check the uploaded image.")).toBe(expected);

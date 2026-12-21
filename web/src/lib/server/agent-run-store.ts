@@ -99,6 +99,7 @@ export type AgentRun = {
     snapshot?: unknown;
     referencedAssetIds: string[];
     selectedSkillIds?: string[];
+    roomAssetId?: string;
     requestedModelIds?: string[];
     requestedImageSize?: string;
     generationPreferences?: CreativeGenerationPreferences;
@@ -159,6 +160,18 @@ export async function createAgentRun(userId: string, input: CreativeRunRequest) 
     await assertVideoFrameAssets(userId, input);
     if (input.surface === "chat" && input.assetIds.length) {
         const assets = await getCreativeAssetsByIds(input.assetIds, userId);
+        if (input.roomAssetId) {
+            const product = assets.find((a) => a.id === input.assetIds[0]);
+            if (
+                !product ||
+                product.type !== "image" ||
+                product.status !== "ready" ||
+                product.conversationId !== input.conversationId ||
+                (product.sourceRunId && product.sourceRunId !== "upload") ||
+                !(await selectCurrentSceneBaseline(input.conversationId!, input.roomAssetId, userId))
+            )
+                throw new CreativeRuntimeInputError("请在原对话重新选择可用房间并上传一个新商品");
+        }
         const count = assets.filter((asset) => asset.type === "image").length;
         if (count > CREATIVE_IMAGE_REFERENCE_LIMIT) throw new CreativeRuntimeInputError(`一次最多引用 ${CREATIVE_IMAGE_REFERENCE_LIMIT} 张图片`);
         if (count && input.modelIds.length) {
@@ -192,6 +205,7 @@ export async function createAgentRun(userId: string, input: CreativeRunRequest) 
         promptTransport: "json",
         ...(input.publicPrompt ? { publicPrompt: input.publicPrompt } : {}),
         snapshot,
+        ...(input.roomAssetId ? { roomAssetId: input.roomAssetId } : {}),
         referencedAssetIds: input.assetIds,
         selectedSkillIds: input.skillIds,
         ...(input.modelIds.length ? { requestedModelIds: input.modelIds } : {}),
@@ -300,6 +314,20 @@ export async function selectCurrentSceneBaseline(conversationId: string, explici
         for (const id of [...run.assetIds].reverse()) {
             const asset = byId.get(id);
             const baselineRun = asset && ecommerceBaselineRun(run, asset);
+            // A completed text-to-image brief starts its own lineage, not the previous product's.
+            if (
+                asset &&
+                !run.ecommerceSnapshot &&
+                !run.ecommerceGenerations &&
+                run.selectedSkillIds?.includes("ecommerce-image") &&
+                !run.referencedAssetIds.length &&
+                asset.sourceRunId === run.id &&
+                asset.userId === userId &&
+                asset.conversationId === conversationId &&
+                asset.type === "image" &&
+                asset.status === "ready"
+            )
+                return (await savedNativeResult(asset, run)) ? baselineWithEvidence(asset, run, asset.id) : null;
             if (
                 baselineRun &&
                 validBaselineQuality(baselineRun) &&

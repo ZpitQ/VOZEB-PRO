@@ -65,11 +65,13 @@ export async function recoverEcommerceReferences(input: { run: AgentRun; recover
                 )
             )
                 return null;
+            const acceptedAt = Date.now();
             const consumed = {
                 ...checkpoint,
                 state: "consumed" as const,
                 decisionId: randomUUID(),
-                consumption: { id: randomUUID(), action: recovery.action, actorId: input.actorId, acceptedAt: Date.now() },
+                consumption: { id: randomUUID(), action: recovery.action, actorId: input.actorId, acceptedAt },
+                ...(checkpoint.reviewStartedAt !== undefined && acceptedAt >= checkpoint.reviewStartedAt ? { reviewWaitMs: (checkpoint.reviewWaitMs ?? 0) + acceptedAt - checkpoint.reviewStartedAt } : {}),
                 ...(decision
                     ? { decision: decision.decision, confirmedBindings: decision.confirmedBindings }
                     : recovery.action === "retry_source"
