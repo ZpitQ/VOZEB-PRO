@@ -158,7 +158,9 @@ export async function POST(request: Request) {
     }
     if (advancedConfig.protocol === "globalaiopc" || isGlobalAiOpcBaseUrl(baseUrl)) return NextResponse.json({ error: "未识别到 GlobalAiOpc 接口范围，请检查 Base URL 或重新选择接口范围" }, { status: 400 });
 
-    if (!(await isSafeOutboundUrl(baseUrl))) return NextResponse.json({ error: "Base URL 不允许访问内网或保留地址" }, { status: 400 });
+    if (!(await isSafeOutboundUrl(baseUrl))) {
+        return NextResponse.json({ error: "Base URL 未通过出站校验，请检查地址和 DNS。若为可信内网上游，请设置 VOZEB_PRO_ALLOW_PRIVATE_UPSTREAMS=1，并将主机名或 IP 加入 VOZEB_PRO_PRIVATE_UPSTREAM_HOSTS。" }, { status: 400 });
+    }
     const modelCatalogUrls = buildModelCatalogUrls(baseUrl, apiFormat, modelCatalogPaths);
     if (!modelCatalogUrls.length) return NextResponse.json({ error: "模型目录路径必须与 Base URL 同源" }, { status: 400 });
 

@@ -118,6 +118,8 @@ ALL_PROXY=http://proxy-host:7890
 
 公网模型渠道无需额外配置。只有部署者主动接入本机 Ollama 或受控局域网模型时，才同时开启 `VOZEB_PRO_ALLOW_PRIVATE_UPSTREAMS=1` 并把精确 Host/IP 写入 `VOZEB_PRO_PRIVATE_UPSTREAM_HOSTS`；系统仍会固定实际 DNS 解析地址、逐跳复验重定向，并始终拒绝云元数据、链路本地和组播地址。
 
+例如，渠道 Base URL 为 `http://provider.internal:8080/v1` 时，白名单只填 `provider.internal`，不含协议、端口或路径。该授权按主机生效，不限于示例端口。使用 Docker Compose 时，修改 `.env` 后需重新创建应用容器，单纯重启不会加载新配置。随后在「模型渠道」中单独同步该渠道，确认能获取模型列表。
+
 ## 模型渠道与逻辑模型
 
 进入 `管理员后台 -> 上游配置 -> 模型渠道`：

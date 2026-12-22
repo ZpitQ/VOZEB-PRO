@@ -20,6 +20,15 @@ describe("admin models route", () => {
         (globalThis as typeof globalThis & { __vozebProModelFetchCooldowns?: Map<string, number> }).__vozebProModelFetchCooldowns?.clear();
     });
 
+    it("explains how to configure a trusted private upstream when the base URL is rejected", async () => {
+        mocks.isSafeOutboundUrl.mockResolvedValueOnce(false);
+        const response = await POST(request({ baseUrl: "http://provider.internal/v1", apiKey: "fixture" }));
+        expect(response.status).toBe(400);
+        const { error } = await response.json();
+        expect(error).toContain("VOZEB_PRO_ALLOW_PRIVATE_UPSTREAMS=1");
+        expect(error).toContain("VOZEB_PRO_PRIVATE_UPSTREAM_HOSTS");
+    });
+
     it("uses the saved server-side API key when the client sends only channelId", async () => {
         const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "gpt-test" }] }), { status: 200, headers: { "content-type": "application/json" } }));
         vi.stubGlobal("fetch", fetchMock);
