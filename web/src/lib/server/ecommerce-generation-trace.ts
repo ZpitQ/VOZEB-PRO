@@ -96,6 +96,7 @@ export function buildEcommerceGenerationTrace(input: {
                               state: execution.state,
                               compilerVersion: execution.compilerVersion,
                               providerProfileId: execution.providerProfileId,
+                              ...(execution.modelSnapshot?.imageStrategy ? { imageStrategy: execution.modelSnapshot.imageStrategy } : {}),
                               executionPrompt: execution.prompt,
                               referenceRoles: execution.referenceRoles,
                               ...(execution.referenceMapping ? { referenceMapping: execution.referenceMapping } : {}),

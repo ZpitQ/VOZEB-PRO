@@ -26,7 +26,7 @@ export async function prepareEcommerceFullImageTask(run: AgentRun, executionId: 
     const route = snapshot?.modelRouteSnapshots?.image_generation;
     if (!snapshot || !plan || plan.planVersion !== "ecommerce-edit.v7" || plan.strategy !== "full_image" || !checkpoint || !route) throw new Error("整图生成缺少已持久化的计划、参考或模型路由");
     const profile = resolveEcommerceImageProviderProfile(route);
-    if (!profile) throw new Error("已保存的生图模型不支持电商编译器");
+    if (!profile) throw new Error("原任务的图片模型绑定无效，请检查渠道配置");
     const execution = compileEcommerceImageRequest(plan, profile);
     if (execution.state !== "ready" || execution.compilerVersion !== snapshot.compilerVersion) throw new Error("已保存的生图计划与编译器快照不一致");
     if (!(await prepareEcommerceGenerationReferences(run, executionId, execution, defaults))) return;
@@ -47,7 +47,7 @@ export async function prepareEcommerceProtectionTask(run: AgentRun, executionId:
     const route = snapshot?.modelRouteSnapshots?.image_generation;
     if (!snapshot || !plan || !checkpoint || !route || (plan.operation !== "product_to_scene" && plan.operation !== "local_edit")) throw new Error("商品保护缺少已持久化的计划、参考或模型路由");
     const profile = resolveEcommerceImageProviderProfile(route);
-    if (!profile) throw new Error("已保存的生图模型不支持电商编译器");
+    if (!profile) throw new Error("原任务的图片模型绑定无效，请检查渠道配置");
     let ecommerceExecution = compileEcommerceImageRequest(plan, profile);
     if (ecommerceExecution.state !== "ready" || ecommerceExecution.compilerVersion !== snapshot.compilerVersion) throw new Error("已保存的生图计划与编译器快照不一致");
     const sourceAssetId = plan.source.currentSceneBaselineId || plan.source.productAnchorId;

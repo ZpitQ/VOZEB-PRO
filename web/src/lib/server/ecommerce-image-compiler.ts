@@ -1,12 +1,12 @@
+import { parseProductTransfer } from "./ecommerce-reference-purpose";
+import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import type { ImageProcessingGenerationInput } from "../image-processing/contracts";
 import { ecommerceCanvasSize, type EcommerceCanvasConstraint, type EcommerceEditPlan, type EcommerceEditProtection, type EcommercePhotographyPlan, type EcommerceReferenceUse } from "./ecommerce-edit-plan";
 import type { EcommerceRoleCandidate, EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
 
-type GptImageVariant = `gpt-image-2.${number}-${"flare" | "sunburst"}`;
-
 export type EcommerceImageProviderProfile = {
-    profileId: GptImageVariant | "nano-banana-2";
+    profileId: string;
     compilerFamily: "openai-image-2.5" | "nano-banana-2";
     supportsIndependentMask: boolean;
     modelSnapshot: EcommerceRoleRouteSnapshot;
@@ -43,30 +43,16 @@ export function isFullImageEcommerceExecution(execution: EcommerceCompiledImageR
     return execution?.compilerVersion === "ecommerce-openai-image-2.5.v5" || execution?.compilerVersion === "ecommerce-nano-banana-2.v5";
 }
 
-function isGptImageVariant(model: string): model is GptImageVariant {
-    return /^gpt-image-2\.\d+-(flare|sunburst)$/.test(model);
-}
-
 export function resolveEcommerceImageProviderProfile(snapshot: EcommerceRoleRouteSnapshot): EcommerceImageProviderProfile | null {
-    if (snapshot.logicalRole !== "image_generation" || snapshot.capability !== "image") return null;
-    const model = normalizeModelName(snapshot.upstreamModel);
-    if (isGptImageVariant(model)) {
-        return {
-            profileId: model,
-            compilerFamily: "openai-image-2.5",
-            supportsIndependentMask: snapshot.apiFormat === "openai" && snapshot.imageEdit?.supportsIndependentMask === true,
-            modelSnapshot: { ...snapshot },
-        };
-    }
-    if (model === "nano-banana-2") {
-        return {
-            profileId: "nano-banana-2",
-            compilerFamily: "nano-banana-2",
-            supportsIndependentMask: false,
-            modelSnapshot: { ...snapshot },
-        };
-    }
-    return null;
+    if (snapshot.logicalRole !== "image_generation" || snapshot.capability !== "image" || !snapshot.upstreamModel.trim()) return null;
+    const imageStrategy = snapshot.imageStrategy ?? resolveImageStrategy(undefined, snapshot.upstreamModel, snapshot.apiFormat);
+    return {
+        profileId: normalizeModelName(snapshot.upstreamModel),
+        // These identifiers version the existing execution format, not the upstream model.
+        compilerFamily: imageStrategy.family === "gpt" ? "openai-image-2.5" : "nano-banana-2",
+        supportsIndependentMask: snapshot.apiFormat === "openai" && snapshot.imageEdit?.supportsIndependentMask === true,
+        modelSnapshot: { ...snapshot },
+    };
 }
 
 export function compileEcommerceImageCandidates(plan: EcommerceEditPlan, candidates: EcommerceRoleCandidate[]) {
@@ -75,6 +61,8 @@ export function compileEcommerceImageCandidates(plan: EcommerceEditPlan, candida
         const profile = resolveEcommerceImageProviderProfile(candidate.snapshot);
         if (!profile) continue;
         const execution = compileEcommerceImageRequest(plan, profile);
+        const limit = candidate.capabilityProfile?.maxReferenceImages;
+        if (limit !== undefined && execution.referenceRoles.length > limit) continue;
         first ||= { candidate, execution };
         if (execution.state === "ready") return { candidate, execution };
     }
@@ -108,7 +96,7 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
     const prompt = [
         profile.compilerFamily === "openai-image-2.5" ? compileOpenAiPrompt(plan, referenceRoles) : compileNanoBananaPrompt(plan, referenceRoles),
         ...newScenePhotography(plan),
-        ...compilePhotography(plan),
+        ...compilePhotography(plan, profile.compilerFamily === "nano-banana-2"),
         ...(plan.selectedSkills?.length ? [`执行本轮明确选择的 Skill，且不得突破上述参考用途和保护约束：\n${plan.selectedSkills.map((skill) => skill.instructions).join("\n\n")}`] : []),
         ...(plan.preserve.sourceFraming === "visible_extent" ? ["取景保护：保留原照片已可见的商品范围、拍摄角度与边缘截断，不得补全画面外的商品结构，不得新增或删除可见部件，不得拉伸或再次裁切商品。"] : []),
         ...(canvas
@@ -163,12 +151,16 @@ function newScenePhotography(plan: EcommerceEditPlan): string[] {
     ];
 }
 
-function compilePhotography(plan: EcommerceEditPlan): string[] {
+function compilePhotography(plan: EcommerceEditPlan, banana: boolean): string[] {
     const photography = plan.photography;
     if (!photography) return [];
     return [
         "摄影目标服从商品身份、受保护结构/材质和合法编辑范围；不得用审美目标覆盖硬约束。",
-        ...photography.materials.map((material) => `材质保留 ${material.objectId}：纹理方向=${material.textureDirection}；纹理尺度=${material.textureScale}；粗糙度=${material.roughness}；光泽=${material.gloss}。`),
+        ...photography.materials.map((material) =>
+            banana
+                ? `保留材质的纹理方向和尺度：${material.textureDirection}，${material.textureScale}；${material.roughness}，${material.gloss}。`
+                : `材质保留 ${material.objectId}：纹理方向=${material.textureDirection}；纹理尺度=${material.textureScale}；粗糙度=${material.roughness}；光泽=${material.gloss}。`,
+        ),
         `主光方向与面积=${photography.lighting.keyLight}；补光=${photography.lighting.fillLight}；白平衡=${photography.lighting.whiteBalance}；接触阴影=${photography.lighting.contactShadow}。`,
         `主体明度层次=${photography.composition.focalSubject}；空间纵深=${photography.composition.depth}；留白=${photography.composition.negativeSpace}。`,
         ...(plan.protection && !plan.protection.allowLightingChange ? ["不得改变全图光照、白平衡或商品纹理；新物体的光影融合仅在允许区域匹配现有光线。"] : []),
@@ -238,20 +230,44 @@ function compileOpenAiPrompt(plan: EcommerceEditPlan, references: Array<{ assetI
     ].join("\n");
 }
 
-function compileNanoBananaPrompt(plan: EcommerceEditPlan, references: Array<{ assetId: string; role: "product" | "scene" }>) {
-    if (plan.strategy === "full_image") return compileFullImagePrompt(plan, references);
-    const usage = ["ecommerce-edit.v6", "ecommerce-edit.v7"].includes(plan.planVersion) && plan.referenceUses ? new Map(plan.referenceUses.map((use) => [use.assetId, use])) : undefined;
+const labels = { edit_target: "本轮底图", product_identity: "商品身份", style: "风格", lighting: "光线", composition: "构图", structure: "部件结构与排列", opening_state: "开合方向及展开程度", camera_angle: "拍摄角度与透视" };
+const protectedFeatures = new Map(Object.entries({ outline: "轮廓", brand_text: "品牌文字", color: "颜色", material: "材质", scale: "比例", view: "视角" }));
+
+function bananaPreservation(plan: EcommerceEditPlan) {
+    const targets = [...plan.preserve.productCore.map((key) => protectedFeatures.get(key) ?? key), ...plan.preserve.sceneElements];
+    return targets.length ? [`除本轮指定的变化外，保持${targets.join("、")}。`] : [];
+}
+
+function bananaGoal(plan: EcommerceEditPlan) {
+    if (plan.continuity.parentResultId) return "以参考图1的当前成图为准，仅完成本次修改，沿用前序编辑结果。";
+    if (plan.operation === "product_to_scene") return "为参考图1的商品制作一张真实的电商场景照片，按照下方要求布景，保留商品可见细节。";
+    return "以参考图1为编辑底图，只修改指定对象和区域，保持其余画面与原图一致。";
+}
+
+function compileNanoBananaPrompt(plan: EcommerceEditPlan, references: EcommerceCompiledImageRequest["referenceRoles"]) {
+    if (plan.strategy === "full_image") return compileFullImagePrompt(plan, references, true);
     return [
-        `任务：${plan.operation}；策略：${plan.strategy}。`,
-        ...references.map(
-            (reference, index) =>
-                `参考图${index + 1}（${reference.role === "product" ? "商品锚点" : "场景参考"}，providerIndex=${index}${usage?.get(reference.assetId)?.alias ? `，${usage.get(reference.assetId)!.alias}` : ""}）：${reference.assetId}${usage?.get(reference.assetId)?.purposes.length ? `；用途=${usage.get(reference.assetId)!.purposes.join("/")}` : ""}。`,
-        ),
-        ...(plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
-        `底图场景（修改前）：${sceneFacts(plan)}。`,
-        `只执行本轮变化：${changes(plan)}。`,
-        `禁止改变：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`,
+        bananaGoal(plan),
+        `本轮要求：${changes(plan, true)}。`,
+        ...references.map((reference, index) => {
+            const use = plan.referenceUses?.find((item) => item.assetId === reference.assetId);
+            const role = use ? use.purposes.map((purpose) => labels[purpose]).join("、") : reference.role === "product" ? "商品锚点的外观和结构" : index === 0 ? "原始场景" : "空间、构图和光线";
+            return `参考图${index + 1}${use?.alias ? `（${use.alias}）` : ""}仅提供${role}。`;
+        }),
+        ...(plan.baseline.productFacts && !plan.continuity.parentResultId ? [`商品原貌：${productFacts(plan)}。`] : []),
+        ...(plan.baseline.sceneFacts ? [`修改前的场景：${sceneFacts(plan)}。`] : []),
+        ...bananaPreservation(plan),
+        ...(plan.strategy === "strict_product" || plan.protection?.scope === "local" ? ["仅编辑蒙版允许的区域，保护其余画面。"] : []),
     ].join("\n");
+}
+
+// Keep preservation clauses in the user brief, but don't use them to trigger unrelated shot directions.
+function bananaShotRequest(request: string) {
+    return request
+        .split(/[，,。；;！!\n]/)
+        .map((clause) => clause.trim())
+        .filter((clause) => !/^(?:保持|保留|维持|固定|不增加|不要|不改变|禁止)|(?:不变|保持原样|不动)$/.test(clause))
+        .join("，");
 }
 
 function shotInstructions(request: string) {
@@ -265,41 +281,56 @@ function shotInstructions(request: string) {
     return rules;
 }
 
-function compileFullImagePrompt(plan: EcommerceEditPlan, references: EcommerceCompiledImageRequest["referenceRoles"]) {
+// The scene is sent first even when attached second. Keep quoted copy and the stored aliases intact.
+function providerTransferRequest(request: string, productIndex: number) {
+    return request.replace(/^(?:\s*@?图片\d+\s+)+/, "").replace(/“[^”]*”|「[^」]*」|"[^"]*"|'[^']*'|@?(?:参考)?(?:第([一二12])张图片?|图片?([一二12])(?![\d十百]))/g, (text, ordinal, digit) => {
+        const number = ordinal || digit;
+        if (!number) return text;
+        return number === "一" || number === "1" ? `参考图${productIndex + 1}` : "参考图1";
+    });
+}
+
+function compileFullImagePrompt(plan: EcommerceEditPlan, references: EcommerceCompiledImageRequest["referenceRoles"], banana = false) {
     const uses = new Map(plan.referenceUses!.map((use) => [use.assetId, use]));
-    const labels = { edit_target: "本轮底图", product_identity: "商品身份", style: "风格", lighting: "光线", composition: "构图", structure: "部件结构与排列", opening_state: "开合方向及展开程度", camera_angle: "拍摄角度与透视" };
     const features = new Map(Object.entries({ drawers: "抽屉", doors: "柜门", handles: "把手", legs: "支腿" }));
     const inherited = plan.continuity.parentResultId && plan.referenceUses!.some((use) => use.assetId === plan.source.productAnchorId && !use.alias && !use.purposes.includes("edit_target"));
     const productIndex = references.findIndex((ref) => ref.assetId === plan.source.productAnchorId);
-    const transfer =
-        productIndex > 0 &&
-        uses.get(references[productIndex].assetId)?.alias &&
-        plan.source.currentSceneBaselineId &&
-        /(?:把|将)\s*@?(?:图片?[12一二]|第[12一二]张图片?)[^，,。；;\n]+?(?:套|放|移|融)(?:入|到|进)\s*@?(?:图片?[12一二]|第[12一二]张图片?)\s*的?(?:场景|房间|环境|空间)/.test(plan.delta.requestedChanges[0]);
+    const request = plan.delta.requestedChanges[0];
+    const aliases = plan.referenceUses!.flatMap(({ assetId, alias }) => (alias ? [{ assetId, alias }] : []));
+    const move = productIndex > 0 && parseProductTransfer(request, aliases);
+    const transfer = move && move[0].assetId === plan.source.currentSceneBaselineId && move[1].assetId === plan.source.productAnchorId && uses.get(move[1].assetId)!.purposes.includes("product_identity");
+    const reversed = transfer && move[0].alias === "图片2";
     const counts = (plan.visibleStructure || []).filter((item) => item.certainty === "confirmed").map((item) => `${features.get(item.feature) ?? item.feature} ${item.count}`);
     return [
-        "根据完整参考图和本轮文字要求生成一张完整图片。第一张参考是本轮修改目标；保留未要求改变的内容与商品身份，不执行像素拼接。",
+        banana ? bananaGoal(plan) : "根据完整参考图和本轮文字要求生成一张完整图片。第一张参考是本轮修改目标；保留未要求改变的内容与商品身份，不执行像素拼接。",
         ...references.map((reference, index) => {
             const use = uses.get(reference.assetId)!;
             const role = use.purposes.map((purpose) => labels[purpose]).join("、");
-            return `参考图${index + 1}（${use.alias || "历史参考"}）：${index === 0 ? role : transfer && index === productIndex ? "新商品身份、结构、材质及可见开合状态，以原图轮廓为准，不将软垫接缝或装饰线扩展为独立部件，不继承背景" : `仅参考${role}，不继承其他外观、背景或布景`}。`;
+            if (banana) {
+                const label = `参考图${index + 1}${!reversed && use.alias ? `（用户的${use.alias}）` : ""}`;
+                if (index === 0) return `${label}提供${role}。`;
+                if (transfer && index === productIndex) return `${label}提供新商品的轮廓、结构、材质和开合状态。保留软垫接缝和装饰线的表面细节，不把它们变成独立部件。`;
+                if (inherited && index === productIndex) return `${label}仅用于核对商品身份，不恢复原始颜色、开合状态或位置。`;
+                return `${label}仅提供${role}，其他物件、外观与背景不带入成图。`;
+            }
+            return `参考图${index + 1}${reversed ? "" : `（${use.alias || "历史参考"}）`}：${index === 0 ? role : transfer && index === productIndex ? "新商品身份、结构、材质及可见开合状态，以原图轮廓为准，不将软垫接缝或装饰线扩展为独立部件，不继承背景" : `仅参考${role}，不继承其他外观、背景或布景`}。`;
         }),
-        ...(!transfer && !inherited && plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
+        ...(!transfer && !inherited && !(banana && plan.continuity.parentResultId) && plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
         ...(plan.baseline.sceneFacts ? [`底图场景（修改前）：${sceneFacts(plan)}。`] : []),
         ...(transfer
             ? [
-                  `参考图1提供房间、机位、光线和布景。以参考图${productIndex + 1}的商品替换指定旧物，移除旧物及旧影，不继承其结构或数量。保护相邻同款和前景，仅适配接触、反射、遮挡及用户指定陈列。按新商品图逐一核对外沿、厚度和部件连接，单块连续表面保持一体。没有独立轮廓的横线只保留为表面细节。`,
+                  `参考图1提供房间、机位、光线和布景。以参考图${productIndex + 1}的商品替换指定旧物，移除旧物及旧影，不继承其结构或数量。不要带入新商品图的背景，按房间透视调整尺度，支撑点贴合承托面，接触阴影顺应现场光向。保护相邻同款和前景，仅适配接触、反射、遮挡及用户指定陈列。按新商品图逐一核对外沿、厚度和部件连接，单块连续表面保持一体。没有独立轮廓的横线只保留为表面细节。`,
               ]
             : []),
-        ...shotInstructions(plan.delta.requestedChanges[0]),
+        ...shotInstructions(banana ? bananaShotRequest(plan.delta.requestedChanges[0]) : plan.delta.requestedChanges[0]),
         ...(counts.length && !transfer ? [`对象定位与可见数量：${counts.join("、")}。名称中的外观与位置只用于定位底图对象。用户要求改色、增减、移动或替换时，以本轮要求为准，其余对象保持原样，不补猜遮挡部分。`] : []),
         ...(plan.continuity.parentResultId && !transfer
             ? ["以选中结果为准，不重做此前的布景。原商品图仅校准身份，不恢复旧场景。仅继承所选分支当前可见的开合、折叠、伸缩、颜色与摆放状态。换背景保留这些状态，调整机位不改变部件连接。只按本轮明确指令改变对应状态。"]
             : []),
         // In transfers a planner can turn an inferred seam into a requested structural change.
-        `本轮要求：${transfer ? plan.delta.requestedChanges[0] : changes(plan)}。`,
+        `本轮要求：${reversed ? providerTransferRequest(request, productIndex) : transfer ? request : changes(plan, banana)}。`,
         "除本轮明确改变的属性外，保持各对象的可见结构、材质、相对位置与遮挡关系。局部修改只作用于指定对象和区域。",
-        ...(transfer ? [] : inherited ? ["以第一张图确定各对象当前的颜色、形态、开合及位置，忽略身份参考中的旧状态。"] : [`其余保留目标：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`]),
+        ...(transfer ? [] : banana ? bananaPreservation(plan) : inherited ? ["以第一张图确定各对象当前的颜色、形态、开合及位置，忽略身份参考中的旧状态。"] : [`其余保留目标：${[...plan.preserve.productCore, ...plan.preserve.sceneElements].join("、")}。`]),
         "修改要求优先于参考图原有的视角、颜色和构图；仅改变用户明确要求的属性，辅助参考只提供绑定用途和已选线索。",
     ].join("\n");
 }
@@ -316,8 +347,9 @@ function sceneFacts(plan: EcommerceEditPlan) {
     return [facts.space, facts.composition, facts.lighting].filter(Boolean).join("；");
 }
 
-function changes(plan: EcommerceEditPlan) {
-    return [...plan.delta.requestedChanges, ...plan.delta.targetObjects, ...plan.delta.targetRegions].filter(Boolean).join("；");
+function changes(plan: EcommerceEditPlan, banana = false) {
+    const parts = [...plan.delta.requestedChanges, ...plan.delta.targetObjects, ...plan.delta.targetRegions].filter(Boolean);
+    return (banana ? [...new Set(parts)] : parts).join("；");
 }
 
 function normalizeModelName(value: string) {

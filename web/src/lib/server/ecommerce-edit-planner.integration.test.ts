@@ -284,7 +284,8 @@ describe("authorized ecommerce planner input projection", () => {
                     imageEdit: resolveImageEditProtocol({ apiFormat: "openai", model: upstreamModel }),
                 });
                 if (!profile) throw new Error("Missing fixture image profile");
-                expect(profile.supportsIndependentMask).toBe(upstreamModel === "gpt-image-2.5-flare");
+                // Both fixtures use the same OpenAI multipart edit transport, regardless of prompt family.
+                expect(profile.supportsIndependentMask).toBe(true);
                 const output = compileEcommerceImageRequest(capture.result.plan, profile);
                 const requiresMask = fixture.plan.strategy === "strict_product" || (fixture.plan.operation === "scene_edit" && capture.result.plan.protection?.scope === "local");
                 if (requiresMask && !profile.supportsIndependentMask) expect(output).toMatchObject({ state: "needs_review", reason: "independent_mask_unsupported" });

@@ -230,6 +230,22 @@ describe("full-image generation inputs through the File CPU queue", () => {
         const primaryArtifact = frozen?.[0].manifest?.artifacts[0];
         const auxiliaryArtifact = frozen?.[1].manifest?.artifacts[0];
         assert(primaryArtifact && auxiliaryArtifact);
+        // A sibling has published its own snapshot while this image waited for a submission slot.
+        await tasks.mutateStoredGenerationTask<AgentRun>("agent", run.id, 60_000, (current) => {
+            const snapshot = current.ecommerceSnapshot!;
+            const sibling = { ...current.tasks[0], id: "sibling", status: "completed" as const };
+            const other = { ...snapshot, plan: { ...plan, taskId: sibling.id } };
+            return {
+                ...current,
+                tasks: [sibling, current.tasks[0]],
+                ecommerceSnapshot: other,
+                ecommerceGenerations: [
+                    { task: sibling, snapshot: other },
+                    { task: current.tasks[0], snapshot },
+                ],
+            };
+        });
+        expect(await service.readEcommerceGenerationInput(linked, "high", "12x12")).toEqual(inputs);
         const { readReferenceAsset } = await import("./reference-asset-store");
         const primaryFile = await readReferenceAsset(primaryArtifact.storageKey);
         const auxiliaryFile = await readReferenceAsset(auxiliaryArtifact.storageKey);

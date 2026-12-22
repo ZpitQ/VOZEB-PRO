@@ -133,6 +133,7 @@ export type LogicalModelBinding = {
 };
 
 export type LogicalModel = {
+    imageFamily?: "gpt" | "banana";
     id: string;
     name: string;
     capability: LogicalModelCapability;

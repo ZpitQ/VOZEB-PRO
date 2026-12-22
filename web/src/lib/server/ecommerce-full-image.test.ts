@@ -32,6 +32,34 @@ function plan(operation: EcommerceEditPlan["operation"]): EcommerceEditPlan {
 }
 
 describe("create full-image delivery", () => {
+    it.each(["nano-banana-2", "gpt-image-2.6-sunburst"])("uses provider order without changing original aliases for %s", (upstreamModel) => {
+        const edit = plan("local_edit");
+        edit.referenceUses![0].alias = "图片2";
+        edit.referenceUses![1].alias = "图片1";
+        edit.delta.requestedChanges = ["@图片1 @图片2 把图一的柜子放进图二的房间，保留第二张图的光线和图片1的2个把手，标注“图1”"];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "scene", channelId: "fixture", upstreamModel, apiFormat: "openai" })!;
+        const { prompt, referenceMapping } = compileEcommerceImageRequest(edit, profile);
+        expect(referenceMapping).toMatchObject([
+            { assetId: "scene", providerIndex: 0, userAlias: "图片2" },
+            { assetId: "product", providerIndex: 1, userAlias: "图片1" },
+        ]);
+        expect(prompt).toContain("本轮要求：把参考图2的柜子放进参考图1的房间，保留参考图1的光线和参考图2的2个把手，标注“图1”");
+        expect(prompt).not.toContain("@图片1");
+    });
+    it.each([
+        ["lighting", "光线"],
+        ["composition", "构图"],
+    ] as const)("restricts the reference to %s cues", (purpose, label) => {
+        const edit = plan("scene_edit");
+        edit.source.sceneReferenceIds = ["auxiliary"];
+        edit.referenceUses!.push({ assetId: "auxiliary", alias: "图片2", purposes: [purpose], usedCueIds: ["cue"] });
+        edit.delta.requestedChanges = [`以图片1为底图，仅参考图片2的${label}`];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "scene", channelId: "fixture", upstreamModel: "nano-banana-2", apiFormat: "openai" })!;
+        const { prompt, referenceMapping } = compileEcommerceImageRequest(edit, profile);
+        expect(referenceMapping?.[1]).toMatchObject({ providerIndex: 1, purposes: [purpose] });
+        expect(prompt).toContain(`参考图2（用户的图片2）仅提供${label}，其他物件、外观与背景不带入成图。`);
+        expect(prompt).not.toContain("替换指定旧物");
+    });
     it.each([
         ["@图片1 @图片2 把图二的沙发套进图一的场景", true],
         ["仅在边桌上放入一只花瓶", false],
@@ -91,6 +119,32 @@ describe("create full-image delivery", () => {
         const input = ecommerceCanvasInputFromRequest("移除左侧花瓶", "16:9", { width: 1513, height: 1511 });
         expect(resolveEcommerceCanvasConstraint({ ...input, operation: "scene_edit", strategy: "full_image" })).toMatchObject({ mode: "ratio", source: "explicit_size", size: { width: 16, height: 9 } });
     });
+    it.each([
+        ["只将软垫改成陶土橙色，木架、落地灯、光影和机位不变，不增加靠垫。", false, false],
+        ["保持落地灯和软垫颜色，机位向左移动15度。", true, false],
+        ["移除左侧花瓶，保持拍摄角度。", false, true],
+    ] as const)("limits Banana staging instructions to the requested change: %s", (request, camera, staging) => {
+        const edit = plan("scene_edit");
+        edit.delta.requestedChanges = [request, request];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "internal", channelId: "fixture", upstreamModel: "gemini-nano-banana-3", apiFormat: "openai" })!;
+        const { prompt } = compileEcommerceImageRequest(edit, profile);
+        expect(prompt.includes("视角变化以商品正面")).toBe(camera);
+        expect(prompt.includes("真实支撑面陈列")).toBe(staging);
+        expect(prompt.split(request)).toHaveLength(2);
+    });
+
+    it("keeps Banana follow-ups on the current result without restoring the original finish", () => {
+        const edit = plan("local_edit");
+        edit.continuity.parentResultId = "previous";
+        edit.delta.requestedChanges = ["只将左侧柜门改为墨绿"];
+        const profile = resolveEcommerceImageProviderProfile({ logicalRole: "image_generation", capability: "image", logicalModelId: "internal", channelId: "fixture", upstreamModel: "gemini-nano-banana-3", apiFormat: "openai" })!;
+        const { prompt } = compileEcommerceImageRequest(edit, profile);
+        expect(prompt).toContain("只将左侧柜门改为墨绿");
+        expect(prompt).toContain("当前成图");
+        expect(prompt).toContain("参考图2");
+        expect(prompt).not.toMatch(/oak|providerIndex|product_identity|full_image|brand_text/);
+    });
+
     it("inherits the reference aspect ratio without locking a requested camera change", () => {
         const canvas = resolveEcommerceCanvasConstraint({ operation: "scene_edit", strategy: "full_image", baselineSize: { width: 1513, height: 1511 } });
         expect(canvas).toMatchObject({ mode: "ratio", source: "baseline" });

@@ -51,6 +51,20 @@ function config(configured: EcommerceModelRoutingSettings): ImageTaskConfig {
 }
 
 describe("ecommerce local mask binding contract", () => {
+    it("selects the Banana binding for two distinct references and rejects a later limit reduction before submission", () => {
+        const configured = settings();
+        const first = configured.systemChannels[0];
+        configured.logicalModels[0].bindings[0].capabilityProfile = { maxReferenceImages: 1 };
+        configured.systemChannels.push({ ...structuredClone(first), id: "second", models: ["gemini-nano-banana-3"] });
+        const binding = { id: "second-binding", channelId: "second", upstreamModel: "gemini-nano-banana-3", enabled: true, priority: 2, capabilityProfile: { maxReferenceImages: 2 } };
+        configured.logicalModels[0].bindings.push(binding);
+        const edit = { ...plan, source: { ...plan.source, sceneReferenceIds: ["scene", "lighting"] } };
+        const compiled = compileEcommerceImageCandidates(edit, resolveEcommerceRoleCandidates(configured, "image_generation", "image"))!;
+        expect(compiled.execution).toMatchObject({ state: "ready", modelSnapshot: { channelId: "second", imageStrategy: { family: "banana" } }, referenceRoles: [{ assetId: "scene" }, { assetId: "lighting" }] });
+        binding.capabilityProfile.maxReferenceImages = 1;
+        expect(() => assertEcommerceImageExecutionSnapshot(configured, compiled.execution)).toThrow("最多支持 1 张参考图");
+    });
+
     it("chooses a mask-capable binding within the requested logical model before selection, while global edits keep channel order", () => {
         const configured = settings("openai");
         const first = configured.systemChannels[0];

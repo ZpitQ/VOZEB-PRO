@@ -741,6 +741,13 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
                         assert.equal(captured.parentPid, parentPid, "SETUP: native child belongs to another parent");
                         const args = (await readFile("/proc/" + pid + "/cmdline", "utf8")).split("\0");
                         assert.equal(args.pop(), "");
+                        // During exec /proc can briefly return no argv. Never signal an unidentified or exited child.
+                        if (!args.length) {
+                            const current = await readChildIdentity(pid);
+                            assertSameChild(current, captured);
+                            assert.notEqual(current.state, "Z", "SETUP: native child closed before exec completed");
+                            continue;
+                        }
                         // A fork briefly exposes the supervisor argv before exec starts the native runtime.
                         if (args.length === 3 && args[0] === process.execPath && args[1] === "--max-old-space-size=64" && args[2] === workerScript) {
                             assertSameChild(await readChildIdentity(pid), captured);

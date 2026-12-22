@@ -56,23 +56,15 @@ export function parseExplicitEcommerceReferenceBindings(userRequest: string, ali
     return parseExplicitReferenceRequest(userRequest, aliases).bindings;
 }
 
-function parseExplicitReferenceRequest(userRequest: string, aliases: readonly EcommerceReferenceAlias[]) {
-    // Attachment chips may precede a second, explicit set of references in the sentence.
-    const body = userRequest.replace(/^(?:\s*@?图片\d+\s+)+/, "").replace(/图([一二三四五六七八九])(?![十百])/g, (_, digit: string) => `图片${"一二三四五六七八九".indexOf(digit) + 1}`);
-    if (aliases.length && aliases.every(({ alias }) => body.includes(alias))) userRequest = body;
-    // A leading attachment chip labels the only input. Lighting or composition
-    // mentioned in the edit itself is not a second reference purpose.
-    if (
-        aliases.length === 1 &&
-        /^\s*@?图片\d+\s+/.test(userRequest) &&
-        userRequest.trimStart().replace(/^@/, "").split(/\s/)[0] === aliases[0].alias &&
-        !/图片\s*\d+|参考|参照|借鉴|样图|示例|不要|不得|禁止|别改|不改动/.test(body) &&
-        /改为|改成|换成|替换|改色|调整|去掉|移除|删除|擦除|添加|增加|修正|修复|打开|关闭|翻转|移动|换色|放入|放到|放在|置于|换背景|remove|replace|change|recolor/i.test(body)
-    ) {
-        return { bindings: [{ ...aliases[0], purposes: ["edit_target"], source: "explicit" } satisfies EcommerceReferenceBinding], excludedTargetIds: [], recognized: true };
-    }
+function referenceBody(userRequest: string) {
+    return userRequest.replace(/^(?:\s*@?图片\d+\s+)+/, "").replace(/图([一二三四五六七八九])(?![十百])/g, (_, digit: string) => `图片${"一二三四五六七八九".indexOf(digit) + 1}`);
+}
+
+export function parseProductTransfer(userRequest: string, aliases: readonly EcommerceReferenceAlias[]) {
     if (aliases.length === 2) {
-        const sentence = body.replace(/第([一二12])张图(?:片)?/g, (_, n) => `图片${n === "一" || n === "1" ? 1 : 2}`).replace(/图([12])(?!\d)/g, "图片$1");
+        const sentence = referenceBody(userRequest)
+            .replace(/第([一二12])张图(?:片)?/g, (_, n) => `图片${n === "一" || n === "1" ? 1 : 2}`)
+            .replace(/图([12])(?!\d)/g, "图片$1");
         const move = sentence.match(/^\s*(?:请)?(?:把|将)\s*@?(图片\d+)\s*(?:中|里)?的?(白底图|[^图，,。；;\n]+?)(?:套|放|移|融)(?:入|到|进)\s*@?(图片\d+)\s*(?:的)?(?:场景|房间|环境|空间)/);
         if (
             move &&
@@ -87,10 +79,29 @@ function parseExplicitReferenceRequest(userRequest: string, aliases: readonly Ec
                     { ...scene, purposes: ["edit_target"], source: "explicit" },
                     { ...product, purposes: ["product_identity"], source: "explicit" },
                 ];
-                return { bindings, excludedTargetIds: [], recognized: true };
+                return bindings;
             }
         }
     }
+}
+
+function parseExplicitReferenceRequest(userRequest: string, aliases: readonly EcommerceReferenceAlias[]) {
+    // Attachment chips may precede a second, explicit set of references in the sentence.
+    const body = referenceBody(userRequest);
+    if (aliases.length && aliases.every(({ alias }) => body.includes(alias))) userRequest = body;
+    // A leading attachment chip labels the only input. Lighting or composition
+    // mentioned in the edit itself is not a second reference purpose.
+    if (
+        aliases.length === 1 &&
+        /^\s*@?图片\d+\s+/.test(userRequest) &&
+        userRequest.trimStart().replace(/^@/, "").split(/\s/)[0] === aliases[0].alias &&
+        !/图片\s*\d+|参考|参照|借鉴|样图|示例|不要|不得|禁止|别改|不改动/.test(body) &&
+        /改为|改成|换成|替换|改色|调整|去掉|移除|删除|擦除|添加|增加|修正|修复|打开|关闭|翻转|移动|换色|放入|放到|放在|置于|换背景|remove|replace|change|recolor/i.test(body)
+    ) {
+        return { bindings: [{ ...aliases[0], purposes: ["edit_target"], source: "explicit" } satisfies EcommerceReferenceBinding], excludedTargetIds: [], recognized: true };
+    }
+    const bindings = parseProductTransfer(userRequest, aliases);
+    if (bindings) return { bindings, excludedTargetIds: [], recognized: true };
     const strict = parseStrictReferenceRequest(userRequest, aliases);
     return strict.recognized ? strict : parseLooseReferenceRequest(userRequest, aliases);
 }

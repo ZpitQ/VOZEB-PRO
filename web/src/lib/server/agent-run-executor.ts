@@ -1,3 +1,4 @@
+import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { getAuthSettings } from "@/lib/auth/store";
 import { nanoid } from "nanoid";
@@ -51,7 +52,7 @@ import { classifyReferenceRoles, resolveDualBaseline, resolveSourcesFromEcommerc
 import { analyzeEcommerceReferences, EcommerceVisualAnalysisError, type EcommerceVisualAnalysis, type EcommerceVisualAnalysisV4 } from "./ecommerce-visual-analysis";
 import { ecommerceReferenceReviewMessage, resolveEcommerceReferenceDecision } from "./ecommerce-reference-purpose";
 import { compileEcommerceImageCandidates, compileEcommerceImageRequest, resolveEcommerceImageProviderProfile, type EcommerceCompiledImageRequest } from "./ecommerce-image-compiler";
-import { resolveEcommerceRoleCandidates, type EcommerceRoleCandidate } from "./ecommerce-model-routing";
+import { resolveEcommerceRoleCandidates, routeEcommerceRole, type EcommerceRoleCandidate } from "./ecommerce-model-routing";
 import { validateAgentPlanRequestedModels } from "./agent-run-validation";
 import { createEcommerceReferenceCheckpoint, referenceSourcesLoaded, REFERENCE_CHECKPOINT_REASONS, EcommerceReferenceSourceChangedError, EcommerceReferenceSourceReadError, type EcommerceReferenceCheckpoint } from "./ecommerce-reference-recovery";
 
@@ -87,6 +88,45 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         if (!claimed) return;
         const frozenPlan = claimed.ecommerceSnapshot;
         if (frozenPlan?.processing?.waitingFor) return;
+        // Old name-gated checkpoints never reached image submission. Reuse the saved plan only on the original binding.
+        if (
+            frozenPlan?.fallback?.reason === "unsupported_image_provider_profile" &&
+            frozenPlan.plan?.strategy === "full_image" &&
+            frozenPlan.referenceCheckpoint &&
+            claimed.tasks.length === 1 &&
+            claimed.tasks[0].attempts === 0 &&
+            !claimed.tasks[0].taskId &&
+            !claimed.tasks[0].taskIds?.length &&
+            !claimed.tasks[0].childTasks?.length &&
+            !claimed.ecommerceGenerations
+        ) {
+            const settings = await getAuthSettings();
+            const saved = frozenPlan.modelRouteSnapshots?.image_generation;
+            const candidate = saved && routeEcommerceRole(settings, "image_generation", saved);
+            if (!candidate) throw new Error("原任务的模型绑定已不可用，请恢复原绑定或另建任务。");
+            // Unlike a replay, this checkpoint has never had a compiled execution.
+            candidate.snapshot.imageStrategy ??= resolveImageStrategy(
+                settings.logicalModels.find((model) => model.id === candidate.logicalModelId),
+                candidate.upstreamModel,
+                candidate.snapshot.apiFormat,
+            );
+            const result = compileEcommerceImageCandidates(frozenPlan.plan, [candidate]);
+            if (!result || result.execution.state !== "ready") throw new Error("原渠道无法处理本次参考图，请检查图片模型配置。");
+            const resumed = await updateAgentRunById(
+                run.id,
+                {
+                    tasks: [],
+                    reviewed: frozenPlan.qualityPolicy === "disabled",
+                    ecommerceSnapshot: { ...frozenPlan, fallback: undefined, compilerVersion: result.execution.compilerVersion, modelRouteSnapshots: { ...frozenPlan.modelRouteSnapshots, image_generation: candidate.snapshot } },
+                },
+                undefined,
+                ["running"],
+                executionId,
+                claimed.tasks,
+            );
+            if (resumed) await executeEcommerceFullImage(resumed, executionId, origin, cookie, settings);
+            return;
+        }
         if (claimed.ecommerceGenerations && claimed.ecommerceGenerations.some((generation) => !generation.task || !claimed.tasks.some((task) => task.id === generation.task!.id))) {
             failureStage = "task_execution";
             await prepareEcommerceGenerations(claimed, executionId, origin, cookie, await getAuthSettings());
@@ -220,7 +260,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             let snapshotInput = ecommerceSnapshotInput(planningInput);
             let visionCandidates = resolveEcommerceRoleCandidates(settings, "vision_analysis", "text");
             const editPlanningCandidates = resolveEcommerceRoleCandidates(settings, "edit_planning", "text");
-            let imageGenerationCandidates = resolveEcommerceRoleCandidates(
+            const imageGenerationCandidates = resolveEcommerceRoleCandidates(
                 {
                     ...settings,
                     ...(requestedModels.length ? { ecommerceModelRoles: { image_generation: requestedModels.map((model) => model.id) } } : {}),
@@ -236,7 +276,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 ["edit_planning", editPlanningCandidates],
             ].find(([, candidates]) => !candidates.length)?.[0];
             if (unavailableRole) throw new Error(`后台尚未配置可用的 ${unavailableRole} 模型角色`);
-            if (!imageGenerationRole) throw new Error("后台尚未配置可用的 image_generation 模型角色");
+            if (!imageGenerationRole) throw new Error("电商生图没有可用渠道，请检查模型绑定、启用状态和参考图支持。");
 
             let branchContinuity: NonNullable<AgentRun["ecommerceSnapshot"]>["continuity"] | null = referenceContinuation?.continuity || null;
             const pauseForReview = async (
@@ -336,7 +376,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             }
             const supportsReferences = (candidate: (typeof imageGenerationCandidates)[number]) => candidate.capabilityProfile?.maxReferenceImages === undefined || candidate.capabilityProfile.maxReferenceImages >= referenceCount;
             visionCandidates = visionCandidates.filter(supportsReferences);
-            imageGenerationCandidates = imageGenerationCandidates.filter(supportsReferences);
+            // Generation receives only the references selected by the plan; check those after compilation.
             if (!visionCandidates.length || !imageGenerationCandidates.length || requestedModels.some((model) => !imageGenerationCandidates.some((candidate) => candidate.logicalModelId === model.id)))
                 throw new Error("当前模型无法处理本次参考图数量，请减少参考图或选择其他模型");
             imageGenerationRole = imageGenerationCandidates[0];
@@ -602,14 +642,14 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             const compilation = compileEcommerceImageCandidates(planning.plan, imageGenerationCandidates);
             planningTimings.compileCompletedAt = Date.now();
             if (!compilation) {
-                await pauseForReview("unsupported_image_provider_profile", "当前生图模型尚未配置电商编译器，请切换模型或联系管理员。", Boolean(sources.currentSceneBaselineId), undefined, { ...planningEvidence(), plan: planning.plan });
+                await pauseForReview("image_provider_needs_review", "当前渠道无法处理本次参考图，请检查图片模型绑定和参考图数量。", Boolean(sources.currentSceneBaselineId), undefined, { ...planningEvidence(), plan: planning.plan });
                 return;
             }
             imageGenerationRole = compilation.candidate;
             planning.plan.modelRoles.generation = imageGenerationRole.logicalModelId;
             const ecommerceExecution = compilation.execution;
             if (ecommerceExecution.state !== "ready") {
-                await pauseForReview(ecommerceExecution.reason || "image_provider_needs_review", "当前渠道尚未配置可用的独立蒙版编辑方式，请联系管理员。", Boolean(sources.currentSceneBaselineId), ecommerceExecution, {
+                await pauseForReview(ecommerceExecution.reason || "image_provider_needs_review", "本次需要精确保护选区外内容，请切换到支持独立蒙版编辑的渠道。", Boolean(sources.currentSceneBaselineId), ecommerceExecution, {
                     ...planningEvidence(),
                     plan: planning.plan,
                 });
@@ -896,7 +936,7 @@ async function executeEcommerceTasks(run: AgentRun, task: import("./agent-run-st
                           count,
                           ecommerceExecution: compiled?.execution,
                           status: "failed" as const,
-                          error: `所选图片模型 ${model} 不支持本轮编辑所需的执行方式`,
+                          error: compiled ? `所选图片模型 ${model} 的渠道不支持独立蒙版编辑` : `所选图片模型 ${model} 没有可处理本次参考图的渠道`,
                           taskId: undefined,
                           taskIds: [],
                           childTasks: [],

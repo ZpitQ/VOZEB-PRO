@@ -188,6 +188,36 @@ test.afterEach(async ({ request }) => {
     pausedRunForCleanup = undefined;
 });
 
+test("image-family:后台保存手动家族并恢复自动识别", async ({ page, request }) => {
+    await page.goto("/admin?section=channels", { waitUntil: "domcontentloaded" });
+    const loadedChannel = page.getByRole("tabpanel", { name: "渠道管理" }).getByRole("cell").first();
+    await expect(loadedChannel).toBeVisible();
+    const openEditor = async () => {
+        await page.getByRole("tab", { name: "逻辑模型", exact: true }).click();
+        await page.getByText("ID：e2e-ecommerce-image", { exact: true }).locator("../..").locator("..").getByRole("button", { name: "路由设置" }).click();
+    };
+    const save = async (label: string) => {
+        await page.getByRole("combobox", { name: "生图模型家族" }).click();
+        await page.locator(".ant-select-item-option-content").filter({ hasText: label }).click();
+        await page.getByRole("button", { name: "应用修改" }).click();
+        const response = page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api/admin/settings");
+        await page.getByRole("button", { name: "保存模型渠道配置" }).click();
+        expect((await response).ok()).toBe(true);
+        const settings = (await (await request.get("/api/admin/settings")).json()).settings;
+        return settings.logicalModels.find((model: { id: string }) => model.id === "e2e-ecommerce-image").imageFamily;
+    };
+    await openEditor();
+    expect(await save("Nano Banana")).toBe("banana");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(loadedChannel).toBeVisible();
+    await page.getByRole("tab", { name: "电商流程", exact: true }).click();
+    await expect(page.getByText(/Nano Banana（手动指定/).first()).toBeVisible();
+    await openEditor();
+    expect(await save("自动识别（推荐）")).toBeUndefined();
+    await page.getByRole("tab", { name: "电商流程", exact: true }).click();
+    await expect(page.getByText(/GPT Image（上游名称/).first()).toBeVisible();
+});
+
 test("optional-quality-toggle:后台双向保存立即回读并刷新保持", async ({ page, request }) => {
     await request.patch("/api/admin/settings", { data: { ecommerceVisualQualityCheckEnabled: false } });
     await page.goto("/admin?section=channels", { waitUntil: "domcontentloaded" });
@@ -501,8 +531,13 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
     });
 }
 
-for (const upstream of ["nano-banana-2", "gpt-image-2.6-sunburst"]) {
-    test(`${upstream === "nano-banana-2" ? "nano" : "sunburst"}-full-image:完整商品参考通过真实HTTP直接生成且不带蒙版`, async ({ page, request }) => {
+for (const [name, upstream] of [
+    ["nano", "nano-banana-2"],
+    ["sunburst", "gpt-image-2.6-sunburst"],
+    ["flash", "gemini-3.1-flash-image"],
+    ["banana3", "gemini-nano-banana-3"],
+] as const) {
+    test(`${name}-full-image:完整商品参考通过真实HTTP直接生成且不带蒙版`, async ({ page, request }) => {
         const settings = e2eSettingsPatch();
         for (const channel of settings.systemChannels) {
             channel.models = [...channel.models, upstream];

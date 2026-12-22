@@ -635,6 +635,27 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run?.failure).toBeUndefined();
     }
 
+    it("resumes an unsubmitted legacy compiler checkpoint with the original plan and binding", async () => {
+        await runSelectedScene({ complete: true });
+        const { ecommerceSnapshot, tasks } = mocks.run!;
+        const route = ecommerceSnapshot!.modelRouteSnapshots!.image_generation!;
+        mocks.run = runFixture({
+            surface: "chat",
+            projectId: undefined,
+            status: "planning",
+            prompt: "把画面改成冬日阳光，其他内容保持不变",
+            requestedModelIds: ["image-model"],
+            referencedAssetIds: ["asset-scene"],
+            ecommerceSnapshot: { ...ecommerceSnapshot!, modelRouteSnapshots: { ...ecommerceSnapshot!.modelRouteSnapshots, image_generation: { ...route, imageStrategy: undefined } }, fallback: { reason: "unsupported_image_provider_profile" } },
+            tasks: [{ ...tasks[0], status: "needs_review", attempts: 0, taskId: undefined, taskIds: [], childTasks: [], ecommerceExecution: undefined }],
+        });
+        mocks.fetchInternalApi.mockClear();
+        await executeAndReview(mocks.run, "http://localhost", "session=test");
+        expect(mocks.run).toMatchObject({ status: "completed", tasks: [{ ecommerceExecution: { modelSnapshot: { upstreamModel: route.upstreamModel, imageStrategy: { family: "gpt" } } } }] });
+        expect(mocks.fetchInternalApi.mock.calls.filter(([url, init]) => url.endsWith("/api/image-tasks") && init?.method === "POST")).toHaveLength(1);
+        expect(mocks.planEcommerceEdit).toHaveBeenCalledOnce();
+    });
+
     it("executes every explicitly selected model for a scene image reference", async () => {
         await runSelectedScene({ multipleModels: true });
         expect(mocks.run?.tasks.map((task) => task.model)).toEqual(["image-model", "image-model-two"]);
@@ -665,11 +686,11 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run?.status).toBe("completed");
     });
 
-    it("delivers a supported selected model while retaining an unsupported model failure", async () => {
+    it("delivers both the known model and the compatible alias in a multi-model request", async () => {
         await runSelectedScene({ multipleModels: true, unsupportedModel: true, complete: true });
         expect(mocks.run?.tasks.map((task) => [task.model, task.status])).toEqual([
             ["image-model", "completed"],
-            ["image-model-two", "failed"],
+            ["image-model-two", "completed"],
         ]);
         expect(mocks.run?.status).toBe("completed");
     });
