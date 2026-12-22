@@ -169,7 +169,7 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
         const context = before + mention[0] + after;
         // A later protection clause for the already explicit target adds no new
         // reference purpose and must not erase that target's binding.
-        if (bindings.get(assetId)?.purposes.includes("edit_target") && isProductAttributeProtection(before, after)) continue;
+        if (bindings.get(assetId)?.purposes.includes("edit_target") && (isProductAttributeProtection(before, after) || /^(?:请\s*)?(?:保持|保留|维持)\s*$/.test(before.trimStart()))) continue;
         const excluded = /(?:不要|别|禁止|不得)\s*(?:修改|改变|变更|编辑)\s*$/.test(before) && !/^\s*(?:的)?(?:商品|产品|主体|颜色|材质|结构|比例|轮廓|细节)/.test(after);
         if (excluded) {
             excludedTargetIds.push(assetId);
@@ -181,8 +181,11 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
         }
 
         const purposes: EcommerceReferencePurpose[] = [];
+        const namedBase = /^(?:请\s*)?以\s*$/.test(before.trimStart()) && /^\s*为\s*底图\s*$/.test(after);
         const targetCue =
-            /(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘|指定|需要保留|把|将)\s*(?:这张图|该图)?\s*$/.test(before) || /^(?:这张图|该图)?\s*(?:进行)?(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘)|^为主体(?:生成|编辑)|^作为主体/.test(after);
+            namedBase ||
+            /(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘|指定|需要保留|把|将)\s*(?:这张图|该图)?\s*$/.test(before) ||
+            /^(?:这张图|该图)?\s*(?:进行)?(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘)|^为主体(?:生成|编辑)|^作为主体/.test(after);
         const referenceCue = /(?:参考|参照|借鉴|示例|样图)\s*$/.test(before) || (!targetCue && /^(?:的|为|作为|用作)?[^，,。；;\n]*(?:参考|参考图|参考样式|风格|光线|灯光|构图|氛围|样图)/.test(after));
         // Image aliases name the source; they do not authorize a visual facet.
         // A target's desired lighting/style is an edit, not a reference use.

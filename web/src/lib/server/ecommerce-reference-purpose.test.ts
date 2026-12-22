@@ -248,6 +248,17 @@ describe("ecommerce reference purpose preparation", () => {
         expect(decision.bindings[1]).toMatchObject({ assetId: "b", purposes: ["edit_target", "product_identity"] });
     });
 
+    it("recognizes the explicit base in a lighting-only edit with preservation clauses", () => {
+        const input = planning("以图片1为底图，只参考图片2的光线。把图片1斑驳的直射光改为柔和均匀的窗光。保持图片1的柜子、中门开合、三个把手、窗户和机位。");
+        const target = reference("a", "interior_scene");
+        target.sceneFacts = { space: "furnished room", composition: "front", lighting: "dappled sunlight" };
+        const light = reference("b", "interior_scene");
+        light.cues = [{ id: "light", facet: "lighting", description: "左侧柔和窗光", confidence: "high" }];
+        const decision = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [target, light]) });
+        expect(decision).toMatchObject({ state: "resolved", editTargetId: "a", currentSceneBaselineId: "a", appliedCues: [{ assetId: "b", purpose: "lighting", cueIds: ["light"] }] });
+        expect(decision.bindings.find(({ assetId }) => assetId === "b")?.purposes).toEqual(["lighting"]);
+    });
+
     it("does not resolve an unbound pronoun to one of several mentioned images", () => {
         const input = planning("图片1和图片2，不要修改它，只参考它的光线");
         const decision = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [reference("a"), reference("b")]) });
