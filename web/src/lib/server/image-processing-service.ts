@@ -1,3 +1,4 @@
+import { sceneBrushAlpha, validSceneBrush, type SceneBrush, type SceneCoverage } from "../image-processing/scene-brush";
 import { isFullImageEcommerceExecution } from "./ecommerce-image-compiler";
 import { imageProcessingFailureIdentity, imageProcessingPauseMessage, type ClosedImageProcessingFailure } from "./image-processing-failure";
 import { repairAgentImageProcessingPause } from "./agent-run-image-processing-projection";
@@ -49,7 +50,7 @@ import type {
     SceneProtectionEvidence,
     SceneProtectionSnapshot,
 } from "@/lib/image-processing/contracts";
-import { validPixelRectangle } from "@/lib/image-processing/protection-masks";
+import { sceneCoverage, validPixelRectangle } from "@/lib/image-processing/protection-masks";
 import { imageMimeType, orientedDimensions } from "@/lib/image-processing/generated-image";
 import { imageProcessingResourceConfig } from "@/lib/image-processing/resource-config";
 import { decideImageProcessingAdmission, estimateImageProcessingMemory, type EncodedImageProcessingInput, type ImageProcessingResourceFacts } from "@/lib/image-processing/resource-model";
@@ -133,6 +134,8 @@ export type ImageProcessingMediaReference = {
 export type StoredImageProcessingArtifact = Omit<ImageProcessingArtifact, "path"> & { storageKey: string };
 export type ImageProcessingManifest = Omit<ImageProcessingResult, "metrics" | "artifacts"> & { artifacts: StoredImageProcessingArtifact[] };
 export type SceneSelectionReceipt = {
+    brush?: SceneBrush;
+    coverage?: SceneCoverage;
     version: "scene-selection-receipt.v1";
     parentTaskId: string;
     baseline: { assetId: string; assetVersion: string; sha256: string; bytes: number; width: number; height: number };
@@ -2244,7 +2247,7 @@ export function assertResultModeEvidence(options: ImageProcessingResultOptions, 
             BigInt(2) * (cross < BigInt(0) ? -cross : cross) >= BigInt(size.width) + BigInt(size.height) ||
             nativeDigest !== native.sha256 ||
             compositeDigest !== artifact.sha256 ||
-            outsidePixels !== size.width * size.height - region.width * region.height ||
+            outsidePixels !== size.width * size.height - (options.protection.coverage?.allowedPixels ?? region.width * region.height) ||
             compositeOutsideChangedPixels !== 0 ||
             !Number.isSafeInteger(mappedOutsideChangedPixels) ||
             mappedOutsideChangedPixels < 0 ||
@@ -2468,6 +2471,7 @@ function assertProtectionCompletion(stage: ImageProcessingStageState, input: Com
             protection.maskSize.height !== size.height ||
             protection.maskDigest !== mask.sha256 ||
             protection.confirmation !== undefined ||
+            !isDeepStrictEqual(protection.coverage, options.coverage) ||
             JSON.stringify(rectangleIdentity(protection.targetRegion)) !== JSON.stringify(rectangleIdentity(options.region)) ||
             JSON.stringify(protection.semantics) !== JSON.stringify(options.semantics) ||
             protection.selectionSource !== options.selectionSource
@@ -2612,6 +2616,13 @@ function sceneProtectionIdentity(protection: SceneProtectionSnapshot) {
         [protection.maskSize.width, protection.maskSize.height],
         protection.maskDigest,
         rectangleIdentity(protection.targetRegion),
+        ...(protection.coverage
+            ? [
+                  protection.coverage.digest,
+                  protection.coverage.allowedPixels,
+                  ...(protection.coverage.colorOnly ? ["colorOnly"] : protection.coverage.textureOnly ? [protection.coverage.textureOnly === true ? "textureOnly" : protection.coverage.textureOnly] : []),
+              ]
+            : []),
         protection.semantics,
         protection.selectionSource,
         protection.confirmation && [protection.confirmation.actorUserId, protection.confirmation.confirmedAt],
@@ -3372,6 +3383,9 @@ export function ecommerceSceneSelectionReceiptState(run: AgentRun) {
         source.width !== receipt.baseline.width ||
         source.height !== receipt.baseline.height ||
         !validPixelRectangle(receipt.region, receipt.baseline) ||
+        (receipt.brush !== undefined
+            ? !validSceneBrush(receipt.brush, receipt.baseline) || !receipt.coverage?.allowedPixels || !isDeepStrictEqual(sceneCoverage(sceneBrushAlpha(receipt.region, receipt.brush), receipt.brush), receipt.coverage)
+            : receipt.coverage !== undefined) ||
         receipt.region.width * receipt.region.height === receipt.baseline.width * receipt.baseline.height ||
         !isDeepStrictEqual(receipt.semantics, plan.delta.requestedChanges) ||
         plan.canvas?.mode !== "exact" ||
@@ -3384,7 +3398,13 @@ export function ecommerceSceneSelectionReceiptState(run: AgentRun) {
 
 export function ecommerceSceneProtectionOptions(state: NonNullable<ReturnType<typeof ecommerceSceneSelectionReceiptState>>): Extract<ImageProcessingProtectionOptions, { mode: "scene_selection" }> {
     const { receipt, task } = state;
-    const options: Extract<ImageProcessingProtectionOptions, { mode: "scene_selection" }> = { mode: "scene_selection", region: receipt.region, semantics: receipt.semantics, selectionSource: "user_selection" };
+    const options: Extract<ImageProcessingProtectionOptions, { mode: "scene_selection" }> = {
+        mode: "scene_selection",
+        region: receipt.region,
+        ...(receipt.brush ? { brush: receipt.brush, coverage: receipt.coverage } : {}),
+        semantics: receipt.semantics,
+        selectionSource: "user_selection",
+    };
     if (resolveResultSize(task.quality, "1:1") === resolveResultSize("4k", "1:1")) options.freezeEnhancementBaseline = true;
     return options;
 }
@@ -3471,6 +3491,7 @@ export async function readCompletedEcommerceSceneProtection(run: AgentRun, compl
         !isDeepStrictEqual(scene.maskSize, scene.sourceSize) ||
         scene.maskDigest !== mask.sha256 ||
         !isDeepStrictEqual(scene.targetRegion, receipt.region) ||
+        !isDeepStrictEqual(scene.coverage, receipt.coverage) ||
         !isDeepStrictEqual(scene.semantics, receipt.semantics) ||
         scene.selectionSource !== "user_selection" ||
         scene.maskSemantics !== "alpha_zero_edit" ||
@@ -4344,7 +4365,17 @@ function protectionOptionsIdentity(options: ImageProcessingProtectionOptions) {
             ...(options.sourceFraming ? [options.sourceFraming] : []),
             ...(options.generationInput ? [[options.generationInput.bounds.width, options.generationInput.bounds.height, options.generationInput.quality]] : []),
         ];
-    if (options.mode === "scene_selection") return [options.mode, rectangleIdentity(options.region), options.semantics, options.selectionSource, Boolean(options.freezeEnhancementBaseline)];
+    if (options.mode === "scene_selection")
+        return [
+            options.mode,
+            rectangleIdentity(options.region),
+            options.semantics,
+            options.selectionSource,
+            Boolean(options.freezeEnhancementBaseline),
+            ...(options.coverage
+                ? [options.coverage.digest, options.coverage.allowedPixels, ...(options.coverage.colorOnly ? ["colorOnly"] : options.coverage.textureOnly ? [options.coverage.textureOnly === true ? "textureOnly" : options.coverage.textureOnly] : [])]
+                : []),
+        ];
     const baseline = options.freezeEnhancementBaseline;
     return [options.mode, rectangleIdentity(options.targetRegion), options.protectedRectangles.map(rectangleIdentity), baseline ? [baseline.productAnchorId, baseline.productCore.map(rectangleIdentity)] : null];
 }

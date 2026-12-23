@@ -11,6 +11,7 @@ import type {
     SceneProtectionEvidence,
     SceneProtectionSnapshot,
 } from "@/lib/image-processing/contracts";
+import { validTextureMode } from "@/lib/image-processing/scene-brush";
 import { completeImageProcessingTask, ImageProcessingInputError, type CompleteImageProcessingInput, type StoredImageProcessingArtifact } from "@/lib/server/image-processing-service";
 import { isAuthorizedWorkerRequest, isWorkerTokenConfigured } from "@/lib/server/maintenance-auth";
 
@@ -235,6 +236,7 @@ function sceneResultEvidenceInput(value: unknown): SceneProtectionEvidence {
         "maskSize",
         "maskDigest",
         "targetRegion",
+        "coverage",
         "semantics",
         "selectionSource",
         "maskSemantics",
@@ -288,10 +290,14 @@ function rectangleInput(value: unknown): ImageProcessingRectangle {
 }
 
 function sceneProtectionInput(value: unknown): SceneProtectionSnapshot {
-    const protection = fields(value, ["version", "sourceAssetId", "sourceSize", "sourceDigest", "maskSize", "maskDigest", "targetRegion", "semantics", "selectionSource", "maskSemantics", "method"]);
+    const protection = fields(value, ["version", "sourceAssetId", "sourceSize", "sourceDigest", "maskSize", "maskDigest", "targetRegion", "coverage", "semantics", "selectionSource", "maskSemantics", "method"]);
+    const coverage = protection.coverage === undefined ? undefined : fields(protection.coverage, ["digest", "allowedPixels", "colorOnly", "textureOnly"]);
+    const textureOnly = coverage?.textureOnly;
     if (
         protection.version !== "scene-edit-protection.v1" ||
         protection.selectionSource !== "user_selection" ||
+        (textureOnly !== undefined && (!validTextureMode(textureOnly) || coverage?.colorOnly !== undefined)) ||
+        (coverage?.colorOnly !== undefined && coverage.colorOnly !== true) ||
         protection.maskSemantics !== "alpha_zero_edit" ||
         protection.method !== "source_pixels_copy" ||
         !Array.isArray(protection.semantics) ||
@@ -306,6 +312,15 @@ function sceneProtectionInput(value: unknown): SceneProtectionSnapshot {
         maskSize: sizeInput(protection.maskSize),
         maskDigest: sha256(protection.maskDigest),
         targetRegion: rectangleInput(protection.targetRegion),
+        ...(coverage
+            ? {
+                  coverage: {
+                      ...(coverage.colorOnly ? { colorOnly: true as const } : textureOnly ? { textureOnly } : {}),
+                      digest: sha256(coverage.digest),
+                      allowedPixels: integer(coverage.allowedPixels, 1),
+                  },
+              }
+            : {}),
         semantics: protection.semantics.map(text),
         selectionSource: "user_selection",
         maskSemantics: "alpha_zero_edit",

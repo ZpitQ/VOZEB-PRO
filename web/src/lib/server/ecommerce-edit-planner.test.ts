@@ -82,6 +82,20 @@ describe("ecommerce edit planner", () => {
         expect(result?.photography).toBeUndefined();
         expect(result?.delta.requestedChanges).toContain(input.planningInput.userRequest);
     });
+    it("keeps the visible extent of an isolated detail cut by the frame in v7", () => {
+        const { input, analysis, plan } = productPurposeFixture("参考图片1的风格，把图片2的边柜放入客厅");
+        const product = analysis.references.find((reference) => reference.assetId === "product")!;
+        product.contentType = "product_detail";
+        product.productCore = { x: 0.2, y: 0.15, width: 0.8, height: 0.7 };
+        expect(normalizePlannedEdit(plan, input, analysis, "planner-model")?.preserve.sourceFraming).toBe("visible_extent");
+    });
+    it.each(["调整机位到侧面", "增加一扇柜门"])("does not freeze a cropped detail against an explicit change: %s", (instruction) => {
+        const { input, analysis, plan } = productPurposeFixture(`参考图片1的风格，把图片2的边柜放入客厅，${instruction}`);
+        const product = analysis.references.find((reference) => reference.assetId === "product")!;
+        product.contentType = "product_detail";
+        product.productCore = { x: 0.2, y: 0.15, width: 0.8, height: 0.7 };
+        expect(normalizePlannedEdit(plan, input, analysis, "planner-model")?.preserve.sourceFraming).toBeUndefined();
+    });
     it("keeps a product detail as a semantic reference without forcing its original framing", () => {
         const { input, analysis, plan } = productPurposeFixture("参考图片1风格，修改图片2背景");
         analysis.references.find((reference) => reference.assetId === "product")!.contentType = "product_detail";

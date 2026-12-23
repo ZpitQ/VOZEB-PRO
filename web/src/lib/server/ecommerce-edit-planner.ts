@@ -275,10 +275,15 @@ export function normalizePlannedEdit(value: unknown, input: EcommerceEditPlannin
     if (canvas) canonicalPlan.canvas = canvas;
     delete canonicalPlan.preserve.sourceFraming;
     const product = visualAnalysis.analysisVersion === "ecommerce-visual-analysis.v4" ? visualAnalysis.references.find((reference) => reference.assetId === canonicalPlan.source.productAnchorId) : undefined;
+    const core = product?.productCore;
+    const touchesFrame = core && (core.x === 0 || core.y === 0 || core.x + core.width >= 1 || core.y + core.height >= 1);
     if (
         canonicalPlan.operation === "product_to_scene" &&
-        canonicalPlan.strategy === "strict_product" &&
+        (canonicalPlan.strategy === "strict_product" || (canonicalPlan.strategy === "full_image" && !canonicalPlan.continuity.parentResultId && touchesFrame)) &&
         product?.contentType === "product_detail" &&
+        !sceneEditChangeInstructions(input.planningInput.userRequest).some(
+            (instruction) => sceneCompositionChange(instruction) || /(?:^|请|需要|要求|并|再)(?:新增|增加|删除|去掉|移除|补全|改变|调整).*(?:结构|柜门|把手|腿|抽屉|隔板|靠背|扶手|桌面|柜体)/.test(instruction.trim()),
+        ) &&
         product.confidence === "high" &&
         product.productFacts &&
         product.visualEvidence.isolatedSubject &&

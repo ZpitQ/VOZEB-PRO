@@ -1,3 +1,4 @@
+import { strictMaskIntent } from "@/lib/ecommerce-tools";
 import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { getAuthSettings } from "@/lib/auth/store";
@@ -47,7 +48,7 @@ import {
 import { prepareEcommerceReferences, verifyPreparedEcommerceReferenceSource, type PreparedEcommerceReference } from "./ecommerce-reference-preparation";
 import { prepareEcommerceFullImageTask, prepareEcommerceProtectionTask, prepareEcommerceSceneProtectionTask } from "./ecommerce-protection-preparation";
 import { planEcommerceEdit } from "./ecommerce-edit-planner";
-import { ECOMMERCE_EDIT_PLAN_V7_VERSION, ecommerceImagePreferences, resolveEcommerceCanvasConstraint } from "./ecommerce-edit-plan";
+import { ECOMMERCE_EDIT_PLAN_V6_VERSION, ECOMMERCE_EDIT_PLAN_V7_VERSION, ecommerceImagePreferences, resolveEcommerceCanvasConstraint } from "./ecommerce-edit-plan";
 import { classifyReferenceRoles, resolveDualBaseline, resolveSourcesFromEcommerceReferenceDecision, toLegacyEcommerceVisualAnalysis, type EcommerceSources } from "./ecommerce-reference-roles";
 import { analyzeEcommerceReferences, EcommerceVisualAnalysisError, type EcommerceVisualAnalysis, type EcommerceVisualAnalysisV4 } from "./ecommerce-visual-analysis";
 import { ecommerceReferenceReviewMessage, resolveEcommerceReferenceDecision } from "./ecommerce-reference-purpose";
@@ -316,7 +317,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     ...(referenceCheckpoint ? { referenceCheckpoint } : {}),
                     processing,
                     compilerVersion: ecommerceExecution?.compilerVersion || (planningEvidence.plan?.operation === "scene_edit" ? "scene-edit-needs-review.v1" : "strict-product.v1"),
-                    fallback: { reason },
+                    fallback: reason === "scene_selection_required" ? { reason, confirmSelection: true } : { reason },
                     createdAt: Date.now(),
                 });
                 await updateAgentRunById(
@@ -629,10 +630,30 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             );
             const planningCompletedAt = Date.now();
             planningTimings.planningCompletedAt = planningCompletedAt;
-            const canvas = resolveEcommerceCanvasConstraint({ ...canvasInput, operation: planning.plan.operation, strategy: planning.plan.strategy });
+            // Only the user's request can opt into the confirmed scene-mask contract.
+            const strict = claimed.surface === "chat" && strictMaskIntent(claimed.prompt) === true;
+            if (strict && (planning.plan.operation !== "scene_edit" || !purposeDecision || (claimed.requestedModelIds?.length || 0) > 1)) {
+                await pauseForReview("image_provider_needs_review", "严格蒙版需要一张场景底图和一个生图模型，请调整后重新发送。", true, undefined, planningEvidence());
+                return;
+            }
+            const canvas = resolveEcommerceCanvasConstraint({ ...canvasInput, operation: planning.plan.operation, strategy: strict ? "integrated_scene" : planning.plan.strategy });
+            if (strict && (canvas?.mode !== "exact" || canvas.size.width !== baseline.sourceSize.width || canvas.size.height !== baseline.sourceSize.height)) {
+                await pauseForReview("canvas_baseline_unavailable", "严格蒙版需要保持原图尺寸，请取消自定义画幅或指定保持原尺寸。", true, undefined, planningEvidence());
+                return;
+            }
+            if (strict) {
+                const subject = analysis.references.find((reference) => reference.assetId === planning.plan.source.currentSceneBaselineId && reference.confidence === "high")?.productFacts;
+                if (subject) planning.plan.delta.requestedChanges.push(`底图中${subject.identity}的原始轮廓：${subject.outline}；原视角：${subject.view}。除明确要求的变化外，按此轮廓还原，轮廓与矩形选区之间仍是原背景，不要用目标材质填满整个选区。`);
+            }
             planning.plan = {
                 ...planning.plan,
-                planVersion: ECOMMERCE_EDIT_PLAN_V7_VERSION,
+                ...(strict
+                    ? {
+                          planVersion: ECOMMERCE_EDIT_PLAN_V6_VERSION,
+                          strategy: "integrated_scene",
+                          protection: { scope: "local", preserveOutsideMask: true, allowLightingChange: false, protectedObjectIds: [] },
+                      }
+                    : { planVersion: ECOMMERCE_EDIT_PLAN_V7_VERSION }),
                 ...(canvas ? { canvas } : {}),
                 ...(planningInput.selectedSkills?.length ? { selectedSkills: planningInput.selectedSkills } : {}),
             };
@@ -652,6 +673,16 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 await pauseForReview(ecommerceExecution.reason || "image_provider_needs_review", "本次需要精确保护选区外内容，请切换到支持独立蒙版编辑的渠道。", Boolean(sources.currentSceneBaselineId), ecommerceExecution, {
                     ...planningEvidence(),
                     plan: planning.plan,
+                });
+                return;
+            }
+            if (strict) {
+                const evidence = planningEvidence();
+                await pauseForReview("scene_selection_required", "请框选允许修改的区域，选区外将保留原图像素。", true, ecommerceExecution, {
+                    ...evidence,
+                    plan: planning.plan,
+                    modelRoles: planning.plan.modelRoles,
+                    modelRouteSnapshots: { ...evidence.modelRouteSnapshots, edit_planning: editPlanningRouteSnapshot },
                 });
                 return;
             }

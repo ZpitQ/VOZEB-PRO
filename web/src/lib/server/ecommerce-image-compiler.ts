@@ -1,3 +1,4 @@
+import { ECOMMERCE_IMAGE_SKILL } from "./agent-skills/ecommerce-image";
 import { parseProductTransfer } from "./ecommerce-reference-purpose";
 import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
@@ -93,17 +94,24 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
                     ? "ecommerce-nano-banana-2.v2"
                     : "ecommerce-nano-banana-2.v1";
     const canvas = plan.canvas ? { ...plan.canvas, size: { ...plan.canvas.size } } : undefined;
+    // The stock skill includes planner routing and CLI instructions. Keep custom skill text intact.
+    const directions = plan.selectedSkills?.map((skill) =>
+        skill.id === ECOMMERCE_IMAGE_SKILL.id && skill.instructions === ECOMMERCE_IMAGE_SKILL.instructions ? "按本轮用途制作商业摄影成片。忠实呈现商品材质、轮廓、品牌标识与包装文字，仅改变用户指定的属性。" : skill.instructions,
+    );
     const prompt = [
         profile.compilerFamily === "openai-image-2.5" ? compileOpenAiPrompt(plan, referenceRoles) : compileNanoBananaPrompt(plan, referenceRoles),
         ...newScenePhotography(plan),
+        ...(plan.protection?.scope === "local" && plan.protection.preserveOutsideMask
+            ? ["选区只限定可编辑范围，不是重新构图的画框。沿用原图跨边界的轮廓交点、杆件中心线、接头与前后遮挡，框内外连续对齐。仅改色或换表面材质时，保持原轮廓、尺寸、位置和连接件不动。"]
+            : []),
         ...compilePhotography(plan, profile.compilerFamily === "nano-banana-2"),
-        ...(plan.selectedSkills?.length ? [`执行本轮明确选择的 Skill，且不得突破上述参考用途和保护约束：\n${plan.selectedSkills.map((skill) => skill.instructions).join("\n\n")}`] : []),
+        ...(directions?.length ? [`在上述参考用途和保护范围内完成以下视觉要求：\n${directions.join("\n\n")}`] : []),
         ...(plan.preserve.sourceFraming === "visible_extent" ? ["取景保护：保留原照片已可见的商品范围、拍摄角度与边缘截断，不得补全画面外的商品结构，不得新增或删除可见部件，不得拉伸或再次裁切商品。"] : []),
         ...(canvas
             ? [
                   plan.strategy === "full_image"
-                      ? `画布硬约束：${ecommerceCanvasSize(canvas)}（${canvas.mode}）；尺寸以此约束为准，按本轮要求调整视角与内容。`
-                      : `画布硬约束：${ecommerceCanvasSize(canvas)}（${canvas.mode}）；${canvas.allowReframe ? "只按此尺寸或比例执行" : "保持原机位和构图，不得裁切、补边或改变画幅"}。尺寸以此约束为准。`,
+                      ? `画布硬约束：${ecommerceCanvasSize(canvas)}（${canvas.mode === "exact" ? "固定尺寸" : "宽高比"}）；尺寸以此约束为准，按本轮要求调整视角与内容。`
+                      : `画布硬约束：${ecommerceCanvasSize(canvas)}（${canvas.mode === "exact" ? "固定尺寸" : "宽高比"}）；${canvas.allowReframe ? "只按此尺寸或比例执行" : "保持原机位和构图，不得裁切、补边或改变画幅"}。尺寸以此约束为准。`,
               ]
             : []),
     ].join("\n");
@@ -138,7 +146,15 @@ function productSceneReferences(plan: EcommerceEditPlan) {
 function newScenePhotography(plan: EcommerceEditPlan): string[] {
     if (plan.operation !== "product_to_scene" || plan.continuity.parentResultId) return [];
     const change = plan.delta.requestedChanges.join(" ");
-    if (/白底|白色背景|纯色背景|透明背景|white background|transparent background/i.test(change)) return ["按指定背景交付，保持轮廓与边缘干净，不添加陈设、道具或地平线。"];
+    const clauses = plan.delta.requestedChanges[0].split(/[，。；,;！!\n]|但是|而是/).map((value) => value.trim());
+    const studio = clauses.some(
+        (clause) =>
+            !/不要|不需要|不保留|避免|去掉|移除|仅供参考|without|do not|remove/i.test(clause) &&
+            /(?:^|放到|放在|置于|换成|改成|换为|改为|输出|交付|生成|保留|使用|采用|背景为|\b(?:on|to|with|against)\s+)(?:一张|纯|a |pure )*(?:白底|白色背景|纯色背景|透明背景|white background|transparent background)(?![^，。]*(?:放入|置于|融入|放在|移到|放到|换成|改为|来源|原图|参考|into\b))/i.test(
+                clause,
+            ),
+    );
+    if (studio) return ["按指定背景交付，保持轮廓与边缘干净，不添加陈设、道具或地平线。"];
     if (
         !/(?:放入|置于|融入|放在|摆放|放到|布置|换成|改成|生成|创建|打造|搭建|更换|新增|移到|place|stage|create|render|put|set)[^，。；,;\n]*(?:场景|室内|房间|客厅|卧室|餐厅|书房|厨房|玄关|阳台|浴室|户外|庭院|空间|环境|背景|room|scene|interior|kitchen|outdoor|patio|garden)/i.test(
             change,
@@ -146,6 +162,7 @@ function newScenePhotography(plan: EcommerceEditPlan): string[] {
     )
         return [];
     return [
+        "去除原底色、轮廓白边和原背景投影，按新环境重建接触阴影。除明确要求改变的部分外，保持商品可见部件的位置、数量、开合和连接关系。接缝、阴影、木纹和装饰线不算独立部件，不推断遮挡处的隔板。",
         "新场景摄影服从本轮构图和已授权参考。按实际支撑面、接触点、遮挡和统一透视安排尺度、主体占比与留白，避免悬浮、穿插和意外裁切。主光方向、白平衡、接触阴影与环境反射一致，避免高光溢出或暗部糊黑。",
         "仅按可见材质表现真实纹理尺度与光泽，保留硬质连接与受力关系，柔性表面自然垂坠，透光和反射随实际机位及光源变化。不补造材质、隐藏结构或额外道具。",
     ];
@@ -274,7 +291,7 @@ function shotInstructions(request: string) {
     const rules: string[] = [];
     if (/视角|机位|侧面|侧视|正面图|角度|俯视|仰视|°|\d+度/.test(request))
         rules.push("视角变化以商品正面为零点，‘再转’以当前机位为起点。左右指从正面观察时露出的对应侧面。小角度仅露出窄侧面。禁止镜像或平面旋转。保持非对称结构、物件身份和开合状态，随透视自然调整遮挡和反射。若只旋转指定物体，固定相机与其他物体。");
-    if (/软装|摆件|装饰|陈列|花瓶|花艺|餐具|抱枕|靠垫|墙饰|挂件|落地灯|布置|摆放|清空/.test(request))
+    if (/软装|摆件|装饰|陈列(?!密度)|花瓶|花艺|餐具|抱枕|靠垫|墙饰|挂件|落地灯|布置|摆放|清空/.test(request))
         rules.push(
             "按指定区域和真实支撑面陈列，保持接触、留白和高低层次，玻璃后物件有自然遮挡与反射，不悬浮穿透，不挡关键特征和开合路径。靠垫仅依托画面已有支撑，平面座垫上可平放，不新增靠背、扶手或其他支撑结构，保留可用座面，挂件贴墙，落地物品接地。要求保留原物时沿用具体物件，仅借风格时不照搬。移除或清空时不补放，仅修复遮挡和阴影。不得擅自新增物件或层板。",
         );
@@ -315,6 +332,21 @@ function compileFullImagePrompt(plan: EcommerceEditPlan, references: EcommerceCo
             }
             return `参考图${index + 1}${reversed ? "" : `（${use.alias || "历史参考"}）`}：${index === 0 ? role : transfer && index === productIndex ? "新商品身份、结构、材质及可见开合状态，以原图轮廓为准，不将软垫接缝或装饰线扩展为独立部件，不继承背景" : `仅参考${role}，不继承其他外观、背景或布景`}。`;
         }),
+        ...references.flatMap(({ assetId }, index) => {
+            const { purposes } = uses.get(assetId)!;
+            if (!purposes.length || !purposes.every((p) => p === "lighting" || p === "composition" || p === "style")) return [];
+            const cues = purposes.map((p) => (p === "lighting" ? "光向、光比和阴影关系（不继承色温）" : p === "composition" ? "主体占比、空间关系和留白" : "已选风格特征"));
+            return [`参考图${index + 1}只借用${cues.join("、")}，不复制其中商品、结构、数量、配件、材质或布景。本轮指定的色温和白平衡优先于参考图与风格预设。`];
+        }),
+        ...(/(?:^|使用|要求|采用|保持|改为|[，。；,;\s])(?:自然)?中性(?:光|白平衡|色温)/.test(request) ? ["全图采用中性白平衡，不套用暖黄滤镜；保留商品本身的暖木色和材质原色。"] : []),
+        ...(plan.operation === "product_to_scene" &&
+        !plan.continuity.parentResultId &&
+        references.slice(1).some(({ assetId }) => {
+            const { purposes } = uses.get(assetId)!;
+            return purposes.length > 0 && purposes.every((p) => p === "composition" || p === "lighting");
+        })
+            ? ["这是独立搭建的新空间，不是在辅助照片里替换商品。除本轮明确指定的陈设外，清空辅助图中的可移动物件及其投影；留白保持为空，用新空间的墙面转折、地面和明暗层次平衡画面，不沿用辅助图两侧摆件或窗景。"]
+            : []),
         ...(!transfer && !inherited && !(banana && plan.continuity.parentResultId) && plan.baseline.productFacts ? [`商品事实：${productFacts(plan)}。`] : []),
         ...(plan.baseline.sceneFacts ? [`底图场景（修改前）：${sceneFacts(plan)}。`] : []),
         ...(transfer

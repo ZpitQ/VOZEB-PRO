@@ -558,7 +558,7 @@ describe("executeAgentRun backend settings", () => {
             expect(mocks.planEcommerceEdit).toHaveBeenCalledWith(expect.objectContaining({ canvasInput: expect.objectContaining({ baselineSize: { width: 384, height: 216 } }) }), expect.anything(), expect.anything());
         }
     });
-    async function runSelectedScene(options: { multipleModels?: boolean; unsupportedModel?: boolean; skill?: boolean; skillCount?: number; local?: boolean; complete?: boolean; count?: number }) {
+    async function runSelectedScene(options: { prompt?: string; multipleModels?: boolean; unsupportedModel?: boolean; skill?: boolean; skillCount?: number; local?: boolean; complete?: boolean; count?: number }) {
         vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", "internal");
         const source = await sharp({ create: { width: 1200, height: 900, channels: 3, background: "#aaa" } })
             .png()
@@ -588,7 +588,7 @@ describe("executeAgentRun backend settings", () => {
         mocks.run = runFixture({
             surface: "chat",
             projectId: undefined,
-            prompt: options.local ? "只加柜面花瓶，保持机位和光照不变" : "把画面改成冬日阳光，其他内容保持不变",
+            prompt: options.prompt ?? (options.local ? "只加柜面花瓶，保持机位和光照不变" : "把画面改成冬日阳光，其他内容保持不变"),
             requestedModelIds: options.multipleModels ? ["image-model", "image-model-two"] : ["image-model"],
             selectedSkillIds: options.skill ? ["audit-image-skill"] : [],
             referencedAssetIds: ["asset-scene"],
@@ -600,7 +600,14 @@ describe("executeAgentRun backend settings", () => {
         const analysis = {
             ...legacy,
             analysisVersion: "ecommerce-visual-analysis.v4" as const,
-            references: legacy.references.map(({ role: _role, ...reference }) => ({ ...reference, contentType: "interior_scene" as const, visibleStructure: [], cues: [] })),
+            references: legacy.references.map(({ role: _role, ...reference }) => ({
+                ...reference,
+                confidence: "high" as const,
+                productFacts: { identity: "边柜", outline: "斜切柜角", view: "略俯视", color: "原色", material: "木", brandText: [] },
+                contentType: "interior_scene" as const,
+                visibleStructure: [],
+                cues: [],
+            })),
             purposeSuggestions: [],
             rawAnalysis: {},
             normalizationAudit: [],
@@ -693,6 +700,20 @@ describe("executeAgentRun backend settings", () => {
             ["image-model-two", "completed"],
         ]);
         expect(mocks.run?.status).toBe("completed");
+    });
+
+    it("does not pause a scene edit when the user declines strict masking", async () => {
+        await runSelectedScene({ prompt: "只加柜面花瓶，不要使用严格蒙版", complete: true });
+        expect(mocks.run?.status).toBe("completed");
+    });
+
+    it("waits for a confirmed mask before submitting an explicitly protected scene edit", async () => {
+        await runSelectedScene({ prompt: "只加柜面花瓶，严格保护选区外像素" });
+        expect(mocks.run).toMatchObject({
+            status: "paused",
+            tasks: [{ attempts: 0, ecommerceExecution: { prompt: expect.stringContaining("斜切柜角"), mask: { mode: "independent", required: true } } }],
+            ecommerceSnapshot: { fallback: { reason: "scene_selection_required", confirmSelection: true }, plan: { canvas: { mode: "exact" }, protection: { scope: "local", preserveOutsideMask: true } } },
+        });
     });
 
     it("retains Skill count and quality when submitting a semantic local scene edit without selection", async () => {

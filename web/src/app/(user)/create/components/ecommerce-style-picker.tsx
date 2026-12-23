@@ -5,7 +5,7 @@ import { createMyPrompt, deleteMyPrompt, listMyPrompts, updateMyPrompt } from "@
 
 const category = "电商风格预设";
 const fields = [
-    { label: "色调", choices: ["美式中性日光", "柔和暖光", "自然中性光"], override: /暖|冷光|日光|色温|光照|光线|色调|白平衡/ },
+    { label: "色调", choices: ["美式中性日光", "柔和暖光", "自然中性光"], override: /暖|冷光|中性光|日光|色温|光照|光线|色调|白平衡/ },
     { label: "环境材质", choices: ["自然木质", "哑光质感", "轻盈织物"], override: /材质|木质|织物|金属|石材/ },
     { label: "构图", choices: ["主体居中", "留白构图", "三分构图"], override: /视角|角度|机位|构图|居中|留白|透视|侧面|°/ },
     { label: "陈列密度", choices: ["少量点缀", "适度陈列", "丰富陈列"], override: /陈列|摆件|摆放|清空|留空|软装|不增加/ },

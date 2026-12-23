@@ -16,3 +16,23 @@ export const displays = ["保留环境陈列", "减少摆件", "清空商品表�
 export function roomPrompt(camera: string, display: string) {
     return `把@图片1的新商品放入@图片2的房间，完整替换原主体。仅以新商品确定结构、材质和比例，根据空间重新确定摆放位置、尺寸、接地阴影和前后遮挡，不保留旧商品或其配件。${camera}，${display}。`;
 }
+
+const declined = /(?:不要|不需要|不必|不用|无需|勿|别|取消|关闭|禁用|不)\s*(?:再|去)?(?:使用|用|启用|开启|打开|做|进行)?\s*$/u;
+
+export function strictMaskIntent(prompt: string) {
+    let enabled: boolean | undefined;
+    for (const match of prompt.matchAll(/严格保护选区外|严格蒙版/gu)) enabled = !declined.test(prompt.slice(0, match.index));
+    return enabled;
+}
+
+export function requestedImageCount(prompt: string) {
+    // 只读明确的出图指令，不把参考图编号、家具数量或逐模型数量当作总张数。
+    const text = prompt.normalize("NFKC");
+    let count: number | undefined;
+    for (const match of text.matchAll(/(?:生成|出图|输出|制作|绘制)\s*([0-9]+|[一二两三四五六七八九十])\s*张(?=图|照|效果图|渲染图|海报|成片|商品图|主图|白底图|场景图|详情图|即可|就好|[\s，,。；;！!、]|$)/gu)) {
+        const before = text.slice(0, match.index);
+        if (declined.test(before) || /(?:各|分别|每个模型|每款模型)\s*$/u.test(before)) continue;
+        count = /^[0-9]/.test(match[1]) ? Number(match[1]) : "一二三四五六七八九十".indexOf(match[1].replace("两", "二")) + 1;
+    }
+    return count;
+}

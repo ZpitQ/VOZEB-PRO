@@ -34,6 +34,7 @@
     --color-secondary: var(--secondary);
     --color-primary-foreground: var(--primary-foreground);
     --color-primary: var(--primary);
+    --color-edit-mask: var(--edit-mask);
     --color-popover-foreground: var(--popover-foreground);
     --color-popover: var(--popover);
     --color-card-foreground: var(--card-foreground);
@@ -45,6 +46,7 @@
 
 :root {
     --radius: 0.625rem;
+    --edit-mask: #008bd9;
     --border: #e5e8ec;
     --ring: oklch(0.708 0 0);
     --background: #fafbfc;

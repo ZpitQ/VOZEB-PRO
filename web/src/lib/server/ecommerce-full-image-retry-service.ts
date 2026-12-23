@@ -17,6 +17,7 @@ export async function retryEcommerceSceneSelectionAsFullImage(run: AgentRun) {
                 current.surface !== "chat" ||
                 !ecommerceSceneSelectionTask(current) ||
                 !snapshot?.plan ||
+                snapshot.fallback?.confirmSelection ||
                 !isDeepStrictEqual(current.tasks, run.tasks) ||
                 !isDeepStrictEqual(snapshot, run.ecommerceSnapshot) ||
                 !hasOnlyCompletedEcommerceReferencePrepares(current, context.persistedChildren)

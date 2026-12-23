@@ -12,6 +12,7 @@ import { CREATIVE_UPLOAD_MAX_BYTES, isCreativeUploadMimeType } from "@/lib/creat
 import type { CreateOverviewAsset } from "@/lib/create-workbench-overview";
 import type { CreativeAsset, CreativeGenerationPreferences, CreativeMessage } from "@/lib/creative-runtime-contract";
 import { creativeImageReferenceLimit, reconcileCreativeGenerationPreferences } from "@/lib/creative-model-capabilities";
+import { requestedImageCount, strictMaskIntent } from "@/lib/ecommerce-tools";
 import { cn } from "@/lib/utils";
 import { useCreativeAgentModels } from "@/hooks/use-creative-agent-options";
 import { listAgentSkills, type AgentSkillSummary } from "@/services/api/agent-skills";
@@ -68,12 +69,13 @@ export default function CreatePage() {
     const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
     const [smartPlanning, setSmartPlanning] = useState(true);
     const creationMode = "image" as const;
-    const [generationPreferences, setGenerationPreferences] = useState<CreativeGenerationPreferences>({ mode: "image" });
+    const [requestedPreferences, setRequestedPreferences] = useState<CreativeGenerationPreferences>({ mode: "image" });
     const [historyOpen, setHistoryOpen] = useState(false);
     const [assetsOpen, setAssetsOpen] = useState(false);
     const [awayFromLatest, setAwayFromLatest] = useState(false);
     const [composerExpanded, setComposerExpanded] = useState(true);
     const owner = usePublicSessionStore((state) => state.payload?.user?.id);
+    const [strictMask, setStrictMask] = useState(false);
     const [style, setStyle] = useState<StyleSelection>();
     const publicSettings = usePublicSessionStore((state) => state.payload?.settings);
     const siteTitle = resolveSiteTitle(publicSettings?.site?.title);
@@ -88,6 +90,8 @@ export default function CreatePage() {
     const selectedSkill = skills.find((skill) => skill.id === selectedSkillId);
     const modelOptions = useCreativeAgentModels();
     const selectedModels = modelOptions.filter((model) => selectedModelIds.includes(model.id));
+    // 多模型要求每个模型至少一张，临时下限不能写回用户的选择。
+    const generationPreferences = reconcileCreativeGenerationPreferences(requestedPreferences, selectedModels);
     const referenceLimit = creativeImageReferenceLimit(smartPlanning ? [] : selectedModels);
     const updatePrompt = useCallback((value: string) => {
         promptValueRef.current = value;
@@ -188,6 +192,7 @@ export default function CreatePage() {
         promptRevisionRef.current += 1;
         router.push(createConversationHref(id));
         setStyle(undefined);
+        setStrictMask(false);
         void openAgentConversation(id).catch((error) => {
             message.error(error instanceof Error ? error.message : "打开对话失败");
             router.replace("/create");
@@ -198,11 +203,13 @@ export default function CreatePage() {
         navigationConversationRef.current = undefined;
         promptRevisionRef.current += 1;
         setStyle(undefined);
+        setStrictMask(false);
         newAgentConversation();
         router.replace("/create");
     };
 
     const activeStyle = selectedSkillId === "ecommerce-image" && style && owner === style.owner && style.conversation === agent.conversationId ? style : undefined;
+    const maskEnabled = selectedSkillId === "ecommerce-image" && strictMask;
     const submit = async () => {
         if (!prompt.trim()) {
             message.warning("请先描述你的创作需求");
@@ -217,14 +224,29 @@ export default function CreatePage() {
             message.warning(`当前模型一次最多引用 ${referenceLimit} 张图片，请移除多余图片`);
             return;
         }
+        const count = requestedImageCount(prompt);
+        const actual = generationPreferences.image?.count ?? 1;
+        if (count !== undefined && count !== actual) {
+            message.warning(`提示词要求 ${count} 张，当前参数为 ${actual} 张。请调整生成参数或提示词后再发送。${selectedModels.length > count ? "每个模型至少生成一张，请减少所选模型。" : ""}`);
+            return;
+        }
+        const maskIntent = strictMaskIntent(prompt);
+        if ((maskEnabled || maskIntent) && selectedModels.length > 1) {
+            message.warning("严格蒙版仅支持单个生图模型，请减少所选模型后再发送。");
+            return;
+        }
+        if (maskEnabled && maskIntent === false) {
+            message.warning("提示词已取消严格蒙版，请关闭严格蒙版或修改提示词后再发送。");
+            return;
+        }
         const revision = ++promptRevisionRef.current;
         try {
             if (room && (agent.selectedAssetIds.length !== 2 || agent.selectedAssetIds[1] !== room || selectedSkillId !== "ecommerce-image")) {
                 message.warning("房间引用已变化，请取消套用后重新选择");
                 return;
             }
-            const requestText = styledRequest(prompt, activeStyle?.values);
-            const preferences = { ...generationPreferences, mode: "image" as const };
+            const requestText = styledRequest(maskEnabled ? `${prompt}\n严格保护选区外像素，保持原尺寸。` : prompt, activeStyle?.values);
+            const preferences = { ...generationPreferences, mode: "image" as const, ...(count !== undefined ? { image: { ...generationPreferences.image, count } } : {}) };
             const assetIds = agent.selectedAssets.filter((asset) => asset.type === "image").map((asset) => asset.id);
             if (
                 await agent.submit(requestText, {
@@ -240,6 +262,7 @@ export default function CreatePage() {
                     setRoom(undefined);
                     updatePrompt("");
                     setStyle(undefined);
+                    setStrictMask(false);
                     setSelectedSkillId(undefined);
                 }
             }
@@ -361,27 +384,20 @@ export default function CreatePage() {
     const selectSkill = (skill: AgentSkillSummary) => {
         promptRevisionRef.current += 1;
         setStyle(undefined);
+        setStrictMask(false);
         setSelectedSkillId(skill.id);
         window.requestAnimationFrame(() => inputRef.current?.focus());
     };
 
     const toggleModel = (model: (typeof modelOptions)[number]) => {
-        setSelectedModelIds((current) => {
-            const next = current.includes(model.id) ? current.filter((id) => id !== model.id) : [...current, model.id];
-            setSmartPlanning(next.length === 0);
-            setGenerationPreferences((preferences) =>
-                reconcileCreativeGenerationPreferences(
-                    preferences,
-                    modelOptions.filter((option) => next.includes(option.id)),
-                ),
-            );
-            return next;
-        });
+        const next = selectedModelIds.includes(model.id) ? selectedModelIds.filter((id) => id !== model.id) : [...selectedModelIds, model.id];
+        setSelectedModelIds(next);
+        setSmartPlanning(next.length === 0);
         window.requestAnimationFrame(() => inputRef.current?.focus());
     };
 
     const changeGenerationPreference = (_capability: "image" | "video" | "audio", patch: Record<string, string | number | boolean>) => {
-        setGenerationPreferences((current) => ({ ...current, mode: "image", image: { ...current.image, ...patch } }));
+        setRequestedPreferences((current) => ({ ...current, mode: "image", image: { ...current.image, ...patch } }));
     };
 
     const removeAttachment = (id: string) => {
@@ -432,6 +448,7 @@ export default function CreatePage() {
         }
         if (!agent.selectedAssetIds.includes(id) && !toggleReferencedAsset(id)) return;
         setStyle(undefined);
+        setStrictMask(false);
         setSelectedSkillId("ecommerce-image");
         updatePrompt(`@图片1 以这张图为基准，只调整摄影机位至${view}。保持商品结构、开合状态、房间、软装和光线不变。`);
         window.requestAnimationFrame(() => inputRef.current?.focus());
@@ -525,9 +542,13 @@ export default function CreatePage() {
                             fill={(value, id) => {
                                 setRoom(id);
                                 setStyle(undefined);
+                                setStrictMask(false);
                                 updatePrompt(value);
                             }}
                         />
+                        <Button size="small" type={strictMask ? "primary" : "default"} aria-pressed={strictMask} title="发送后框选修改区域，保留原图尺寸和框外像素" onClick={() => setStrictMask(!strictMask)}>
+                            严格蒙版
+                        </Button>
                         <EcommerceStylePicker key={`${owner}:${agent.conversationId}`} prompt={prompt} selected={activeStyle} onChange={(choice) => setStyle(choice ? { ...choice, owner, conversation: agent.conversationId } : undefined)} />
                     </>
                 ) : null
@@ -546,6 +567,7 @@ export default function CreatePage() {
             onSelectSkill={selectSkill}
             onRemoveSkill={() => {
                 setStyle(undefined);
+                setStrictMask(false);
                 promptRevisionRef.current += 1;
                 setSelectedSkillId(undefined);
             }}

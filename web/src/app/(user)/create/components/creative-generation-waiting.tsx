@@ -4,9 +4,10 @@ import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { CreativeMessage, CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
-import type { CreativeAgentRun } from "@/services/api/creative";
+import type { CreativeAgentRun, CreativeSceneSelection } from "@/services/api/creative";
 
 import { creativeRunMode } from "./creative-run-presentation";
+import { CreativeSceneSelectionPanel } from "./creative-scene-selection-panel";
 import { CreativeReferenceReviewPanel } from "./creative-reference-review-panel";
 
 const LONG_WAIT_MESSAGES = ["主人，久等了，辛苦你再陪我一会儿，我一直在这里守着这次创作。", "主人，别担心，创作还在继续，不用重复发送，先放松一下，这里交给我守着吧。", "主人，作品正在慢慢雕琢，可能比平时久一点，但我没有离开。"] as const;
@@ -22,7 +23,7 @@ export function CreativeGenerationWaiting({
     run?: CreativeAgentRun;
     message: Pick<CreativeMessage, "content" | "createdAt">;
     onRegenerateFullImage?: (runId: string) => Promise<void>;
-    onRecoverReference?: (runId: string, recovery: CreativeReferenceRecovery) => Promise<void>;
+    onRecoverReference?: (runId: string, recovery: CreativeReferenceRecovery | CreativeSceneSelection) => Promise<void>;
     onCheckStatus?: (runId: string) => Promise<void>;
     onResumeImageProcessing?: (runId: string) => Promise<void>;
 }) {
@@ -93,7 +94,9 @@ export function CreativeGenerationWaiting({
         : run?.ecommerceReferenceReview && run.status === "paused"
           ? run.ecommerceReferenceReview.question
           : run?.ecommerceSceneSelection && run.status === "paused"
-            ? "这次创作尚未提交生图，可按原要求直接生成整张图片。"
+            ? run.ecommerceSceneSelection.action === "confirm_scene_selection"
+                ? "请框选允许修改的区域。选区外保留原图像素，确认后才会生图。"
+                : "这次创作尚未提交生图，可按原要求直接生成整张图片。"
             : creativeGenerationWaitingCopy({ mode: creativeRunMode(run), runStatus: run?.status, progressText: message.content, reviewText, elapsedSeconds });
 
     return (
@@ -109,7 +112,10 @@ export function CreativeGenerationWaiting({
                             已等待 {formatCreativeWaitingTime(elapsedSeconds)}
                         </p>
                     ) : null}
-                    {run?.status === "paused" && run.ecommerceSceneSelection && onRegenerateFullImage ? (
+                    {run?.status === "paused" && run.ecommerceSceneSelection?.action === "confirm_scene_selection" && onRecoverReference ? (
+                        <CreativeSceneSelectionPanel key={run.id} runId={run.id} action={run.ecommerceSceneSelection} onConfirm={onRecoverReference} />
+                    ) : null}
+                    {run?.status === "paused" && run.ecommerceSceneSelection?.action === "regenerate_full_image" && onRegenerateFullImage ? (
                         <button type="button" disabled={checking} onClick={() => void regenerateFullImage()} className="mt-3 rounded-lg bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-60">
                             {checking ? "正在重新生成" : "按原要求重新生成"}
                         </button>

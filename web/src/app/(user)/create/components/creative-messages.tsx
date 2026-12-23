@@ -1,4 +1,5 @@
 "use client";
+import type { CreativeSceneSelection } from "@/services/api/creative";
 
 import { App, Button, Dropdown, Image, Popover, Tooltip } from "antd";
 import { AlertTriangle, Check, Clapperboard, Clock3, Copy, Download, ExternalLink, FileAudio2, Film, Info, Link2, MoreHorizontal, PanelsTopLeft, PencilLine, RotateCw } from "lucide-react";
@@ -66,7 +67,7 @@ export function CreativeMessages({
     onRetryMessage: (message: CreativeMessage, run?: CreativeAgentRun) => Promise<boolean | void>;
     onAdjustRequest?: (message: CreativeMessage, run?: CreativeAgentRun) => void;
     onRegenerateFullImage?: (runId: string) => Promise<void>;
-    onRecoverReference?: (runId: string, recovery: CreativeReferenceRecovery) => Promise<void>;
+    onRecoverReference?: (runId: string, recovery: CreativeReferenceRecovery | CreativeSceneSelection) => Promise<void>;
     onCheckStatus?: (runId: string) => Promise<void>;
     onResumeImageProcessing?: (runId: string) => Promise<void>;
     onEnhancementComplete?: (conversationId: string) => Promise<void>;
@@ -256,7 +257,7 @@ function CreativeMediaRound({
     onRetryMessage: (message: CreativeMessage, run?: CreativeAgentRun) => Promise<boolean | void>;
     onAdjustRequest?: (message: CreativeMessage, run?: CreativeAgentRun) => void;
     onRegenerateFullImage?: (runId: string) => Promise<void>;
-    onRecoverReference?: (runId: string, recovery: CreativeReferenceRecovery) => Promise<void>;
+    onRecoverReference?: (runId: string, recovery: CreativeReferenceRecovery | CreativeSceneSelection) => Promise<void>;
     onCheckStatus?: (runId: string) => Promise<void>;
     onResumeImageProcessing?: (runId: string) => Promise<void>;
     onEnhancementComplete?: (conversationId: string) => Promise<void>;

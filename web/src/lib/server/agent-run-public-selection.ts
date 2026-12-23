@@ -1,3 +1,5 @@
+import { readCompletedEcommerceReference, verifyPreparedEcommerceReferenceSource } from "./ecommerce-reference-preparation";
+import { resolveInternalOrigin } from "./internal-origin";
 import type { AgentRun } from "./agent-run-store";
 import { publicAgentRun, publicAgentRunSnapshot } from "./agent-run-public";
 import { ecommerceSceneSelectionTask } from "./ecommerce-generation-snapshot";
@@ -10,20 +12,20 @@ import { listStoredGenerationTaskRecordsByRunIds } from "./generation-task-store
 import { canContinueCreatedImageReference, canRecoverImageNativeResult, canRecoverUnsubmittedImageMask, canRecoverUnsubmittedImageReference } from "./generation-task-scheduler";
 import { imageProcessingRecoveryForRun } from "./image-processing-service";
 
-export async function publicAgentRunForRequest(run: AgentRun, _request: Request) {
+export async function publicAgentRunForRequest(run: AgentRun, request: Request) {
     return {
         ...publicAgentRun(run),
-        ecommerceSceneSelection: sceneSelectionAction(run),
+        ecommerceSceneSelection: await sceneSelectionAction(run, request),
         ecommerceReferenceReview: await referenceReviewAction(run),
         canCheckStatus: await canCheckRunStatus(run),
         imageProcessingRecovery: await imageProcessingRecoveryForRun(run),
     };
 }
 
-export async function publicAgentRunSnapshotForRequest(run: AgentRun, _request: Request) {
+export async function publicAgentRunSnapshotForRequest(run: AgentRun, request: Request) {
     return {
         ...publicAgentRunSnapshot(run),
-        ecommerceSceneSelection: sceneSelectionAction(run),
+        ecommerceSceneSelection: await sceneSelectionAction(run, request),
         ecommerceReferenceReview: await referenceReviewAction(run),
         canCheckStatus: await canCheckRunStatus(run),
         imageProcessingRecovery: await imageProcessingRecoveryForRun(run),
@@ -99,7 +101,23 @@ async function referenceReviewAction(run: AgentRun): Promise<CreativeReferenceRe
     return { version: "ecommerce-reference-review.v1", reviewId: checkpoint.reviewId, kind, question: referenceReviewQuestion(checkpoint), assets, ...(inheritedEditTarget ? { inheritedEditTarget } : {}) };
 }
 
-function sceneSelectionAction(run: AgentRun) {
+async function sceneSelectionAction(run: AgentRun, request: Request) {
     if (run.surface !== "chat" || !ecommerceSceneSelectionTask(run) || run.ecommerceSnapshot?.processing?.waitingFor) return undefined;
-    return { action: "regenerate_full_image" as const };
+    if (!run.ecommerceSnapshot?.fallback?.confirmSelection) return { action: "regenerate_full_image" as const };
+    const plan = run.ecommerceSnapshot!.plan!;
+    const baselineAssetId = plan.source.currentSceneBaselineId!;
+    try {
+        const prepared = await readCompletedEcommerceReference(run, baselineAssetId);
+        if (!prepared) return undefined;
+        const source = prepared.sourceUrl.trim();
+        if (!/^\/api\/(reference-assets|generation-log-assets)\//.test(source)) return undefined;
+        const url = new URL(originalImageSourceUrl(source), request.url).pathname;
+        if (!/^\/api\/(reference-assets|generation-log-assets)\//.test(url)) return undefined;
+        const size = prepared.sourceSize;
+        if (plan.canvas?.mode !== "exact" || plan.canvas.size.width !== size.width || plan.canvas.size.height !== size.height) return undefined;
+        await verifyPreparedEcommerceReferenceSource({ ...prepared, sourceUrl: url }, resolveInternalOrigin(new URL(request.url).origin), request.headers.get("cookie") || "");
+        return { action: "confirm_scene_selection" as const, baselineAssetId, url, width: size.width, height: size.height };
+    } catch {
+        return undefined;
+    }
 }

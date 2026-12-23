@@ -186,7 +186,7 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
             namedBase ||
             /(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘|指定|需要保留|把|将)\s*(?:这张图|该图)?\s*$/.test(before) ||
             /^(?:这张图|该图)?\s*(?:进行)?(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘)|^为主体(?:生成|编辑)|^作为主体/.test(after);
-        const referenceCue = /(?:参考|参照|借鉴|示例|样图)\s*$/.test(before) || (!targetCue && /^(?:的|为|作为|用作)?[^，,。；;\n]*(?:参考|参考图|参考样式|风格|光线|灯光|构图|氛围|样图)/.test(after));
+        const referenceCue = /(?:参考|参照|借鉴|只借|仅借|示例|样图)\s*$/.test(before) || (!targetCue && /^(?:的|为|作为|用作)?[^，,。；;\n]*(?:参考|参考图|参考样式|风格|光线|灯光|构图|氛围|样图)/.test(after));
         // Image aliases name the source; they do not authorize a visual facet.
         // A target's desired lighting/style is an edit, not a reference use.
         if (referenceCue) purposes.push(...referencePurposes(before + after));

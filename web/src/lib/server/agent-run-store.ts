@@ -491,7 +491,7 @@ async function publishedEnhancementBaseline(asset: CreativeAsset, run: AgentRun)
             !isDeepStrictEqual(proof.mapping, { context: { x: 0, y: 0, ...sourceSize }, targetRegion: scene.targetRegion }) ||
             proof.protectedChangedPixels !== 0 ||
             ![proof.protectedPixels, proof.allowedPixels].every((value) => Number.isSafeInteger(value) && value > 0) ||
-            proof.allowedPixels !== scene.targetRegion.width * scene.targetRegion.height ||
+            proof.allowedPixels !== (scene.coverage?.allowedPixels ?? scene.targetRegion.width * scene.targetRegion.height) ||
             proof.protectedPixels + proof.allowedPixels !== sourceSize.width * sourceSize.height ||
             delivered.format !== "png" ||
             ai.format !== "png" ||

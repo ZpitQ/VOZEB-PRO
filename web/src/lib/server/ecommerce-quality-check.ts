@@ -791,7 +791,7 @@ async function qualityProtectionChecks(input: EcommerceQualityCheckRequest, comp
                 const region = verified.targetRegion;
                 const stored = completed.result.storedSize;
                 if (!validSceneProtectionGeometry(verified, input.baselineReference.assetId, completed.result.sourceSize, stored)) return { ...item, status: "failed", reason: "真实源图或合成文件与独立保护证据不一致" };
-                const outsidePixels = stored.width * stored.height - region.width * region.height;
+                const outsidePixels = stored.width * stored.height - (verified.coverage?.allowedPixels ?? region.width * region.height);
                 const changedPixels = verified.compositeOutsideChangedPixels;
                 return {
                     ...item,
@@ -808,8 +808,8 @@ async function qualityProtectionChecks(input: EcommerceQualityCheckRequest, comp
                 const r = proof.targetRegion;
                 const valid = validSceneProtectionGeometry(proof, input.baselineReference.assetId, original.info, composite.info) && proof.sourceDigest === digest(source) && proof.compositeDigest === digest(stored);
                 if (!valid) return { ...item, status: "failed", reason: "真实源图或合成文件与独立保护证据不一致" };
-                if (proof.normalization === "uniform_scale" || proof.normalization === "pixel_grid_scale") {
-                    if (proof.nativeOutsideChangedPixels !== undefined) return { ...item, status: "failed", reason: "跨分辨率映射不得声明原生逐像素变化数量" };
+                if (proof.coverage || proof.normalization === "uniform_scale" || proof.normalization === "pixel_grid_scale") {
+                    if (proof.normalization !== "none" && proof.nativeOutsideChangedPixels !== undefined) return { ...item, status: "failed", reason: "跨分辨率映射不得声明原生逐像素变化数量" };
                     if (!result.nativeUrl || !proof.maskUrl) return { ...item, reason: "局部尺寸适配缺少原生图片或独立蒙版" };
                     const [native, mask] = await Promise.all([qualityImageBytes(result.nativeUrl, input), qualityImageBytes(proof.maskUrl, input)]);
                     const rebuilt = await compositeSceneEdit(source, native, { ...proof, mask: { ...proof.maskSize, type: "image/png", dataUrl: "data:image/png;base64," + mask.toString("base64") } });
@@ -823,6 +823,13 @@ async function qualityProtectionChecks(input: EcommerceQualityCheckRequest, comp
                     )
                         return { ...item, status: "failed", reason: "真实原生图片、尺寸映射或重建成图与保护证据不一致" };
                 }
+                // Refined masks are already replayed and verified against the stored composite above.
+                if (proof.coverage)
+                    return {
+                        ...item,
+                        status: proof.compositeOutsideChangedPixels === 0 && proof.outsidePixels === original.info.width * original.info.height - proof.coverage.allowedPixels ? "passed" : "failed",
+                        evidence: { baselineRegion: { ...r }, resultRegion: { ...r } },
+                    };
                 let outsidePixels = 0;
                 let changedPixels = 0;
                 for (let y = 0; y < composite.info.height; y++)

@@ -1,4 +1,5 @@
 "use client";
+import type { CreativeSceneSelection } from "@/services/api/creative";
 
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 
@@ -614,7 +615,7 @@ export function useCreateAgent() {
     );
 
     const recoverReference = useCallback(
-        async (runId: string, recovery: CreativeReferenceRecovery) => {
+        async (runId: string, recovery: CreativeReferenceRecovery | CreativeSceneSelection) => {
             const expectedConversationId = activeConversationRef.current;
             const generation = conversationGenerationRef.current;
             if (!expectedConversationId) throw new Error("当前对话已切换");
@@ -623,7 +624,11 @@ export function useCreateAgent() {
             setRunDetails((current) => ({ ...current, [runId]: result.run }));
             const assistantMessage = messages.find((item) => item.runId === runId && item.role === "assistant");
             if (assistantMessage) {
-                updateAssistant(assistantMessage.id, recovery.action === "confirm_purposes" ? "已确认参考用途，继续这次创作。" : recovery.action === "retry_source" ? "正在核对参考图片，继续这次创作。" : "正在重新分析参考图片。", "running");
+                updateAssistant(
+                    assistantMessage.id,
+                    "region" in recovery ? "已确认修改位置，正在生成。" : recovery.action === "confirm_purposes" ? "已确认参考用途，继续这次创作。" : recovery.action === "retry_source" ? "正在核对参考图片，继续这次创作。" : "正在重新分析参考图片。",
+                    "running",
+                );
                 watchRun(result.run, assistantMessage.id, generation);
             }
         },
