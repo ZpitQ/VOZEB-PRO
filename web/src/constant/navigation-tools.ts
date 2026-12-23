@@ -1,15 +1,13 @@
-import { BookMarked, Clapperboard, Compass, FileText, GalleryVerticalEnd, Images, Maximize2, Sparkles, UserRound } from "lucide-react";
+import { BookMarked, Compass, FileText, GalleryVerticalEnd, Images, Sparkles, UserRound } from "lucide-react";
 
 export const navigationGroups = [
     { id: "create", label: "创作" },
-    { id: "projects", label: "项目" },
     { id: "assets", label: "资产" },
     { id: "community", label: "社区" },
 ] as const;
 
 export const landingNavigationTools = [
     { slug: "create", label: "Agent" },
-    { slug: "drama", label: "短剧" },
     { slug: "gallery", label: "广场" },
 ] as const;
 
@@ -21,20 +19,6 @@ export const navigationTools = [
         group: "create",
         icon: Sparkles,
         primary: true,
-    },
-    {
-        slug: "canvas",
-        label: "画布",
-        description: "节点式多媒体创作",
-        group: "projects",
-        icon: Maximize2,
-    },
-    {
-        slug: "drama",
-        label: "短剧",
-        description: "剧本、分镜与成片",
-        group: "projects",
-        icon: Clapperboard,
     },
     {
         slug: "works",

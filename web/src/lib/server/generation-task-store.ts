@@ -6,7 +6,6 @@ import type { AgentRun } from "./agent-run-store";
 import { assertEcommerceReferenceDispatch, type EcommerceReferenceDispatchFence } from "./ecommerce-reference-dispatch";
 import type {
     GenerationTaskContext,
-    GenerationTaskCostAggregate,
     GenerationTaskExecutionState,
     GenerationTaskPerformanceSummary,
     GenerationTaskRecordListOptions,
@@ -16,7 +15,7 @@ import type {
     StoredGenerationTaskRecord,
 } from "@/lib/server/generation-task-types";
 
-export type { GenerationTaskContext, GenerationTaskCostAggregate, GenerationTaskPerformanceSummary, GenerationTaskRecordListOptions, GenerationTaskRecordSummary, GenerationTaskType, StoredGenerationTaskRecord } from "@/lib/server/generation-task-types";
+export type { GenerationTaskContext, GenerationTaskPerformanceSummary, GenerationTaskRecordListOptions, GenerationTaskRecordSummary, GenerationTaskType, StoredGenerationTaskRecord } from "@/lib/server/generation-task-types";
 
 type GenerationTaskSummaryAccumulator = Omit<GenerationTaskRecordSummary, "averageDurationMs"> & {
     averageDurationMs: number;
@@ -156,10 +155,9 @@ export async function listStoredGenerationTasks<T>(type: GenerationTaskType, use
     return queryStoredGenerationTasks<T>(type, { userId, limit });
 }
 
-export async function queryStoredGenerationTasks<T>(type: GenerationTaskType, options: { userId: string; conversationId?: string; projectId?: string; surface?: string; statuses?: string[]; limit?: number }): Promise<T[]> {
+export async function queryStoredGenerationTasks<T>(type: GenerationTaskType, options: { userId: string; conversationId?: string; surface?: string; statuses?: string[]; limit?: number }): Promise<T[]> {
     const userId = options.userId.trim();
     const conversationId = cleanContextText(options.conversationId);
-    const projectId = cleanContextText(options.projectId);
     const surface = cleanContextText(options.surface);
     const statuses = [...new Set((options.statuses || []).map(normalizeGenerationTaskStatus))];
     const limit = Math.max(1, Math.min(100, Math.floor(Number(options.limit) || 20)));
@@ -173,7 +171,6 @@ export async function queryStoredGenerationTasks<T>(type: GenerationTaskType, op
             filters.push(`${column} = $${values.length}`);
         };
         addFilter("conversation_id", conversationId);
-        addFilter("project_id", projectId);
         addFilter("surface", surface);
         if (statuses.length) {
             values.push(statuses);
@@ -187,13 +184,7 @@ export async function queryStoredGenerationTasks<T>(type: GenerationTaskType, op
     return tasks
         .filter(
             (task) =>
-                task.userId === userId &&
-                task.type === type &&
-                task.expiresAt > Date.now() &&
-                (!conversationId || task.conversationId === conversationId) &&
-                (!projectId || task.projectId === projectId) &&
-                (!surface || task.surface === surface) &&
-                (!statuses.length || statuses.includes(task.status)),
+                task.userId === userId && task.type === type && task.expiresAt > Date.now() && (!conversationId || task.conversationId === conversationId) && (!surface || task.surface === surface) && (!statuses.length || statuses.includes(task.status)),
         )
         .sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id))
         .slice(0, limit)
@@ -203,7 +194,6 @@ export async function queryStoredGenerationTasks<T>(type: GenerationTaskType, op
 export async function listStoredGenerationTaskRecords(options: GenerationTaskRecordListOptions = {}) {
     let records: StoredGenerationTaskRecord[];
     let summary: GenerationTaskRecordSummary | null = null;
-    const projectId = options.projectId?.trim() || null;
     const page = Math.max(1, Math.floor(Number(options.page) || 1));
     const pageSize = Math.max(1, Math.min(100, Math.floor(Number(options.pageSize) || 20)));
     const includeAll = options.includeAll !== false;
@@ -214,13 +204,13 @@ export async function listStoredGenerationTaskRecords(options: GenerationTaskRec
         const surface = isTaskSurface(options.surface) ? options.surface : null;
         const userId = options.userId?.trim() || null;
         const search = (options.search || "").trim().slice(0, 160);
-        const params = [type, status, surface, projectId, userId, search];
+        const params = [type, status, surface, userId, search];
         const [pageResult, summaryResult] = await Promise.all([
             postgresQuery<Record<string, unknown>>(
                 `${generationTaskSelect()}
                  ${generationTaskWhere()}
                  ORDER BY updated_at DESC
-                 LIMIT $7 OFFSET $8`,
+                 LIMIT $6 OFFSET $7`,
                 [...params, pageSize, (page - 1) * pageSize],
             ),
             postgresQuery<Record<string, unknown>>(`${generationTaskSummarySelect()} ${generationTaskWhere()} GROUP BY task_type, status`, params),
@@ -237,12 +227,11 @@ export async function listStoredGenerationTaskRecords(options: GenerationTaskRec
         .filter((record) => (isTaskType(options.type) ? record.type === options.type : true))
         .filter((record) => (isTaskStatus(options.status) ? record.status === options.status : true))
         .filter((record) => (isTaskSurface(options.surface) ? record.surface === options.surface : true))
-        .filter((record) => (projectId ? record.projectId === projectId : true))
         .filter((record) => (options.userId ? record.userId === options.userId : true))
         .filter(
             (record) =>
                 !search ||
-                [record.id, record.userId, record.conversationId, record.runId, record.projectId, JSON.stringify(record.payload)].some((value) =>
+                [record.id, record.userId, record.conversationId, record.runId, JSON.stringify(record.payload)].some((value) =>
                     String(value || "")
                         .toLowerCase()
                         .includes(search),
@@ -263,7 +252,6 @@ export async function summarizeStoredAgentPerformance(options: GenerationTaskRec
     await ensurePostgresSchema();
     const status = isTaskStatus(options.status) ? options.status : null;
     const surface = isTaskSurface(options.surface) ? options.surface : null;
-    const projectId = options.projectId?.trim() || null;
     const userId = options.userId?.trim() || null;
     const search = (options.search || "").trim().slice(0, 160);
     const result = await postgresQuery<Record<string, unknown>>(
@@ -280,17 +268,15 @@ export async function summarizeStoredAgentPerformance(options: GenerationTaskRec
             WHERE expires_at > now() AND task_type = 'agent'
               AND ($1::text IS NULL OR status = $1)
               AND ($2::text IS NULL OR surface = $2)
-              AND ($3::text IS NULL OR project_id = $3)
-              AND ($4::text IS NULL OR user_id = $4)
+              AND ($3::text IS NULL OR user_id = $3)
               AND (
-                  $5 = ''
-                  OR id ILIKE '%' || $5 || '%'
-                  OR user_id ILIKE '%' || $5 || '%'
-                  OR coalesce(conversation_id, '') ILIKE '%' || $5 || '%'
-                  OR coalesce(run_id, '') ILIKE '%' || $5 || '%'
-                  OR coalesce(project_id, '') ILIKE '%' || $5 || '%'
-                  OR payload::text ILIKE '%' || $5 || '%'
-                  OR ${generationTaskUserSearch("generation_tasks.user_id", 5)}
+                  $4 = ''
+                  OR id ILIKE '%' || $4 || '%'
+                  OR user_id ILIKE '%' || $4 || '%'
+                  OR coalesce(conversation_id, '') ILIKE '%' || $4 || '%'
+                  OR coalesce(run_id, '') ILIKE '%' || $4 || '%'
+                  OR payload::text ILIKE '%' || $4 || '%'
+                  OR ${generationTaskUserSearch("generation_tasks.user_id", 4)}
               )
         ), durations AS (
             SELECT
@@ -311,7 +297,7 @@ export async function summarizeStoredAgentPerformance(options: GenerationTaskRec
             coalesce(round(avg(upstream_ms) FILTER (WHERE upstream_ms > 0)), 0) AS upstream_average_ms,
             coalesce(round(avg(review_ms) FILTER (WHERE review_ms > 0)), 0) AS review_average_ms
         FROM durations`,
-        [status, surface, projectId, userId, search],
+        [status, surface, userId, search],
     );
     const row = result.rows[0] || {};
     return {
@@ -339,37 +325,6 @@ export function generationTaskPointsCost(payload: Record<string, unknown>) {
     );
 }
 
-export async function summarizeStoredGenerationTaskCosts(input: { userId: string; projectId: string; types: GenerationTaskType[] }): Promise<GenerationTaskCostAggregate[]> {
-    const userId = cleanContextText(input.userId);
-    const projectId = cleanContextText(input.projectId);
-    const types = Array.from(new Set(input.types.filter(isTaskType)));
-    if (!userId || !projectId || !types.length) return [];
-    if (getDatabaseProvider() === "postgres") {
-        await ensurePostgresSchema();
-        const result = await postgresQuery<Record<string, unknown>>(
-            `SELECT task_type, status, count(*)::int AS task_count,
-                    coalesce(sum(coalesce(${numericJsonValue("payload->>'estimatedPoints'")}, 0)), 0) AS estimated_points,
-                    coalesce(sum(CASE WHEN status = 'success' THEN ${generationTaskPointsSql()} ELSE 0 END), 0) AS actual_points
-             FROM generation_tasks
-             WHERE expires_at > now() AND user_id = $1 AND project_id = $2 AND task_type = ANY($3::text[])
-             GROUP BY task_type, status`,
-            [userId, projectId, types],
-        );
-        return result.rows.flatMap(mapGenerationTaskCostAggregate);
-    }
-    const groups = new Map<string, GenerationTaskCostAggregate>();
-    for (const record of await readFileTasks()) {
-        if (record.expiresAt <= Date.now() || record.userId !== userId || record.projectId !== projectId || !types.includes(record.type)) continue;
-        const key = `${record.type}:${record.status}`;
-        const current = groups.get(key) || { type: record.type, status: record.status, taskCount: 0, estimatedPoints: 0, actualPoints: 0 };
-        current.taskCount += 1;
-        current.estimatedPoints += positiveNumber(record.estimatedPoints, record.payload.estimatedPoints);
-        if (record.status === "success") current.actualPoints += generationTaskPointsCost(record.payload);
-        groups.set(key, current);
-    }
-    return Array.from(groups.values()).map((item) => ({ ...item, estimatedPoints: Number(item.estimatedPoints.toFixed(2)), actualPoints: Number(item.actualPoints.toFixed(2)) }));
-}
-
 function generationTaskSelect() {
     return `SELECT generation_tasks.*, count(*) OVER() AS total_count FROM generation_tasks`;
 }
@@ -379,17 +334,15 @@ function generationTaskWhere() {
               AND ($1::text IS NULL OR task_type = $1)
               AND ($2::text IS NULL OR status = $2)
               AND ($3::text IS NULL OR surface = $3)
-              AND ($4::text IS NULL OR project_id = $4)
-              AND ($5::text IS NULL OR user_id = $5)
+              AND ($4::text IS NULL OR user_id = $4)
               AND (
-                  $6 = ''
-                  OR id ILIKE '%' || $6 || '%'
-                  OR user_id ILIKE '%' || $6 || '%'
-                  OR coalesce(conversation_id, '') ILIKE '%' || $6 || '%'
-                  OR coalesce(run_id, '') ILIKE '%' || $6 || '%'
-                  OR coalesce(project_id, '') ILIKE '%' || $6 || '%'
-                  OR payload::text ILIKE '%' || $6 || '%'
-                  OR ${generationTaskUserSearch("generation_tasks.user_id", 6)}
+                  $5 = ''
+                  OR id ILIKE '%' || $5 || '%'
+                  OR user_id ILIKE '%' || $5 || '%'
+                  OR coalesce(conversation_id, '') ILIKE '%' || $5 || '%'
+                  OR coalesce(run_id, '') ILIKE '%' || $5 || '%'
+                  OR payload::text ILIKE '%' || $5 || '%'
+                  OR ${generationTaskUserSearch("generation_tasks.user_id", 5)}
               )`;
 }
 
@@ -710,31 +663,20 @@ export async function linkStoredGenerationTask(type: GenerationTaskType, id: str
 
 export async function countActiveStoredGenerationTasks(userId: string, type: GenerationTaskType, excludeTaskId?: string) {
     // Worker heartbeats renew leases without updating the task's updatedAt.
-    const concurrencyClassFilter = type === "image" ? " AND COALESCE(payload->>'concurrencyClass', '') <> 'canvas-layer'" : "";
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
         const result = await postgresQuery<{ total: string | number }>(
-            `SELECT count(*) AS total FROM generation_tasks WHERE user_id = $1 AND task_type = $2 AND status IN ('pending', 'running') AND execution_phase = ANY($3::text[]) AND expires_at > now()${excludeTaskId ? " AND id <> $4" : ""}${concurrencyClassFilter}`,
+            `SELECT count(*) AS total FROM generation_tasks WHERE user_id = $1 AND task_type = $2 AND status IN ('pending', 'running') AND execution_phase = ANY($3::text[]) AND expires_at > now()${excludeTaskId ? " AND id <> $4" : ""}`,
             [userId, type, ACTIVE_CONCURRENCY_PHASES, ...(excludeTaskId ? [excludeTaskId] : [])],
         );
         return Number(result.rows[0]?.total || 0);
     }
     const tasks = await readFileTasks();
-    return tasks.filter(
-        (task) =>
-            task.id !== excludeTaskId &&
-            task.userId === userId &&
-            task.type === type &&
-            countsTowardGenerationConcurrency(task) &&
-            ["pending", "running"].includes(task.status) &&
-            isActiveConcurrencyPhase(task.executionPhase) &&
-            task.expiresAt > Date.now(),
-    ).length;
+    return tasks.filter((task) => task.id !== excludeTaskId && task.userId === userId && task.type === type && ["pending", "running"].includes(task.status) && isActiveConcurrencyPhase(task.executionPhase) && task.expiresAt > Date.now()).length;
 }
 
 export async function generationCapacityRetryAfterSeconds(userId: string, type: GenerationTaskType, excludeTaskId?: string) {
     const now = Date.now();
-    const concurrencyClassFilter = type === "image" ? " AND COALESCE(payload->>'concurrencyClass', '') <> 'canvas-layer'" : "";
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
         const result = await postgresQuery<{ retry_after_seconds?: string | number }>(
@@ -747,17 +689,14 @@ export async function generationCapacityRetryAfterSeconds(userId: string, type: 
              ))))::integer END AS retry_after_seconds
              FROM generation_tasks
              WHERE user_id = $1 AND task_type = $2 AND status IN ('pending', 'running')
-               AND execution_phase = ANY($3::text[]) AND expires_at > now()${excludeTaskId ? " AND id <> $4" : ""}${concurrencyClassFilter}`,
+               AND execution_phase = ANY($3::text[]) AND expires_at > now()${excludeTaskId ? " AND id <> $4" : ""}`,
             [userId, type, ACTIVE_CONCURRENCY_PHASES, ...(excludeTaskId ? [excludeTaskId] : [])],
         );
         const seconds = Number(result.rows[0]?.retry_after_seconds);
         return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined;
     }
     const retryAt = (await readFileTasks())
-        .filter(
-            (task) =>
-                task.id !== excludeTaskId && task.userId === userId && task.type === type && countsTowardGenerationConcurrency(task) && ["pending", "running"].includes(task.status) && isActiveConcurrencyPhase(task.executionPhase) && task.expiresAt > now,
-        )
+        .filter((task) => task.id !== excludeTaskId && task.userId === userId && task.type === type && ["pending", "running"].includes(task.status) && isActiveConcurrencyPhase(task.executionPhase) && task.expiresAt > now)
         .reduce((earliest, task) => Math.min(earliest, task.leaseUntil && task.leaseUntil > now ? task.leaseUntil : task.nextPollAt && task.nextPollAt > now ? task.nextPollAt : now), Number.POSITIVE_INFINITY);
     return Number.isFinite(retryAt) ? Math.max(1, Math.ceil((retryAt - now) / 1000)) : undefined;
 }
@@ -773,7 +712,7 @@ export async function withGenerationConcurrencyLimit<T>(userId: string, type: Ge
             if (duplicate.rows.length) return false;
             const result = await client.query<{ total: string | number }>(
                 `SELECT
-                    (SELECT count(*) FROM generation_tasks WHERE user_id = $1 AND task_type = $2 AND status IN ('pending', 'running') AND execution_phase = ANY($3::text[]) AND expires_at > now()${excludeTaskId ? " AND id <> $4" : ""}${type === "image" ? " AND COALESCE(payload->>'concurrencyClass', '') <> 'canvas-layer'" : ""})
+                    (SELECT count(*) FROM generation_tasks WHERE user_id = $1 AND task_type = $2 AND status IN ('pending', 'running') AND execution_phase = ANY($3::text[]) AND expires_at > now()${excludeTaskId ? " AND id <> $4" : ""})
                     +
                     (SELECT count(*) FROM generation_concurrency_reservations AS reservation
                      WHERE reservation.user_id = $1 AND reservation.task_type = $2 AND reservation.expires_at > now()
@@ -816,10 +755,6 @@ export async function withGenerationConcurrencyLimit<T>(userId: string, type: Ge
 
 function isActiveConcurrencyPhase(phase: StoredGenerationTaskRecord["executionPhase"]) {
     return !phase || ACTIVE_CONCURRENCY_PHASES.includes(phase as (typeof ACTIVE_CONCURRENCY_PHASES)[number]);
-}
-
-function countsTowardGenerationConcurrency(task: StoredGenerationTaskRecord) {
-    return task.concurrencyClass !== "canvas-layer";
 }
 
 async function upsertTask<T extends { id: string; userId: string; status: string; createdAt: number; updatedAt: number }>(type: GenerationTaskType, task: T, ttlMs: number) {
@@ -1011,17 +946,14 @@ function normalizeGenerationTaskContext(context: GenerationTaskContext): Generat
     return {
         conversationId: cleanContextText(context.conversationId),
         runId: cleanContextText(context.runId),
-        surface: context.surface === "chat" || context.surface === "canvas" || context.surface === "drama" ? context.surface : undefined,
+        surface: context.surface === "chat" ? context.surface : undefined,
         projectId: cleanContextText(context.projectId),
-        episodeId: cleanContextText(context.episodeId),
-        shotId: cleanContextText(context.shotId),
         estimatedPoints: positiveContextNumber(context.estimatedPoints),
         parentTaskId: cleanContextText(context.parentTaskId),
         attemptNo: Number.isFinite(attempt) && attempt >= 0 ? Math.floor(attempt) : undefined,
         clientRequestId: cleanContextText(context.clientRequestId),
         generationLogId: cleanContextText(context.generationLogId),
         generationSlotId: cleanContextText(context.generationSlotId),
-        concurrencyClass: context.concurrencyClass === "canvas-layer" ? "canvas-layer" : undefined,
         referenceDispatch: context.referenceDispatch,
     };
 }
@@ -1032,15 +964,12 @@ function preserveTaskContext(previous: StoredGenerationTaskRecord | undefined, n
         runId: next.runId || previous?.runId,
         surface: next.surface || previous?.surface,
         projectId: next.projectId || previous?.projectId,
-        episodeId: next.episodeId || previous?.episodeId,
-        shotId: next.shotId || previous?.shotId,
         estimatedPoints: next.estimatedPoints ?? previous?.estimatedPoints,
         parentTaskId: next.parentTaskId || previous?.parentTaskId,
         attemptNo: next.attemptNo ?? previous?.attemptNo,
         clientRequestId: next.clientRequestId || previous?.clientRequestId,
         generationLogId: next.generationLogId || previous?.generationLogId,
         generationSlotId: next.generationSlotId || previous?.generationSlotId,
-        concurrencyClass: next.concurrencyClass || previous?.concurrencyClass,
         referenceDispatch: next.referenceDispatch || previous?.referenceDispatch,
     };
 }
@@ -1112,8 +1041,6 @@ function mapStoredTaskRecord(row: Record<string, unknown>): StoredGenerationTask
         runId: cleanContextText(String(row.run_id || "")),
         surface: isTaskSurface(row.surface) ? row.surface : undefined,
         projectId: cleanContextText(String(row.project_id || "")),
-        episodeId: cleanContextText(String(payload.episodeId || "")),
-        shotId: cleanContextText(String(payload.shotId || "")),
         estimatedPoints: positiveContextNumber(payload.estimatedPoints),
         parentTaskId: cleanContextText(String(row.parent_task_id || "")),
         attemptNo: row.attempt_no === null || row.attempt_no === undefined ? undefined : Math.max(0, Math.floor(Number(row.attempt_no) || 0)),
@@ -1134,21 +1061,8 @@ function mapStoredTaskRecord(row: Record<string, unknown>): StoredGenerationTask
     };
 }
 
-function mapGenerationTaskCostAggregate(row: Record<string, unknown>): GenerationTaskCostAggregate[] {
-    if (!isTaskType(row.task_type) || !isTaskStatus(row.status)) return [];
-    return [
-        {
-            type: row.task_type,
-            status: row.status,
-            taskCount: Math.max(0, Math.floor(Number(row.task_count) || 0)),
-            estimatedPoints: Math.max(0, Number(row.estimated_points) || 0),
-            actualPoints: Math.max(0, Number(row.actual_points) || 0),
-        },
-    ];
-}
-
 function isTaskType(value: unknown): value is GenerationTaskType {
-    return value === "text" || value === "image" || value === "video" || value === "audio" || value === "agent" || value === "render" || value === "image_processing";
+    return value === "text" || value === "image" || value === "video" || value === "audio" || value === "agent" || value === "image_processing";
 }
 
 function isTaskStatus(value: unknown): value is GenerationTaskStatus {
@@ -1156,7 +1070,7 @@ function isTaskStatus(value: unknown): value is GenerationTaskStatus {
 }
 
 function isTaskSurface(value: unknown): value is NonNullable<GenerationTaskContext["surface"]> {
-    return value === "chat" || value === "canvas" || value === "drama";
+    return value === "chat";
 }
 
 function isExecutionPhase(value: unknown): value is NonNullable<StoredGenerationTaskRecord["executionPhase"]> {

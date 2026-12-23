@@ -1,23 +1,20 @@
 import type { GenerationTaskExecutionPhase } from "@/lib/server/generation-task-scheduler";
 import type { EcommerceReferenceDispatchFence } from "./ecommerce-reference-dispatch";
 
-export type GenerationTaskType = "text" | "image" | "video" | "audio" | "agent" | "render" | "image_processing";
+export type GenerationTaskType = "text" | "image" | "video" | "audio" | "agent" | "image_processing";
 export type GenerationTaskStatus = "pending" | "running" | "success" | "error" | "paused" | "cancelled";
 
 export type GenerationTaskContext = {
     conversationId?: string;
     runId?: string;
-    surface?: "chat" | "canvas" | "drama";
+    surface?: "chat";
     projectId?: string;
-    episodeId?: string;
-    shotId?: string;
     estimatedPoints?: number;
     parentTaskId?: string;
     attemptNo?: number;
     clientRequestId?: string;
     generationLogId?: string;
     generationSlotId?: string;
-    concurrencyClass?: "canvas-layer";
     referenceDispatch?: EcommerceReferenceDispatchFence;
 };
 
@@ -52,7 +49,6 @@ export type GenerationTaskRecordListOptions = {
     type?: string;
     status?: string;
     surface?: string;
-    projectId?: string;
     userId?: string;
     search?: string;
     searchUserIds?: string[];
@@ -68,14 +64,6 @@ export type GenerationTaskRecordSummary = {
     totalPointsCost: number;
     byType: Record<string, number>;
     byStatus: Record<string, number>;
-};
-
-export type GenerationTaskCostAggregate = {
-    type: GenerationTaskType;
-    status: GenerationTaskStatus;
-    taskCount: number;
-    estimatedPoints: number;
-    actualPoints: number;
 };
 
 export type GenerationTaskPerformanceSummary = {

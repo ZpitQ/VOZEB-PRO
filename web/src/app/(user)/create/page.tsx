@@ -747,11 +747,7 @@ export default function CreatePage() {
                                 messages={agent.messages}
                                 assets={imageAssets}
                                 loading={agent.conversationLoading}
-                                projectLinks={agent.projectLinks}
-                                projectErrors={agent.projectErrors}
                                 runDetails={agent.runDetails}
-                                materializingProjectId={agent.materializingProjectId}
-                                onMaterializeProject={agent.materializeProject}
                                 onRetryMessage={retryRound}
                                 onAdjustRequest={adjustQualityReview}
                                 onRegenerateFullImage={agent.retryRun}
@@ -860,6 +856,5 @@ function skillVisual(skill: AgentSkillSummary, index: number) {
     if (skill.id === "ecommerce-image") return SKILL_VISUALS[0];
     if (skill.id === "character-design") return SKILL_VISUALS[1];
     if (skill.id === "image-motion") return SKILL_VISUALS[2];
-    if (skill.id === "drama-planning") return SKILL_VISUALS[3];
     return { ...SKILL_VISUALS[index % SKILL_VISUALS.length], icon: Sparkles };
 }

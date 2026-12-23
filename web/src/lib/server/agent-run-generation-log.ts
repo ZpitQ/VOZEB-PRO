@@ -55,7 +55,7 @@ export async function persistAgentRunRequestLog(run: AgentRun, executor?: QueryE
             displayName: existing?.displayName || "",
             conversationId: run.conversationId,
             kind: run.generationPreferences?.mode === "video" ? "video" : "image",
-            source: run.surface === "canvas" ? "canvas" : run.surface === "drama" ? "drama" : "agent",
+            source: "agent",
             status: run.status === "completed" ? "success" : run.status === "failed" || run.status === "cancelled" ? "failed" : "pending",
             title: "生图前置流程",
             prompt: run.publicPrompt || run.prompt,
@@ -96,9 +96,7 @@ export async function persistAgentRunRequestLog(run: AgentRun, executor?: QueryE
         const repository = createPostgresRepositories(executor).generationLogs;
         const current = await repository.getById(id, true);
         if (current && current.userId !== run.userId) throw new Error("generation log id belongs to another user");
-        const prior: StoredGenerationLog | undefined = current
-            ? { ...current, source: run.surface === "canvas" ? "canvas" : run.surface === "drama" ? "drama" : "agent", assets: [], requestSnapshot: normalizeGenerationLogRequestSnapshot(current.requestSnapshot), ecommerceTrace: undefined }
-            : undefined;
+        const prior: StoredGenerationLog | undefined = current ? { ...current, source: "agent", assets: [], requestSnapshot: normalizeGenerationLogRequestSnapshot(current.requestSnapshot), ecommerceTrace: undefined } : undefined;
         const log = await build(prior);
         if (log && log !== prior) {
             const actor = await executor.query<{ username: string; display_name: string }>("SELECT username, display_name FROM users WHERE id = $1", [run.userId]);

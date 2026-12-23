@@ -72,7 +72,7 @@ function generationLog(id: string, storageKey: string) {
         username: "user",
         displayName: "User",
         kind: "image" as const,
-        source: "canvas" as const,
+        source: "agent" as const,
         status: "success" as const,
         title: id,
         prompt: id,

@@ -1,9 +1,7 @@
 import { getPublicUsersByIds, listPointRecordsPage } from "@/lib/auth/store";
 import { listPrompts } from "@/lib/prompts/store";
-import { listCanvasProjectPage } from "@/lib/server/canvas-project-store";
 import { listCreativeAssets, listCreativeConversations, listCreativeMessages } from "@/lib/server/creative-runtime-store";
 import { createPostgresRepositories, ensurePostgresSchema, isPostgresDatabaseEnabled } from "@/lib/server/database";
-import { getDramaProject, listDramaProjectSummaries } from "@/lib/server/drama-project-store";
 import { listGenerationLogs } from "@/lib/server/generation-log-store";
 import { listLibraryAssetPage } from "@/lib/server/library-asset-store";
 import { listLocalMediaRegistrationsForUserPage } from "@/lib/server/local-media-registry";
@@ -15,7 +13,7 @@ const CONVERSATION_PAGE_SIZE = 200;
 const EXPORT_EXCLUSIONS = ["媒体二进制与 base64 内容", "密码、会话、验证码和 API 凭据", "支付商原始回调载荷", "临时签名地址与对象存储内部路径", "平台内部规划与模型选择详情"];
 
 export async function buildUserDataExport(userId: string) {
-    const [account, points, billing, commercial, prompts, creative, generationLogs, canvasProjects, libraryAssets, dramaProjects, media, accountDeletionRequest] = await Promise.all([
+    const [account, points, billing, commercial, prompts, creative, generationLogs, libraryAssets, media, accountDeletionRequest] = await Promise.all([
         readExportAccount(userId),
         readPointsExportData(userId),
         readBillingExportData(userId),
@@ -23,9 +21,7 @@ export async function buildUserDataExport(userId: string) {
         readPromptsExportData(userId),
         readCreativeData(userId),
         readGenerationLogsExportData(userId),
-        readCanvasProjectsExportData(userId),
         readLibraryAssetsExportData(userId),
-        readDramaProjects(userId).then(sanitizePortableData),
         readMediaExportData(userId),
         getOwnAccountDeletionRequest(userId),
     ]);
@@ -42,9 +38,7 @@ export async function buildUserDataExport(userId: string) {
         prompts,
         creative,
         generationLogs,
-        canvasProjects,
         libraryAssets,
-        dramaProjects,
         media,
         accountDeletionRequest,
         exclusions: EXPORT_EXCLUSIONS,
@@ -62,9 +56,7 @@ export async function createUserDataExportStream(userId: string) {
         ["prompts", () => readPromptsExportData(userId)],
         ["creative", () => readCreativeData(userId)],
         ["generationLogs", () => readGenerationLogsExportData(userId)],
-        ["canvasProjects", () => readCanvasProjectsExportData(userId)],
         ["libraryAssets", () => readLibraryAssetsExportData(userId)],
-        ["dramaProjects", () => readDramaProjects(userId).then(sanitizePortableData)],
         ["media", () => readMediaExportData(userId)],
         ["accountDeletionRequest", () => getOwnAccountDeletionRequest(userId)],
     ];
@@ -133,10 +125,6 @@ async function readGenerationLogsExportData(userId: string) {
     );
 }
 
-async function readCanvasProjectsExportData(userId: string) {
-    return collectPages((page) => listCanvasProjectPage(userId, { page, pageSize: PAGE_SIZE })).then(sanitizePortableData);
-}
-
 async function readLibraryAssetsExportData(userId: string) {
     return collectPages((page) => listLibraryAssetPage(userId, { page, pageSize: PAGE_SIZE })).then(sanitizePortableData);
 }
@@ -186,7 +174,6 @@ async function readCreativeData(userId: string) {
             id: conversation.id,
             surface: conversation.surface,
             source: conversation.source,
-            projectId: conversation.projectId,
             title: conversation.title,
             status: conversation.status,
             createdAt: conversation.createdAt,
@@ -207,11 +194,6 @@ async function readAllCreativeMessages(conversationId: string) {
         if (page.length < CONVERSATION_PAGE_SIZE || !page[0]?.sequence) return messages;
         beforeSequence = page[0].sequence;
     }
-}
-
-async function readDramaProjects(userId: string) {
-    const summaries = await collectPages((page) => listDramaProjectSummaries(userId, { page, pageSize: PAGE_SIZE }));
-    return (await mapInBatches(summaries, 8, async (summary) => getDramaProject(summary.id, userId))).filter((project) => project !== null);
 }
 
 async function readAllNotifications(repository: ReturnType<typeof createPostgresRepositories>["workCommunity"], userId: string) {

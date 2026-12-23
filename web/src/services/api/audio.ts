@@ -10,10 +10,7 @@ type RequestOptions = {
     source?: string;
     conversationId?: string;
     runId?: string;
-    surface?: "chat" | "canvas" | "drama";
-    projectId?: string;
-    episodeId?: string;
-    shotId?: string;
+    surface?: "chat";
     parentTaskId?: string;
     estimatedPoints?: number;
     attemptNo?: number;
@@ -133,9 +130,6 @@ function taskContext(options?: RequestOptions) {
         conversationId: options.conversationId,
         runId: options.runId,
         surface: options.surface,
-        projectId: options.projectId,
-        episodeId: options.episodeId,
-        shotId: options.shotId,
         parentTaskId: options.parentTaskId,
         estimatedPoints: options.estimatedPoints,
         attemptNo: options.attemptNo,

@@ -10,7 +10,6 @@ const releaseTagColors: Record<string, string> = {
     生成: "green",
     上游: "cyan",
     创作: "magenta",
-    "Canvas/短剧": "purple",
     作品: "gold",
     商业: "volcano",
     后台: "blue",

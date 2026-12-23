@@ -1,4 +1,4 @@
-export type WorkPublicationSourceType = "media" | "canvas" | "drama";
+export type WorkPublicationSourceType = "media";
 export type WorkPublicationLifecycleStatus = "active" | "revoked";
 export type WorkPublicationVisibility = "private" | "unlisted" | "public";
 export type WorkPublicationModerationStatus = "draft" | "pending" | "approved" | "rejected" | "taken_down";

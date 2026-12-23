@@ -12,7 +12,6 @@ export type AgentRequestV1 = {
         runId: string;
         conversationId: string;
         surface: CreativeSurface;
-        projectId?: string;
         userText: string;
     };
     references: {
@@ -32,7 +31,6 @@ type AgentPromptSource = {
     id: string;
     conversationId: string;
     surface: CreativeSurface;
-    projectId?: string;
     prompt: string;
     referencedAssetIds?: string[];
     selectedSkillIds?: string[];
@@ -50,7 +48,6 @@ export function buildAgentRequest(run: AgentPromptSource, plannerInput: Record<s
             runId: run.id,
             conversationId: run.conversationId,
             surface: run.surface,
-            ...(run.projectId ? { projectId: run.projectId } : {}),
             userText: run.prompt,
         },
         references: {

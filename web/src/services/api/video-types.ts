@@ -24,11 +24,8 @@ export type RequestOptions = {
     signal?: AbortSignal;
     conversationId?: string;
     runId?: string;
-    surface?: "chat" | "canvas" | "drama";
-    source?: "agent" | "video-workbench" | "canvas" | "drama";
-    projectId?: string;
-    episodeId?: string;
-    shotId?: string;
+    surface?: "chat";
+    source?: "agent" | "video-workbench";
     estimatedPoints?: number;
     parentTaskId?: string;
     attemptNo?: number;

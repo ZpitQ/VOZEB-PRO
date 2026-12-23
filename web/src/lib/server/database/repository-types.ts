@@ -680,7 +680,7 @@ export type BillingSummaryRecord = {
     };
 };
 
-export type PublishedWorkSourceType = "media" | "canvas" | "drama";
+export type PublishedWorkSourceType = "media";
 export type PublishedWorkLifecycleStatus = "active" | "revoked";
 export type PublishedWorkVisibility = "private" | "unlisted" | "public";
 export type PublishedWorkModerationStatus = "draft" | "pending" | "approved" | "rejected" | "taken_down";

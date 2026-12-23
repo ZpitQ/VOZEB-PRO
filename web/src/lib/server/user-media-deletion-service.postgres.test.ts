@@ -46,15 +46,13 @@ describe("user media cascade deletion PostgreSQL boundary", () => {
         await expect(deleteUserMediaAssetsCascade("user-one", ["permanent/one.png"])).resolves.toMatchObject({ deletedFiles: 1, blocked: [] });
 
         expect(mocks.getLocalMediaRegistrations).toHaveBeenCalledWith(["permanent/one.png"], { ownerUserId: "user-one", executor, forUpdate: true });
-        const searchCalls = mocks.query.mock.calls.filter(([sql]) =>
-            /creative_assets|creative_messages|library_assets|canvas_projects|drama_projects|drama_project_versions|generation_log_assets|generation_logs|generation_tasks|published_work_assets|users/.test(String(sql)),
-        );
-        expect(searchCalls.length).toBeGreaterThanOrEqual(10);
+        const searchCalls = mocks.query.mock.calls.filter(([sql]) => /creative_assets|creative_messages|library_assets|generation_log_assets|generation_logs|generation_tasks|published_work_assets|users/.test(String(sql)));
+        expect(searchCalls.length).toBeGreaterThanOrEqual(9);
         for (const [sql, params] of searchCalls) {
             expect(String(sql)).toMatch(/user_id|owner_user_id|conversation\.user_id|log\.user_id|work\.owner_user_id|WHERE id = \$1/);
             expect(params[0]).toBe("user-one");
         }
-        expect(mocks.query.mock.calls.map(([sql]) => String(sql)).join("\n")).not.toMatch(/SELECT\s+\*\s+FROM\s+(creative_assets|library_assets|canvas_projects|drama_projects|generation_logs|generation_tasks)/i);
+        expect(mocks.query.mock.calls.map(([sql]) => String(sql)).join("\n")).not.toMatch(/SELECT\s+\*\s+FROM\s+(creative_assets|library_assets|generation_logs|generation_tasks)/i);
         expect(mocks.deleteRegisteredLocalMediaSnapshots).toHaveBeenCalledWith([expect.objectContaining({ storageKey: "permanent/one.png", externalObjectKey: "vozeb-pro/media/reference/permanent/one.png" })]);
     });
 

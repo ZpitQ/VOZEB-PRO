@@ -4,7 +4,7 @@
 
 ## Web 应用
 
-共 467 个运行时依赖记录。
+共 411 个运行时依赖记录。
 
 | 包 | 版本 | 许可证 | 项目主页 |
 | --- | --- | --- | --- |
@@ -60,18 +60,15 @@
 | @floating-ui/react-dom | 2.1.9 | MIT | [链接](https://floating-ui.com/docs/react-dom) |
 | @floating-ui/utils | 0.2.12 | MIT | [链接](https://floating-ui.com) |
 | @img/colour | 1.1.0 | MIT | [链接](https://github.com/lovell/colour#readme) |
-| @img/sharp-libvips-linux-x64 | 1.3.4 | LGPL-3.0-or-later | [链接](https://sharp.pixelplumbing.com) |
-| @img/sharp-linux-x64 | 0.35.5 | Apache-2.0 | [链接](https://sharp.pixelplumbing.com) |
+| @img/sharp-win32-x64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | [链接](https://sharp.pixelplumbing.com) |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | [链接](https://github.com/jridgewell/sourcemaps/tree/main/packages/gen-mapping) |
 | @jridgewell/remapping | 2.3.5 | MIT | [链接](https://github.com/jridgewell/sourcemaps/tree/main/packages/remapping) |
 | @jridgewell/resolve-uri | 3.1.2 | MIT | [链接](https://github.com/jridgewell/resolve-uri#readme) |
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT | [链接](https://github.com/jridgewell/sourcemaps/tree/main/packages/sourcemap-codec) |
 | @jridgewell/trace-mapping | 0.3.31 | MIT | [链接](https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping) |
-| @mediapipe/tasks-vision | 1.0.1 | Apache-2.0 | [链接](http://mediapipe.dev) |
-| @next/env | 16.4.1 | MIT | [链接](https://github.com/vercel/next.js#readme) |
-| @next/swc-linux-x64-gnu | 16.4.1 | MIT | [链接](https://github.com/vercel/next.js#readme) |
+| @next/env | 16.4.5 | MIT | [链接](https://github.com/vercel/next.js#readme) |
+| @next/swc-win32-x64-msvc | 16.4.5 | MIT | [链接](https://github.com/vercel/next.js#readme) |
 | @noble/hashes | 2.2.0 | MIT | [链接](https://paulmillr.com/noble/) |
-| @photo-sphere-viewer/core | 5.15.0 | MIT | [链接](https://photo-sphere-viewer.js.org) |
 | @playwright/test | 1.62.1 | Apache-2.0 | [链接](https://playwright.dev) |
 | @radix-ui/number | 1.1.3 | MIT | [链接](https://radix-ui.com/primitives) |
 | @radix-ui/primitive | 1.1.7 | MIT | [链接](https://radix-ui.com/primitives) |
@@ -184,37 +181,6 @@
 | @swc/helpers | 0.5.23 | Apache-2.0 | [链接](https://swc.rs) |
 | @tanstack/query-core | 5.101.4 | MIT | [链接](https://tanstack.com/query) |
 | @tanstack/react-query | 5.101.4 | MIT | [链接](https://tanstack.com/query) |
-| @tiptap/core | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-blockquote | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-bold | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-bubble-menu | 3.31.3 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-bullet-list | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-code | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-code-block | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-document | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-dropcursor | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-floating-menu | 3.31.3 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-gapcursor | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-hard-break | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-heading | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-highlight | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-horizontal-rule | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-italic | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-link | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-list | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-list-item | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-list-keymap | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-ordered-list | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-paragraph | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-strike | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-text | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-text-align | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-text-style | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extension-underline | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/extensions | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/pm | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/react | 3.30.5 | MIT | [链接](https://tiptap.dev) |
-| @tiptap/starter-kit | 3.30.5 | MIT | [链接](https://tiptap.dev) |
 | @tokenizer/inflate | 0.4.1 | MIT | [链接](https://github.com/Borewit/tokenizer-inflate#readme) |
 | @tokenizer/token | 0.3.0 | MIT | [链接](https://github.com/Borewit/tokenizer-token#readme) |
 | @types/debug | 4.1.13 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/debug) |
@@ -227,13 +193,12 @@
 | @types/react | 19.2.18 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react) |
 | @types/react-dom | 19.2.4 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom) |
 | @types/unist | 2.0.11, 3.0.3 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/unist) |
-| @types/use-sync-external-store | 0.0.6 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/use-sync-external-store) |
 | @ungap/structured-clone | 1.3.3 | ISC | [链接](https://github.com/ungap/structured-clone#readme) |
 | agent-base | 6.0.2, 7.0.2 | MIT | [链接](https://github.com/TooTallNate/proxy-agents#readme) |
 | antd | 6.5.3 | MIT | [链接](https://ant.design) |
 | aria-hidden | 1.2.6 | MIT | [链接](https://github.com/theKashey/aria-hidden#readme) |
 | asynckit | 0.4.0 | MIT | [链接](https://github.com/alexindigo/asynckit#readme) |
-| axios | 1.20.0 | MIT | [链接](https://axios-http.com) |
+| axios | 1.22.0 | MIT | [链接](https://axios-http.com) |
 | bail | 2.0.2 | MIT | [链接](https://github.com/wooorm/bail#readme) |
 | base64-js | 1.5.1 | MIT | [链接](https://github.com/beatgammit/base64-js) |
 | baseline-browser-mapping | 2.11.31 | Apache-2.0 | [链接](https://github.com/web-platform-dx/baseline-browser-mapping#readme) |
@@ -255,7 +220,7 @@
 | compute-scroll-into-view | 3.1.1 | MIT | [链接](https://scroll-into-view.dev) |
 | convert-source-map | 2.0.0 | MIT | [链接](https://github.com/thlorenz/convert-source-map) |
 | copy-to-clipboard | 4.0.2 | MIT | [链接](https://github.com/sudodoki/copy-to-clipboard#readme) |
-| csstype | 3.2.3 | MIT | [链接](https://github.com/frenic/csstype#readme) |
+| csstype | 3.2.3, 3.2.4 | MIT | [链接](https://github.com/frenic/csstype#readme) |
 | data-uri-to-buffer | 4.0.0 | MIT | [链接](https://github.com/TooTallNate/node-data-uri-to-buffer) |
 | dayjs | 1.11.21 | MIT | [链接](https://day.js.org) |
 | debug | 4.4.3 | MIT | [链接](https://github.com/debug-js/debug#readme) |
@@ -268,7 +233,7 @@
 | dunder-proto | 1.0.1 | MIT | [链接](https://github.com/es-shims/dunder-proto#readme) |
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 | [链接](https://github.com/Brightspace/node-ecdsa-sig-formatter#readme) |
 | electron-to-chromium | 1.5.405 | ISC | [链接](https://github.com/Kilian/electron-to-chromium#readme) |
-| entities | 8.0.0 | BSD-2-Clause | [链接](https://github.com/fb55/entities#readme) |
+| entities | 8.0.0, 9.0.0 | BSD-2-Clause | [链接](https://github.com/fb55/entities#readme) |
 | es-define-property | 1.0.1 | MIT | [链接](https://github.com/ljharb/es-define-property#readme) |
 | es-errors | 1.3.0 | MIT | [链接](https://github.com/ljharb/es-errors#readme) |
 | es-object-atoms | 1.1.2 | MIT | [链接](https://github.com/ljharb/es-object-atoms#readme) |
@@ -277,7 +242,6 @@
 | escape-string-regexp | 5.0.0 | MIT | [链接](https://github.com/sindresorhus/escape-string-regexp#readme) |
 | estree-util-is-identifier-name | 3.0.0 | MIT | [链接](https://github.com/syntax-tree/estree-util-is-identifier-name#readme) |
 | extend | 3.0.2 | MIT | [链接](https://github.com/justmoon/node-extend#readme) |
-| fast-equals | 5.4.1 | MIT | [链接](https://github.com/planttheidea/fast-equals#readme) |
 | fetch-blob | 3.2.0 | MIT | [链接](https://github.com/node-fetch/fetch-blob#readme) |
 | fflate | 0.8.3 | MIT | [链接](https://101arrowz.github.io/fflate) |
 | file-saver | 2.0.5 | MIT | [链接](https://github.com/eligrey/FileSaver.js#readme) |
@@ -314,13 +278,11 @@
 | is-plain-obj | 4.1.0 | MIT | [链接](https://github.com/sindresorhus/is-plain-obj#readme) |
 | js-tokens | 4.0.0 | MIT | [链接](https://github.com/lydell/js-tokens#readme) |
 | jsesc | 3.1.0 | MIT | [链接](https://mths.be/jsesc) |
-| jsjianyingdraft | 1.0.0 | MIT | - |
 | json-bigint | 1.0.0 | MIT | [链接](https://github.com/sidorares/json-bigint#readme) |
 | json2mq | 0.2.0 | MIT | [链接](https://github.com/akiran/json2mq) |
 | json5 | 2.2.3 | MIT | [链接](http://json5.org/) |
 | jwa | 2.0.1 | MIT | [链接](https://github.com/brianloveswords/node-jwa#readme) |
 | jws | 4.0.1 | MIT | [链接](https://github.com/brianloveswords/node-jws#readme) |
-| linkifyjs | 4.3.3 | MIT | [链接](https://linkify.js.org) |
 | longest-streak | 3.1.0 | MIT | [链接](https://github.com/wooorm/longest-streak#readme) |
 | lru-cache | 5.1.1 | ISC | [链接](https://github.com/isaacs/node-lru-cache#readme) |
 | lucide-react | 1.28.0 | ISC | [链接](https://lucide.dev) |
@@ -376,14 +338,13 @@
 | motion-utils | 12.39.0 | MIT | [链接](https://github.com/motiondivision/motion#readme) |
 | ms | 2.1.3 | MIT | [链接](https://github.com/vercel/ms#readme) |
 | nanoid | 3.3.18, 6.0.0 | MIT | [链接](https://github.com/ai/nanoid#readme) |
-| next | 16.4.1 | MIT | [链接](https://nextjs.org) |
+| next | 16.4.5 | MIT | [链接](https://nextjs.org) |
 | node-domexception | 1.0.0 | MIT | [链接](https://github.com/jimmywarting/node-domexception#readme) |
 | node-fetch | 3.3.2 | MIT | [链接](https://github.com/node-fetch/node-fetch) |
 | node-releases | 2.0.53 | MIT | [链接](https://github.com/chicoxyzzy/node-releases#readme) |
-| orderedmap | 2.1.1 | MIT | [链接](https://github.com/marijnh/orderedmap#readme) |
 | otpauth | 9.5.1 | MIT | [链接](https://github.com/hectorm/otpauth) |
 | parse-entities | 4.0.2 | MIT | [链接](https://github.com/wooorm/parse-entities#readme) |
-| parse5 | 8.0.1 | MIT | [链接](https://parse5.js.org) |
+| parse5 | 8.1.1 | MIT | [链接](https://parse5.js.org) |
 | pg | 8.22.0 | MIT | [链接](https://github.com/brianc/node-postgres) |
 | pg-cloudflare | 1.4.0 | MIT | [链接](https://github.com/brianc/node-postgres#readme) |
 | pg-connection-string | 2.14.0 | MIT | [链接](https://github.com/brianc/node-postgres/tree/master/packages/pg-connection-string) |
@@ -401,20 +362,6 @@
 | postgres-date | 1.0.7 | MIT | [链接](https://github.com/bendrucker/postgres-date#readme) |
 | postgres-interval | 1.2.0 | MIT | [链接](https://github.com/bendrucker/postgres-interval#readme) |
 | property-information | 7.2.0 | MIT | [链接](https://github.com/wooorm/property-information#readme) |
-| prosemirror-changeset | 2.4.1 | MIT | - |
-| prosemirror-commands | 1.7.2 | MIT | - |
-| prosemirror-dropcursor | 1.8.3 | MIT | - |
-| prosemirror-gapcursor | 1.4.1 | MIT | [链接](https://github.com/prosemirror/prosemirror-gapcursor#readme) |
-| prosemirror-history | 1.5.0 | MIT | [链接](https://github.com/prosemirror/prosemirror-history#readme) |
-| prosemirror-inputrules | 1.5.1 | MIT | [链接](https://github.com/prosemirror/prosemirror-inputrules#readme) |
-| prosemirror-keymap | 1.2.3 | MIT | [链接](https://github.com/prosemirror/prosemirror-keymap#readme) |
-| prosemirror-model | 1.25.11 | MIT | - |
-| prosemirror-schema-list | 1.5.1 | MIT | [链接](https://github.com/prosemirror/prosemirror-schema-list#readme) |
-| prosemirror-state | 1.4.4 | MIT | [链接](https://github.com/prosemirror/prosemirror-state#readme) |
-| prosemirror-tables | 1.8.5 | MIT | [链接](https://github.com/ProseMirror/prosemirror-tables#readme) |
-| prosemirror-transform | 1.12.0 | MIT | [链接](https://github.com/prosemirror/prosemirror-transform#readme) |
-| prosemirror-view | 1.42.3 | MIT | - |
-| proxy-from-env | 2.1.0 | MIT | [链接](https://github.com/Rob--W/proxy-from-env#readme) |
 | radix-ui | 1.6.7 | MIT | [链接](https://radix-ui.com/primitives) |
 | react | 19.2.8 | MIT | [链接](https://react.dev/) |
 | react-dom | 19.2.8 | MIT | [链接](https://react.dev/) |
@@ -427,11 +374,10 @@
 | remark-parse | 11.0.0 | MIT | [链接](https://remark.js.org) |
 | remark-rehype | 11.1.2 | MIT | [链接](https://github.com/remarkjs/remark-rehype#readme) |
 | remark-stringify | 11.0.0 | MIT | [链接](https://remark.js.org) |
-| rope-sequence | 1.3.4 | MIT | [链接](https://github.com/marijnh/rope-sequence#readme) |
 | safe-buffer | 5.2.1 | MIT | [链接](https://github.com/feross/safe-buffer) |
 | scheduler | 0.27.0 | MIT | [链接](https://react.dev/) |
 | scroll-into-view-if-needed | 3.1.0 | MIT | [链接](https://scroll-into-view.dev) |
-| semver | 6.3.1, 7.8.5 | ISC | [链接](https://github.com/npm/node-semver#readme) |
+| semver | 6.3.2, 7.8.6 | ISC | [链接](https://github.com/npm/node-semver#readme) |
 | sharp | 0.35.5 | Apache-2.0 | [链接](https://sharp.pixelplumbing.com) |
 | source-map-js | 1.2.2 | BSD-3-Clause | [链接](https://github.com/7rulnik/source-map-js) |
 | space-separated-tokens | 2.0.2 | MIT | [链接](https://github.com/wooorm/space-separated-tokens#readme) |
@@ -446,12 +392,11 @@
 | supports-color | 7.2.0 | MIT | [链接](https://github.com/chalk/supports-color#readme) |
 | tailwind-merge | 3.6.0 | MIT | [链接](https://github.com/dcastil/tailwind-merge) |
 | tailwindcss | 4.3.3 | MIT | [链接](https://tailwindcss.com) |
-| three | 0.185.1 | MIT | [链接](https://threejs.org/) |
 | throttle-debounce | 5.0.2 | MIT | [链接](https://github.com/niksy/throttle-debounce#readme) |
 | token-types | 6.1.2 | MIT | [链接](https://github.com/Borewit/token-types#readme) |
 | trim-lines | 3.0.1 | MIT | [链接](https://github.com/wooorm/trim-lines#readme) |
 | trough | 2.2.0 | MIT | [链接](https://github.com/wooorm/trough#readme) |
-| tslib | 2.8.1 | 0BSD | [链接](https://www.typescriptlang.org/) |
+| tslib | 2.8.1, 2.9.1 | 0BSD | [链接](https://www.typescriptlang.org/) |
 | tw-animate-css | 1.4.0 | MIT | [链接](https://github.com/Wombosvideo/tw-animate-css#readme) |
 | uint8array-extras | 1.5.0 | MIT | [链接](https://github.com/sindresorhus/uint8array-extras#readme) |
 | undici | 8.12.3 | MIT | [链接](https://undici.nodejs.org) |
@@ -468,7 +413,6 @@
 | use-sync-external-store | 1.6.0 | MIT | [链接](https://github.com/facebook/react#readme) |
 | vfile | 6.0.3 | MIT | [链接](https://github.com/vfile/vfile#readme) |
 | vfile-message | 4.0.3 | MIT | [链接](https://github.com/vfile/vfile-message#readme) |
-| w3c-keyname | 2.2.8 | MIT | [链接](https://github.com/marijnh/w3c-keyname#readme) |
 | web-streams-polyfill | 3.0.3 | MIT | [链接](https://github.com/MattiasBuelens/web-streams-polyfill#readme) |
 | xtend | 4.0.2 | MIT | [链接](https://github.com/Raynos/xtend) |
 | yallist | 3.1.1 | ISC | [链接](https://github.com/isaacs/yallist#readme) |
@@ -482,7 +426,7 @@
 
 | 包 | 版本 | 许可证 | 项目主页 |
 | --- | --- | --- | --- |
-| @esbuild/linux-x64 | 0.28.2 | MIT | [链接](https://github.com/evanw/esbuild#readme) |
+| @esbuild/win32-x64 | 0.28.2 | MIT | [链接](https://github.com/evanw/esbuild#readme) |
 | @floating-ui/core | 1.8.0 | MIT | [链接](https://floating-ui.com) |
 | @floating-ui/dom | 1.8.0 | MIT | [链接](https://floating-ui.com) |
 | @floating-ui/react-dom | 2.1.9 | MIT | [链接](https://floating-ui.com/docs/react-dom) |
@@ -490,12 +434,11 @@
 | @fuma-translate/react | 1.0.2 | MIT | [链接](https://github.com/fuma-nama/fuma-translate#readme) |
 | @fumadocs/tailwind | 0.1.1 | MIT | [链接](https://fumadocs.dev) |
 | @img/colour | 1.1.0 | MIT | [链接](https://github.com/lovell/colour#readme) |
-| @img/sharp-libvips-linux-x64 | 1.3.4 | LGPL-3.0-or-later | [链接](https://sharp.pixelplumbing.com) |
-| @img/sharp-linux-x64 | 0.35.5 | Apache-2.0 | [链接](https://sharp.pixelplumbing.com) |
+| @img/sharp-win32-x64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | [链接](https://sharp.pixelplumbing.com) |
 | @jridgewell/sourcemap-codec | 1.5.5 | MIT | [链接](https://github.com/jridgewell/sourcemaps/tree/main/packages/sourcemap-codec) |
 | @mdx-js/mdx | 3.1.1 | MIT | [链接](https://mdxjs.com) |
-| @next/env | 16.4.1 | MIT | [链接](https://github.com/vercel/next.js#readme) |
-| @next/swc-linux-x64-gnu | 16.4.1 | MIT | [链接](https://github.com/vercel/next.js#readme) |
+| @next/env | 16.4.5 | MIT | [链接](https://github.com/vercel/next.js#readme) |
+| @next/swc-win32-x64-msvc | 16.4.5 | MIT | [链接](https://github.com/vercel/next.js#readme) |
 | @radix-ui/number | 1.1.3 | MIT | [链接](https://radix-ui.com/primitives) |
 | @radix-ui/primitive | 1.1.7 | MIT | [链接](https://radix-ui.com/primitives) |
 | @radix-ui/react-accordion | 1.2.20 | MIT | [链接](https://radix-ui.com/primitives) |
@@ -551,8 +494,8 @@
 | @types/react | 19.2.18 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react) |
 | @types/react-dom | 19.2.4 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom) |
 | @types/unist | 2.0.11, 3.0.3 | MIT | [链接](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/unist) |
-| @ungap/structured-clone | 1.3.3, 1.4.0 | ISC | [链接](https://github.com/ungap/structured-clone#readme) |
-| @yuku-analyzer/binding-linux-x64-gnu | 0.8.7 | MIT | [链接](https://github.com/yuku-toolchain/yuku#readme) |
+| @ungap/structured-clone | 1.4.0 | ISC | [链接](https://github.com/ungap/structured-clone#readme) |
+| @yuku-analyzer/binding-win32-x64 | 0.8.7 | MIT | [链接](https://github.com/yuku-toolchain/yuku#readme) |
 | @yuku-toolchain/types | 0.8.7 | MIT | [链接](https://github.com/yuku-toolchain/yuku#readme) |
 | acorn | 8.18.0 | MIT | [链接](https://github.com/acornjs/acorn) |
 | acorn-jsx | 5.3.2 | MIT | [链接](https://github.com/acornjs/acorn-jsx) |
@@ -581,7 +524,7 @@
 | detect-libc | 2.1.2 | Apache-2.0 | [链接](https://github.com/lovell/detect-libc#readme) |
 | detect-node-es | 1.1.0 | MIT | [链接](https://github.com/thekashey/detect-node) |
 | devlop | 1.1.0 | MIT | [链接](https://github.com/wooorm/devlop#readme) |
-| entities | 6.0.1 | BSD-2-Clause | [链接](https://github.com/fb55/entities#readme) |
+| entities | 9.0.0 | BSD-2-Clause | [链接](https://github.com/fb55/entities#readme) |
 | esast-util-from-estree | 2.0.0 | MIT | [链接](https://github.com/syntax-tree/esast-util-from-estree#readme) |
 | esast-util-from-js | 2.0.1 | MIT | [链接](https://github.com/syntax-tree/esast-util-from-js#readme) |
 | esbuild | 0.28.2 | MIT | [链接](https://github.com/evanw/esbuild#readme) |
@@ -604,7 +547,7 @@
 | github-slugger | 2.0.0 | ISC | [链接](https://github.com/Flet/github-slugger) |
 | hast-util-from-parse5 | 8.0.3 | MIT | [链接](https://github.com/syntax-tree/hast-util-from-parse5#readme) |
 | hast-util-parse-selector | 4.0.0 | MIT | [链接](https://github.com/syntax-tree/hast-util-parse-selector#readme) |
-| hast-util-raw | 9.1.0 | MIT | [链接](https://github.com/syntax-tree/hast-util-raw#readme) |
+| hast-util-raw | 9.2.2 | MIT | [链接](https://github.com/syntax-tree/hast-util-raw#readme) |
 | hast-util-to-estree | 3.1.3 | MIT | [链接](https://github.com/syntax-tree/hast-util-to-estree#readme) |
 | hast-util-to-html | 9.0.5 | MIT | [链接](https://github.com/syntax-tree/hast-util-to-html#readme) |
 | hast-util-to-jsx-runtime | 2.3.6 | MIT | [链接](https://github.com/syntax-tree/hast-util-to-jsx-runtime#readme) |
@@ -637,10 +580,10 @@
 | mdast-util-mdxjs-esm | 2.0.1 | MIT | [链接](https://github.com/syntax-tree/mdast-util-mdxjs-esm#readme) |
 | mdast-util-phrasing | 4.1.0 | MIT | [链接](https://github.com/syntax-tree/mdast-util-phrasing#readme) |
 | mdast-util-to-hast | 13.2.1 | MIT | [链接](https://github.com/syntax-tree/mdast-util-to-hast#readme) |
-| mdast-util-to-markdown | 2.1.2 | MIT | [链接](https://github.com/syntax-tree/mdast-util-to-markdown#readme) |
+| mdast-util-to-markdown | 2.1.2, 2.2.0 | MIT | [链接](https://github.com/syntax-tree/mdast-util-to-markdown#readme) |
 | mdast-util-to-string | 4.0.0 | MIT | [链接](https://github.com/syntax-tree/mdast-util-to-string#readme) |
-| micromark | 4.0.2 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
-| micromark-core-commonmark | 2.0.3 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
+| micromark | 4.0.3 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
+| micromark-core-commonmark | 2.0.3, 2.0.4 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-extension-gfm | 3.0.0 | MIT | [链接](https://github.com/micromark/micromark-extension-gfm#readme) |
 | micromark-extension-gfm-autolink-literal | 2.1.0 | MIT | [链接](https://github.com/micromark/micromark-extension-gfm-autolink-literal#readme) |
 | micromark-extension-gfm-footnote | 2.1.0 | MIT | [链接](https://github.com/micromark/micromark-extension-gfm-footnote#readme) |
@@ -656,7 +599,7 @@
 | micromark-factory-destination | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-factory-label | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-factory-mdx-expression | 2.0.3 | MIT | [链接](https://github.com/micromark/micromark-extension-mdx-expression/tree/main#readme) |
-| micromark-factory-space | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
+| micromark-factory-space | 2.0.1, 2.1.0 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-factory-title | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-factory-whitespace | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-util-character | 2.1.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
@@ -665,6 +608,7 @@
 | micromark-util-combine-extensions | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-util-decode-numeric-character-reference | 2.0.2 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-util-decode-string | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
+| micromark-util-edit-map | 1.0.0 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-util-encode | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-util-events-to-acorn | 2.0.3 | MIT | [链接](https://github.com/micromark/micromark-extension-mdx-expression/tree/main#readme) |
 | micromark-util-html-tag-name | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
@@ -673,19 +617,19 @@
 | micromark-util-sanitize-uri | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-util-subtokenize | 2.1.0 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | micromark-util-symbol | 2.0.1 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
-| micromark-util-types | 2.0.2 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
+| micromark-util-types | 2.0.2, 2.0.3 | MIT | [链接](https://github.com/micromark/micromark/tree/main#readme) |
 | motion | 12.43.0 | MIT | [链接](https://github.com/motiondivision/motion#readme) |
 | motion-dom | 12.43.0 | MIT | [链接](https://github.com/motiondivision/motion#readme) |
 | motion-utils | 12.39.0 | MIT | [链接](https://github.com/motiondivision/motion#readme) |
 | ms | 2.1.3 | MIT | [链接](https://github.com/vercel/ms#readme) |
 | nanoid | 3.3.18 | MIT | [链接](https://github.com/ai/nanoid#readme) |
-| next | 16.4.1 | MIT | [链接](https://nextjs.org) |
+| next | 16.4.5 | MIT | [链接](https://nextjs.org) |
 | next-themes | 0.4.6 | MIT | [链接](https://github.com/pacocoursey/next-themes#readme) |
 | npm-to-yarn | 3.2.0 | MIT | [链接](https://github.com/nebrelbug/npm-to-yarn#readme) |
 | oniguruma-parser | 0.12.2 | MIT | [链接](https://github.com/slevithan/oniguruma-parser#readme) |
 | oniguruma-to-es | 4.3.6 | MIT | [链接](https://github.com/slevithan/oniguruma-to-es#readme) |
 | parse-entities | 4.0.2 | MIT | [链接](https://github.com/wooorm/parse-entities#readme) |
-| parse5 | 7.3.0 | MIT | [链接](https://parse5.js.org) |
+| parse5 | 8.1.1 | MIT | [链接](https://parse5.js.org) |
 | picocolors | 1.1.1 | ISC | [链接](https://github.com/alexeyraspopov/picocolors#readme) |
 | picomatch | 4.0.5 | MIT | [链接](https://github.com/micromatch/picomatch) |
 | postcss | 8.5.25 | MIT | [链接](https://postcss.org/) |
@@ -713,7 +657,7 @@
 | remark-stringify | 11.0.0 | MIT | [链接](https://remark.js.org) |
 | scheduler | 0.27.0 | MIT | [链接](https://react.dev/) |
 | scroll-into-view-if-needed | 3.1.0 | MIT | [链接](https://scroll-into-view.dev) |
-| semver | 7.8.5 | ISC | [链接](https://github.com/npm/node-semver#readme) |
+| semver | 7.8.6 | ISC | [链接](https://github.com/npm/node-semver#readme) |
 | sharp | 0.35.5 | Apache-2.0 | [链接](https://sharp.pixelplumbing.com) |
 | shiki | 4.4.3 | MIT | [链接](https://github.com/shikijs/shiki#readme) |
 | source-map | 0.7.6 | BSD-3-Clause | [链接](https://github.com/mozilla/source-map) |
@@ -729,7 +673,7 @@
 | tinyglobby | 0.2.17 | MIT | [链接](https://superchupu.dev/tinyglobby) |
 | trim-lines | 3.0.1 | MIT | [链接](https://github.com/wooorm/trim-lines#readme) |
 | trough | 2.2.0 | MIT | [链接](https://github.com/wooorm/trough#readme) |
-| tslib | 2.8.1 | 0BSD | [链接](https://www.typescriptlang.org/) |
+| tslib | 2.8.1, 2.9.1 | 0BSD | [链接](https://www.typescriptlang.org/) |
 | undici-types | 7.24.6 | MIT | [链接](https://undici.nodejs.org) |
 | unified | 11.0.5 | MIT | [链接](https://unifiedjs.com) |
 | unist-util-is | 6.0.1 | MIT | [链接](https://github.com/syntax-tree/unist-util-is#readme) |

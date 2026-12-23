@@ -23,7 +23,6 @@ export type LocalMediaAsset = {
     conversationId?: string;
     runId?: string;
     taskId?: string;
-    projectId?: string;
     mimeType?: string;
     referenceCount: number;
 };

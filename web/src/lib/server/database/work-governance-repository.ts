@@ -41,7 +41,7 @@ export class WorkGovernanceRepository {
              ) preview ON true
              CROSS JOIN (SELECT $6::int AS feature_rank, $7::timestamptz AS featured_at, $8::bigint AS view_count, $9::timestamptz AS published_at, $10::text AS work_id,
                                 $11::text AS random_seed, $12::text AS random_rank) gallery_cursor
-             WHERE work.lifecycle_status = 'active'
+             WHERE work.source_type = 'media' AND work.lifecycle_status = 'active'
                AND version.moderation_status = 'approved'
                AND version.visibility = 'public'
                AND EXISTS (SELECT 1 FROM published_work_assets visible_asset WHERE visible_asset.version_id = version.id AND visible_asset.role = 'content' AND visible_asset.media_type IN ('image', 'video'))
@@ -78,7 +78,7 @@ export class WorkGovernanceRepository {
              FROM published_works work
              JOIN published_work_versions version ON version.id = work.published_version_id
              JOIN users owner ON owner.id = work.owner_user_id AND owner.status = 'active'
-             WHERE work.lifecycle_status = 'active' AND version.moderation_status = 'approved' AND version.visibility = 'public'
+             WHERE work.source_type = 'media' AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved' AND version.visibility = 'public'
              ORDER BY coalesce(version.reviewed_at, version.updated_at) DESC, work.id DESC LIMIT $1`,
             [Math.max(1, Math.min(5000, Math.floor(limit)))],
         );
@@ -93,7 +93,7 @@ export class WorkGovernanceRepository {
                 featured_by_user_id = CASE WHEN $2 THEN $3 ELSE NULL END
              WHERE work.id = $1
                AND (NOT $2::boolean OR (
-                    work.lifecycle_status = 'active' AND EXISTS (
+                    work.source_type = 'media' AND work.lifecycle_status = 'active' AND EXISTS (
                         SELECT 1 FROM published_work_versions version
                         WHERE version.id = work.published_version_id AND version.moderation_status = 'approved' AND version.visibility = 'public'
                     )

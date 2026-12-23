@@ -74,9 +74,8 @@ description: 当前接口响应事实与管理员敏感配置契约
 作品发布、审核与公开详情 JSON 接口统一使用 `{ code, data, msg }`：成功时 `code = 0`，失败时 `data = null`，HTTP 状态与错误 `code` 一致。
 
 - `GET/POST /api/works`：分页读取本人作品或创建草稿。
-- `GET /api/works/sources`：读取本人素材、Canvas、短剧发布来源；指定 `sourceType + sourceId` 时返回媒体候选和仅基于项目内用户可见字段生成的 `suggestedPrompt`。保存草稿与提交审核都要求非空 `publicPrompt`。
+- `GET /api/works/sources`：读取本人素材发布来源；指定 `sourceType + sourceId` 时返回媒体候选和仅基于素材内用户可见字段生成的 `suggestedPrompt`。保存草稿与提交审核都要求非空 `publicPrompt`。
 - `GET/PATCH /api/works/{id}`、`POST /api/works/{id}/submit`、`POST /api/works/{id}/revoke`：读取/保存本人草稿、提交审核和撤销分享。
-- `GET /api/works/sources`：按当前用户列出素材、Canvas、短剧来源及其可发布永久媒体。
 - `GET /api/admin/works`、`POST /api/admin/works/{id}/review`、`POST /api/admin/works/{id}/take-down`：管理员分页审核、驳回和下架。
 - `POST /api/admin/works/{id}/feature`：管理员设置或取消当前公开作品精选。
 - `GET /api/public/works/{slug}`、`POST /api/public/works/{slug}/view`：读取当前公开版本并限流记录访问量。
@@ -146,49 +145,39 @@ description: 当前接口响应事实与管理员敏感配置契约
 
 `POST /api/agent/prompt-optimization` 接收稳定 `requestId`、不超过 4000 字符的 `prompt` 和 `agent/image/video/audio` 模式，调用后台默认文本逻辑模型并返回 `{ code: 0, data: { prompt }, msg: "OK" }`。接口要求登录，复用文本生成限流、候选渠道路由和后台模型/渠道能力配置；每个候选使用稳定计费幂等键，不额外写死输出 token 上限，无效但已计费的结构化响应必须退款。优化结果只作为可编辑公开草稿，不创建会话、消息或 Agent Run，也不得返回内部规划与模型选择理由。
 
-所有接口先校验登录用户与资源所有权；无权访问时返回 404 或 403，不回传其他用户的会话、消息和资产。会话创建后不能改变 Surface 或项目。
+所有接口先校验登录用户与资源所有权；无权访问时返回 404 或 403，不回传其他用户的会话、消息和资产。会话创建后不能改变 Surface 或来源。
 
 `POST /api/creative/assets` 使用 `multipart/form-data` 提交 `conversationId` 和单个 `file`。只接受项目列出的图片、视频和音频 MIME，单文件最大 20MB；上传完成后返回稳定创作资产，媒体内容进入服务器日期目录，不写入数据库 base64。
 
-Canvas 使用 `GET/POST/DELETE /api/canvas/projects` 与 `PATCH /api/canvas/projects/{id}`；素材库使用 `GET/POST /api/library-assets` 与 `PATCH/DELETE /api/library-assets/{id}`。两组接口均按当前登录用户隔离，响应采用 `{ code, data, msg }`。
-
-Canvas 语义编辑通过 `PATCH /api/canvas/projects/{id}` 提交 compact mutation：请求携带稳定 `mutationId`、最后确认的 `baseUpdatedAt`，以及节点、连线、助手会话的 upsert/delete 和发生变化的项目字段。成功响应 `data.ack` 返回 `projectId`、新 `updatedAt` 与原 `mutationId`；同一 mutation 重放返回原确认且不重复应用，版本落后返回 409 并保留服务器快照。旧的完整项目 PATCH 只供现有非交互调用路径使用，仍要求 `expectedUpdatedAt`。
-
-`DELETE /api/canvas/projects/{id}/assistant-conversations` 接收 `{ conversationIds: string[] }`，只删除当前用户、当前 Canvas 项目 `chatSessions` 已关联的 Agent 会话。成功响应 `data` 为 `{ deleted, chatSessions, activeChatId }`，其中会话列表和活动 ID 是服务端权威状态；空数组和重复删除返回当前状态且不重复删除。Canvas 主生成会话、跨项目或未关联会话返回 409。删除会话、消息、Run/事件、任务、生成记录和项目会话引用在同一 PostgreSQL 事务或文件 Provider 多文件锁中完成；删除最后一条已持久化会话时，服务端创建一条无 `conversationId` 的空会话。候选媒体只在提交后按全站引用保护回收。
+素材库使用 `GET/POST /api/library-assets` 与 `PATCH/DELETE /api/library-assets/{id}`，按当前登录用户隔离，响应采用 `{ code, data, msg }`。
 
 `POST /api/agent/runs` 接收：
 
 ```ts
 {
   clientRequestId: string;
-  surface: "chat" | "canvas" | "drama";
+  surface: "chat";
   conversationId?: string;
-  projectId?: string;
   prompt: string;
-  snapshot?: unknown;
   assetIds?: string[];
 }
 ```
 
-`chat` 不接受项目或快照，`canvas/drama` 必须提供项目，项目快照最大 512KB。相同用户与 `clientRequestId` 的重复提交返回原 Run。`GET /api/agent/runs/{id}/events` 使用递增数字事件 ID，支持 `Last-Event-ID` 或 `lastEventId` 断线续传；多份结果会逐份发送 `task.child.completed` 或 `task.child.failed`，事件数据包含父任务、子任务、完成/失败/总数和当前资产，客户端不得等待父任务终态才刷新素材。
+`chat` 不接受项目或快照；无效的入口返回 400。相同用户与 `clientRequestId` 的重复提交返回原 Run。`GET /api/agent/runs/{id}/events` 使用递增数字事件 ID，支持 `Last-Event-ID` 或 `lastEventId` 断线续传；多份结果会逐份发送 `task.child.completed` 或 `task.child.failed`，事件数据包含父任务、子任务、完成/失败/总数和当前资产，客户端不得等待父任务终态才刷新素材。
 
 `POST /api/agent/runs/{id}/{cancel|pause|resume|retry}` 可接收 `{ conversationId: string }` 作为调用方当前预期会话。`/create` 必须提交该字段；若字段为空返回 400，若 Run 不属于该会话返回 409，且不会修改 Run、子任务或上游任务。切换对话本身不调用控制接口，只关闭旧页面的 SSE 观察；切回运行中对话时继续使用原 Run 和上游任务身份。
 
-创建后续 Run 时，服务端读取同一会话的持久摘要和近期已完成消息，规划输入最多保留最近 6 条并在超出预算时继续裁剪；前端只需继续提交稳定 `conversationId`。同一 deliverable 可选择多个 `assetIds`，依赖 deliverable 完成后登记的资产会自动成为下游图片/视频任务的真实参考素材。显式选择逻辑媒体模型时跳过文本规划；否则普通、多结果和短剧/复杂 Canvas 分别使用有界的规划输入与输出提示预算。
+创建后续 Run 时，服务端读取同一会话的持久摘要和近期已完成消息。前端继续提交稳定的 `conversationId`，并通过 `assetIds` 传递选中的参考素材。
 
 文本规划根据模型级或渠道级预设直接选择 Chat、Responses、Gemini 或自定义协议，同一候选不会因协议猜测产生第二次上游请求。所有文本候选统一允许 3 分钟，文本模型能力档案不覆盖该上限；失败、超时、429 或 5xx 后调用方自动尝试下一个逻辑模型绑定，当前进程根据近期成功率、延迟和短期冷却状态排序候选。结构化规划不额外写死协议输出 token 上限，继续遵循后台模型与渠道的真实能力配置。
 
 协议回归必须从完整注册表和供应商预置表生成能力矩阵，并通过本地 TCP 接口验证请求路径、鉴权、响应解析、异步查询和二进制媒体。后台当前不再展示但服务端仍能恢复的旧协议也必须保留回归；本地接口成功只证明应用适配契约，不能作为真实供应商账号、额度、质量、计费或 SLA 证据。
 
-用户明确要求“建立画布项目”或“建立短剧项目”时，Chat 规划可返回 `projectHandoff`。运行完成前 SSE 发送一次 `project.handoff`，数据包含稳定 `id/sourceRunId/conversationId`、目标 `surface`、标题、摘要、风格、比例、稳定 `assetIds` 和完整资产信息；`run.completed.data.projectHandoff` 与助手消息 metadata 保存同一份交接。客户端必须使用交接 ID 幂等落地 Canvas 本地项目或服务端短剧项目，SSE 重放不得重复创建。
+## 生成运营
 
-## 短剧项目与生成运营
-
-- `GET/POST /api/drama/projects`：列出或创建当前用户的短剧项目；`ratio` 支持 `9:16`、`16:9` 或经过边界校验的精确 `宽x高`，镜头图片/视频沿用项目尺寸优先级并可在无精确项目尺寸时继承参考图比例。
-- `GET/PATCH/DELETE /api/drama/projects/{id}`：读取、更新或删除当前用户拥有的短剧项目。
 - `GET /api/admin/generation-operations`：管理员按任务类型、状态、Surface、用户和关键词分页查询统一生成运营数据，并返回任务摘要与可探测渠道。
 
-短剧接口使用 `{ code, data, msg }`，服务端校验项目归属并保存完整项目聚合快照。生成运营接口只允许管理员访问；取消和重试继续调用现有任务控制接口，渠道运行状态只读取真实业务请求形成的运行时数据，不建立独立任务状态机。
+生成运营接口只允许管理员访问；取消和重试继续调用现有任务控制接口，渠道运行状态只读取真实业务请求形成的运行时数据，不建立独立任务状态机。
 
 ## 生成任务恢复、Worker 与回调
 

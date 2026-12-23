@@ -243,7 +243,7 @@ describe("admin settings model routing", () => {
 
     it("allows an upstream administrator to save only generation settings", async () => {
         mocks.getCurrentUser.mockResolvedValue({ id: "upstream-admin", role: "admin", status: "active", adminPermissions: ["upstream.manage"] });
-        const generationConcurrency = { agent: 2, image: 2, video: 1, audio: 2, text: 4, render: 1 };
+        const generationConcurrency = { agent: 2, image: 2, video: 1, audio: 2, text: 4 };
 
         const response = await PATCH(request({ generationConcurrency }));
 

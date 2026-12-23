@@ -105,7 +105,7 @@ export function AdminSkillsSection({ controller }: { controller: AdminDashboardC
                         ))}
                     </div>
                     <div className="mt-3 text-xs text-stone-500">
-                        启用 Skills：生图 {agentReadiness.skills.image} · 视频 {agentReadiness.skills.video} · 画布 {agentReadiness.skills.canvas} · 短剧 {agentReadiness.skills.drama}
+                        启用 Skills：生图 {agentReadiness.skills.image} · 视频 {agentReadiness.skills.video}
                     </div>
                 </div>
             ) : null}
@@ -176,8 +176,6 @@ export function AdminSkillsSection({ controller }: { controller: AdminDashboardC
                                         options={[
                                             { value: "image", label: "图片创作" },
                                             { value: "video", label: "视频创作" },
-                                            { value: "canvas", label: "画布" },
-                                            { value: "drama", label: "短剧项目" },
                                         ]}
                                         placeholder="适用工作区"
                                         onChange={(workspaces) =>

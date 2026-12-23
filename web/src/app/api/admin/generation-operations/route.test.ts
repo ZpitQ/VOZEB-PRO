@@ -20,9 +20,9 @@ describe("GET /api/admin/generation-operations", () => {
     });
 
     it("passes bounded query filters to the aggregation service", async () => {
-        const response = await GET(new Request("http://localhost/api/admin/generation-operations?page=2&type=video&surface=drama&search=project"));
+        const response = await GET(new Request("http://localhost/api/admin/generation-operations?page=2&type=video&surface=chat&search=request"));
 
         expect(response.status).toBe(200);
-        expect(mocks.listAdminGenerationOperations).toHaveBeenCalledWith(expect.objectContaining({ page: 2, type: "video", surface: "drama", search: "project" }));
+        expect(mocks.listAdminGenerationOperations).toHaveBeenCalledWith(expect.objectContaining({ page: 2, type: "video", surface: "chat", search: "request" }));
     });
 });

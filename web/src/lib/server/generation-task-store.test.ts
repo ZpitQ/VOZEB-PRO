@@ -30,7 +30,6 @@ import {
     queryStoredGenerationTasks,
     mutateStoredGenerationTask,
     summarizeStoredAgentPerformance,
-    summarizeStoredGenerationTaskCosts,
     withGenerationConcurrencyLimit,
     linkStoredGenerationTask,
 } from "./generation-task-store";
@@ -376,20 +375,19 @@ describe("mutateStoredGenerationTask", () => {
         vi.mocked(getDatabaseProvider).mockReturnValue("file");
     });
 
-    it("pushes Agent conversation, project and surface filters into PostgreSQL before limiting", async () => {
+    it("pushes Agent conversation and surface filters into PostgreSQL before limiting", async () => {
         vi.mocked(getDatabaseProvider).mockReturnValue("postgres");
         vi.mocked(postgresQuery).mockResolvedValueOnce({ rows: [], command: "SELECT", rowCount: 0, oid: 0, fields: [] });
 
-        await queryStoredGenerationTasks("agent", { userId: "user", conversationId: "conversation-one", projectId: "project-one", surface: "canvas", limit: 50 });
+        await queryStoredGenerationTasks("agent", { userId: "user", conversationId: "conversation-one", surface: "chat", limit: 50 });
 
         const [statement, params] = vi.mocked(postgresQuery).mock.calls[0] || [];
         expect(String(statement)).toContain("user_id = $1");
         expect(String(statement)).toContain("task_type = $2");
         expect(String(statement)).toContain("conversation_id = $3");
-        expect(String(statement)).toContain("project_id = $4");
-        expect(String(statement)).toContain("surface = $5");
-        expect(String(statement)).toContain("ORDER BY updated_at DESC, id DESC LIMIT $6");
-        expect(params).toEqual(["user", "agent", "conversation-one", "project-one", "canvas", 50]);
+        expect(String(statement)).toContain("surface = $4");
+        expect(String(statement)).toContain("ORDER BY updated_at DESC, id DESC LIMIT $5");
+        expect(params).toEqual(["user", "agent", "conversation-one", "chat", 50]);
         vi.mocked(getDatabaseProvider).mockReturnValue("file");
     });
 
@@ -409,11 +407,11 @@ describe("mutateStoredGenerationTask", () => {
     it("applies the same scoped filters before limiting with the file provider", async () => {
         const now = Date.now();
         mocks.records = [
-            { id: "run-new-wrong", userId: "user", type: "agent", status: "running", conversationId: "other", projectId: "project-one", surface: "canvas", payload: { id: "run-new-wrong" }, createdAt: now, updatedAt: now + 2, expiresAt: now + 60_000 },
-            { id: "run-match", userId: "user", type: "agent", status: "running", conversationId: "conversation-one", projectId: "project-one", surface: "canvas", payload: { id: "run-match" }, createdAt: now, updatedAt: now + 1, expiresAt: now + 60_000 },
+            { id: "run-new-wrong", userId: "user", type: "agent", status: "running", conversationId: "other", surface: "chat", payload: { id: "run-new-wrong" }, createdAt: now, updatedAt: now + 2, expiresAt: now + 60_000 },
+            { id: "run-match", userId: "user", type: "agent", status: "running", conversationId: "conversation-one", surface: "chat", payload: { id: "run-match" }, createdAt: now, updatedAt: now + 1, expiresAt: now + 60_000 },
         ];
 
-        await expect(queryStoredGenerationTasks<{ id: string }>("agent", { userId: "user", conversationId: "conversation-one", projectId: "project-one", surface: "canvas", limit: 1 })).resolves.toEqual([{ id: "run-match" }]);
+        await expect(queryStoredGenerationTasks<{ id: string }>("agent", { userId: "user", conversationId: "conversation-one", surface: "chat", limit: 1 })).resolves.toEqual([{ id: "run-match" }]);
     });
 
     it("filters file-provider Agent statuses before limiting", async () => {
@@ -479,7 +477,6 @@ describe("listStoredGenerationTaskRecords", () => {
                         task_type: "video",
                         status: "success",
                         surface: "chat",
-                        project_id: "project-one",
                         payload: { prompt: "needle" },
                         created_at: new Date(1),
                         updated_at: new Date(2),
@@ -490,7 +487,7 @@ describe("listStoredGenerationTaskRecords", () => {
             } as never)
             .mockResolvedValueOnce({ rows: [{ task_type: "video", status: "success", total: "1", completed_total: "1", duration_total_ms: "1", points_cost: "3" }] } as never);
 
-        const result = await listStoredGenerationTaskRecords({ page: 1, pageSize: 20, type: "video", status: "success", surface: "chat", projectId: "project-one", userId: "user-one", search: "needle", searchUserIds: ["user-one"], includeAll: false });
+        const result = await listStoredGenerationTaskRecords({ page: 1, pageSize: 20, type: "video", status: "success", surface: "chat", userId: "user-one", search: "needle", searchUserIds: ["user-one"], includeAll: false });
         const [pageQuery, pageParams] = vi.mocked(postgresQuery).mock.calls[0] || [];
         const [summaryQuery, summaryParams] = vi.mocked(postgresQuery).mock.calls[1] || [];
 
@@ -500,10 +497,10 @@ describe("listStoredGenerationTaskRecords", () => {
         expect(String(pageQuery)).toContain("search_users.username ILIKE");
         expect(String(pageQuery)).toContain("coalesce(search_users.email, '') ILIKE");
         expect(String(pageQuery)).toContain("search_users.display_name ILIKE");
-        expect(String(pageQuery)).toContain("LIMIT $7 OFFSET $8");
-        expect(pageParams).toEqual(["video", "success", "chat", "project-one", "user-one", "needle", 20, 0]);
+        expect(String(pageQuery)).toContain("LIMIT $6 OFFSET $7");
+        expect(pageParams).toEqual(["video", "success", "chat", "user-one", "needle", 20, 0]);
         expect(String(summaryQuery)).toContain("GROUP BY task_type, status");
-        expect(summaryParams).toEqual(["video", "success", "chat", "project-one", "user-one", "needle"]);
+        expect(summaryParams).toEqual(["video", "success", "chat", "user-one", "needle"]);
         expect(result).toMatchObject({ total: 1, items: [{ id: "task-one", type: "video" }], all: [], summary: { total: 1, totalPointsCost: 3 } });
     });
 
@@ -517,9 +514,9 @@ describe("listStoredGenerationTaskRecords", () => {
         const result = await listStoredGenerationTaskRecords({ type: "agent", includeAll: true, page: 2, pageSize: 20 });
         const [pageQuery, pageParams] = vi.mocked(postgresQuery).mock.calls[0] || [];
 
-        expect(String(pageQuery)).toContain("LIMIT $7 OFFSET $8");
+        expect(String(pageQuery)).toContain("LIMIT $6 OFFSET $7");
         expect(String(pageQuery)).not.toContain("LIMIT 5000");
-        expect(pageParams).toEqual(["agent", null, null, null, null, "", 20, 20]);
+        expect(pageParams).toEqual(["agent", null, null, null, "", 20, 20]);
         expect(result.all).toEqual([]);
     });
 });
@@ -543,7 +540,7 @@ describe("summarizeStoredAgentPerformance", () => {
             ],
         } as never);
 
-        const result = await summarizeStoredAgentPerformance({ status: "success", surface: "chat", projectId: "project-one", userId: "user-one", search: "needle", searchUserIds: ["user-one"] });
+        const result = await summarizeStoredAgentPerformance({ status: "success", surface: "chat", userId: "user-one", search: "needle", searchUserIds: ["user-one"] });
         const [statement, params] = vi.mocked(postgresQuery).mock.calls[0] || [];
 
         expect(String(statement)).toContain("task_type = 'agent'");
@@ -551,33 +548,7 @@ describe("summarizeStoredAgentPerformance", () => {
         expect(String(statement)).toContain("payload#>>'{timings,firstResultReadyAt}'");
         expect(String(statement)).toContain("FROM users AS search_users");
         expect(String(statement)).not.toContain("LIMIT 5000");
-        expect(params).toEqual(["success", "chat", "project-one", "user-one", "needle"]);
+        expect(params).toEqual(["success", "chat", "user-one", "needle"]);
         expect(result).toEqual({ sampleSize: 12, planningP50Ms: 400, planningP95Ms: 900, firstResultP50Ms: 1500, firstResultP95Ms: 4200, queueAverageMs: 120, upstreamAverageMs: 1100, reviewAverageMs: 300 });
-    });
-});
-
-describe("summarizeStoredGenerationTaskCosts", () => {
-    it("aggregates project costs in PostgreSQL without loading task payload rows", async () => {
-        vi.mocked(getDatabaseProvider).mockReturnValue("postgres");
-        vi.mocked(postgresQuery).mockClear();
-        vi.mocked(postgresQuery).mockResolvedValueOnce({
-            rows: [
-                { task_type: "image", status: "success", task_count: "2", estimated_points: "4", actual_points: "3.5" },
-                { task_type: "video", status: "error", task_count: "1", estimated_points: "8", actual_points: "0" },
-            ],
-        } as never);
-
-        const result = await summarizeStoredGenerationTaskCosts({ userId: "user-one", projectId: "project-one", types: ["image", "video", "image"] });
-        const [statement, params] = vi.mocked(postgresQuery).mock.calls[0] || [];
-
-        expect(String(statement)).toContain("GROUP BY task_type, status");
-        expect(String(statement)).not.toContain("LIMIT 5000");
-        expect(String(statement)).toContain("nullif(sum(");
-        expect(String(statement)).toContain("attempt->>'status' IN ('succeeded', 'success')");
-        expect(params).toEqual(["user-one", "project-one", ["image", "video"]]);
-        expect(result).toEqual([
-            { type: "image", status: "success", taskCount: 2, estimatedPoints: 4, actualPoints: 3.5 },
-            { type: "video", status: "error", taskCount: 1, estimatedPoints: 8, actualPoints: 0 },
-        ]);
     });
 });

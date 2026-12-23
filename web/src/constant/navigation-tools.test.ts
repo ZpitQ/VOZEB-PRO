@@ -6,13 +6,12 @@ describe("user navigation order", () => {
     it("keeps the landing page entries in their dedicated order", () => {
         expect(landingNavigationTools).toEqual([
             { slug: "create", label: "Agent" },
-            { slug: "drama", label: "短剧" },
             { slug: "gallery", label: "广场" },
         ]);
     });
 
     it("keeps the unified Agent as the only generation entry in workspace navigation", () => {
-        expect(navigationGroups.map((group) => group.label)).toEqual(["创作", "项目", "资产", "社区"]);
+        expect(navigationGroups.map((group) => group.label)).toEqual(["创作", "资产", "社区"]);
         expect(navigationTools.map((tool) => tool.slug)).not.toContain("image");
         expect(navigationTools.map((tool) => tool.slug)).not.toContain("video");
     });

@@ -290,13 +290,13 @@ CREATE TABLE IF NOT EXISTS generation_tasks (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL,
-    CONSTRAINT generation_tasks_type CHECK (task_type IN ('text', 'image', 'video', 'audio', 'agent', 'render', 'image_processing')),
+    CONSTRAINT generation_tasks_type CHECK (task_type IN ('text', 'image', 'video', 'audio', 'agent', 'image_processing')),
     CONSTRAINT generation_tasks_status CHECK (status IN ('pending', 'running', 'success', 'error', 'paused', 'cancelled'))
 );
 
 CREATE INDEX IF NOT EXISTS generation_tasks_user_status_idx ON generation_tasks (user_id, task_type, status, updated_at DESC);
 ALTER TABLE generation_tasks DROP CONSTRAINT IF EXISTS generation_tasks_type;
-ALTER TABLE generation_tasks ADD CONSTRAINT generation_tasks_type CHECK (task_type IN ('text', 'image', 'video', 'audio', 'agent', 'render', 'image_processing'));
+ALTER TABLE generation_tasks ADD CONSTRAINT generation_tasks_type CHECK (task_type IN ('text', 'image', 'video', 'audio', 'agent', 'image_processing')) NOT VALID;
 ALTER TABLE generation_tasks DROP CONSTRAINT IF EXISTS generation_tasks_status;
 ALTER TABLE generation_tasks ADD CONSTRAINT generation_tasks_status CHECK (status IN ('pending', 'running', 'success', 'error', 'paused', 'cancelled'));
 CREATE INDEX IF NOT EXISTS generation_tasks_expires_idx ON generation_tasks (expires_at);
@@ -328,7 +328,6 @@ CREATE UNIQUE INDEX generation_tasks_user_client_request_idx ON generation_tasks
 CREATE UNIQUE INDEX IF NOT EXISTS generation_tasks_channel_upstream_idx ON generation_tasks (channel_id, upstream_task_id) WHERE channel_id IS NOT NULL AND channel_id <> '' AND upstream_task_id IS NOT NULL AND upstream_task_id <> '';
 CREATE INDEX IF NOT EXISTS generation_tasks_conversation_idx ON generation_tasks (conversation_id, updated_at DESC) WHERE conversation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS generation_tasks_run_idx ON generation_tasks (run_id, updated_at DESC) WHERE run_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS generation_tasks_user_project_idx ON generation_tasks (user_id, project_id, task_type, status) WHERE project_id IS NOT NULL;
 DROP INDEX IF EXISTS generation_tasks_recovery_due_idx;
 CREATE INDEX generation_tasks_recovery_due_idx ON generation_tasks (next_poll_at, lease_until, id) WHERE (status IN ('pending', 'running') AND execution_phase IN ('created', 'submitting', 'submitted', 'polling', 'result_ready', 'persisting')) OR (status = 'cancelled' AND execution_phase IN ('cancel_requested', 'cancel_polling')) OR (task_type = 'agent' AND status = 'success' AND execution_phase IN ('review_pending', 'reviewing'));
 
@@ -338,7 +337,7 @@ CREATE TABLE IF NOT EXISTS generation_concurrency_reservations (
     request_id text NOT NULL,
     expires_at timestamptz NOT NULL,
     PRIMARY KEY (user_id, task_type, request_id),
-    CONSTRAINT generation_concurrency_reservations_type CHECK (task_type IN ('text', 'image', 'video', 'audio', 'agent', 'render'))
+    CONSTRAINT generation_concurrency_reservations_type CHECK (task_type IN ('text', 'image', 'video', 'audio', 'agent'))
 );
 CREATE INDEX IF NOT EXISTS generation_concurrency_reservations_expires_idx ON generation_concurrency_reservations (expires_at);
 
@@ -380,7 +379,6 @@ CREATE TABLE IF NOT EXISTS creative_conversations (
     user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     surface text NOT NULL,
     source text NOT NULL DEFAULT 'agent',
-    project_id text,
     title text NOT NULL DEFAULT '',
     status text NOT NULL DEFAULT 'active',
     context_summary text NOT NULL DEFAULT '',
@@ -388,18 +386,16 @@ CREATE TABLE IF NOT EXISTS creative_conversations (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     last_message_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT creative_conversations_surface CHECK (surface IN ('chat', 'canvas', 'drama')),
-    CONSTRAINT creative_conversations_source CHECK (source IN ('agent', 'image-workbench', 'video-workbench', 'canvas', 'drama')),
+    CONSTRAINT creative_conversations_surface CHECK (surface = 'chat'),
+    CONSTRAINT creative_conversations_source CHECK (source IN ('agent', 'image-workbench', 'video-workbench')),
     CONSTRAINT creative_conversations_status CHECK (status IN ('active', 'archived'))
 );
 ALTER TABLE creative_conversations ADD COLUMN IF NOT EXISTS context_summary text NOT NULL DEFAULT '';
 ALTER TABLE creative_conversations ADD COLUMN IF NOT EXISTS context_summary_through_sequence integer NOT NULL DEFAULT 0;
 ALTER TABLE creative_conversations ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'agent';
-UPDATE creative_conversations SET source = surface WHERE surface IN ('canvas', 'drama') AND source = 'agent';
 
 CREATE INDEX IF NOT EXISTS creative_conversations_user_updated_idx ON creative_conversations (user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS creative_conversations_user_source_idx ON creative_conversations (user_id, surface, source, status, updated_at DESC);
-CREATE INDEX IF NOT EXISTS creative_conversations_project_idx ON creative_conversations (user_id, surface, project_id, updated_at DESC) WHERE project_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS creative_messages (
     id text PRIMARY KEY,
@@ -571,17 +567,6 @@ CREATE TABLE IF NOT EXISTS creative_run_events (
 
 CREATE INDEX IF NOT EXISTS creative_run_events_run_id_idx ON creative_run_events (run_id, id ASC);
 
-CREATE TABLE IF NOT EXISTS canvas_projects (
-    id text PRIMARY KEY,
-    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    title text NOT NULL,
-    project_json jsonb NOT NULL DEFAULT '{}'::jsonb,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS canvas_projects_user_updated_idx ON canvas_projects (user_id, updated_at DESC);
-
 CREATE TABLE IF NOT EXISTS library_assets (
     id text PRIMARY KEY,
     user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -596,32 +581,6 @@ ALTER TABLE library_assets DROP CONSTRAINT IF EXISTS library_assets_kind;
 ALTER TABLE library_assets ADD CONSTRAINT library_assets_kind CHECK (kind IN ('text', 'image', 'video', 'audio'));
 
 CREATE INDEX IF NOT EXISTS library_assets_user_updated_idx ON library_assets (user_id, updated_at DESC);
-
-CREATE TABLE IF NOT EXISTS drama_projects (
-    id text PRIMARY KEY,
-    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    title text NOT NULL,
-    status text NOT NULL DEFAULT 'active',
-    project_json jsonb NOT NULL DEFAULT '{}'::jsonb,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT drama_projects_status CHECK (status IN ('active', 'archived'))
-);
-
-CREATE INDEX IF NOT EXISTS drama_projects_user_updated_idx ON drama_projects (user_id, updated_at DESC);
-
-CREATE TABLE IF NOT EXISTS drama_project_versions (
-    id text PRIMARY KEY,
-    project_id text NOT NULL REFERENCES drama_projects(id) ON DELETE CASCADE,
-    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    version integer NOT NULL,
-    reason text NOT NULL DEFAULT '',
-    snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (project_id, version)
-);
-
-CREATE INDEX IF NOT EXISTS drama_project_versions_user_created_idx ON drama_project_versions (user_id, project_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS email_codes (
     id text PRIMARY KEY,

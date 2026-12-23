@@ -17,13 +17,13 @@ describe("buildAgentReadiness", () => {
                     advancedConfig: { modelCapabilities: { t: "text", i: "image", v: "video", a: "audio" } },
                 },
             ],
-            agentSkills: [{ enabled: true, workspaces: ["image", "canvas"] }],
+            agentSkills: [{ enabled: true, workspaces: ["image", "video"] }],
             generationDefaults: {},
             generationConcurrency: {},
         } as never;
         const result = buildAgentReadiness(settings);
         expect(result.ready).toBe(true);
-        expect(result.skills).toEqual({ image: 1, video: 0, canvas: 1, drama: 0 });
+        expect(result.skills).toEqual({ image: 1, video: 1 });
     });
 
     it("reports missing or disabled model channels", () => {

@@ -107,8 +107,8 @@ describe("work publication service", () => {
     });
 
     it("forwards source type, search, and pagination to the repository", async () => {
-        await expect(listWorkPublicationSources("user-one", { sourceType: "canvas", keyword: " 分镜 ", page: 3, pageSize: 40 })).resolves.toEqual({ items: [], total: 0, page: 3, pageSize: 40 });
-        expect(workPublications.listSourceSummaries).toHaveBeenCalledWith("user-one", { sourceType: "canvas", keyword: "分镜", page: 3, pageSize: 40 });
+        await expect(listWorkPublicationSources("user-one", { sourceType: "media", keyword: " 分镜 ", page: 3, pageSize: 40 })).resolves.toEqual({ items: [], total: 0, page: 3, pageSize: 40 });
+        expect(workPublications.listSourceSummaries).toHaveBeenCalledWith("user-one", { sourceType: "media", keyword: "分镜", page: 3, pageSize: 40 });
     });
 
     it("creates one immutable source snapshot and selects only registered permanent media", async () => {
@@ -138,14 +138,14 @@ describe("work publication service", () => {
             originalName: `work-${index}.png`,
         }));
         workPublications.getSourceJson.mockResolvedValueOnce({
-            title: "多图画布",
-            value: { nodes: registrations.map((item) => ({ metadata: { storageKey: item.storageKey, prompt: "用户可见提示词" } })) },
+            title: "多图素材",
+            value: { data: registrations.map((item) => ({ storageKey: item.storageKey })) },
         });
         mocks.getRegistrations.mockResolvedValueOnce(registrations);
 
         await createWorkPublicationDraft("user-one", {
-            sourceType: "canvas",
-            sourceId: "canvas-many",
+            sourceType: "media",
+            sourceId: "media-many",
             title: "多图作品",
             publicPrompt: "用户可见提示词",
             visibility: "public",
@@ -210,26 +210,8 @@ describe("work publication service", () => {
     it("suggests only a user-visible source prompt", async () => {
         await expect(getWorkPublicationSource("user-one", "media", "asset-one")).resolves.toMatchObject({ suggestedPrompt: "用户可见提示词" });
 
-        workPublications.getSourceJson.mockResolvedValueOnce({
-            title: "画布来源",
-            value: {
-                resolvedPrompt: "隐藏规划提示词",
-                nodes: [{ metadata: { storageKey: ownedImage.storageKey, prompt: "画布节点可见提示词" } }, { metadata: { resolvedPrompt: "另一个隐藏规划提示词" } }],
-            },
-        });
-        await expect(getWorkPublicationSource("user-one", "canvas", "canvas-one")).resolves.toMatchObject({ suggestedPrompt: "画布节点可见提示词" });
-
-        workPublications.getSourceJson.mockResolvedValueOnce({
-            title: "短剧来源",
-            value: {
-                resolvedPrompt: "隐藏短剧规划",
-                episodes: [{ shots: [{ videoUrl: ownedImage.storageKey, imagePrompt: "分镜可见提示词", resolvedPrompt: "隐藏镜头规划" }] }],
-            },
-        });
-        await expect(getWorkPublicationSource("user-one", "drama", "drama-one")).resolves.toMatchObject({ suggestedPrompt: "分镜可见提示词" });
-
-        workPublications.getSourceJson.mockResolvedValueOnce({ title: "画布来源", value: { resolvedPrompt: "隐藏规划提示词", nodes: [{ metadata: { storageKey: ownedImage.storageKey, resolvedPrompt: "隐藏节点规划" } }] } });
-        await expect(getWorkPublicationSource("user-one", "canvas", "canvas-two")).resolves.toMatchObject({ suggestedPrompt: "" });
+        workPublications.getSourceJson.mockResolvedValueOnce({ title: "素材", value: { data: { storageKey: ownedImage.storageKey }, resolvedPrompt: "隐藏规划提示词" } });
+        await expect(getWorkPublicationSource("user-one", "media", "asset-two")).resolves.toMatchObject({ suggestedPrompt: "" });
     });
 
     it("requires a public prompt for every draft", async () => {
@@ -372,8 +354,8 @@ describe("work publication service", () => {
         workPublications.getPublicWork.mockResolvedValue({
             id: "work-one",
             ownerUserId: "user-one",
-            sourceType: "canvas",
-            sourceId: "private-canvas-id",
+            sourceType: "media",
+            sourceId: "private-media-id",
             slug: "publicwork123",
             viewCount: 3,
             publishedVersion: {
@@ -395,7 +377,7 @@ describe("work publication service", () => {
 
         expect(result.assets[0]?.url).toBe("/api/public/works/publicwork123/media/asset-one");
         expect(serialized).not.toContain("user-one");
-        expect(serialized).not.toContain("private-canvas-id");
+        expect(serialized).not.toContain("private-media-id");
         expect(serialized).not.toContain(ownedImage.storageKey);
     });
 });

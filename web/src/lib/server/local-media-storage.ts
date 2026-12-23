@@ -51,9 +51,7 @@ export async function listLocalMediaAssets(input: { page?: number; pageSize?: nu
             !search
                 ? true
                 : ownerUserIds.has(asset.ownerUserId || "") ||
-                  `${asset.name} ${asset.originalName || ""} ${asset.ownerUserId || ""} ${asset.source || ""} ${asset.conversationId || ""} ${asset.runId || ""} ${asset.taskId || ""} ${asset.projectId || ""} ${asset.scope} ${asset.type}`
-                      .toLowerCase()
-                      .includes(search),
+                  `${asset.name} ${asset.originalName || ""} ${asset.ownerUserId || ""} ${asset.source || ""} ${asset.conversationId || ""} ${asset.runId || ""} ${asset.taskId || ""} ${asset.scope} ${asset.type}`.toLowerCase().includes(search),
         );
     const start = (page - 1) * pageSize;
     const items = filtered.slice(start, start + pageSize);
@@ -245,7 +243,6 @@ function registrationMetadata(registration: Awaited<ReturnType<typeof getLocalMe
         conversationId: registration.conversationId,
         runId: registration.runId,
         taskId: registration.taskId,
-        projectId: registration.projectId,
         mimeType: registration.mimeType,
         createdAt: registration.createdAt,
         expiresAt: registration.expiresAt,
@@ -274,7 +271,6 @@ function localMediaAssetFromRegistration(registration: LocalMediaRegistration): 
         conversationId: registration.conversationId,
         runId: registration.runId,
         taskId: registration.taskId,
-        projectId: registration.projectId,
         mimeType: registration.mimeType,
         referenceCount: 0,
     };

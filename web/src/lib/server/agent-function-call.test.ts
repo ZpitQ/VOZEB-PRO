@@ -33,22 +33,6 @@ describe("Agent Function Call parsing refunds", () => {
         expect(refund).toHaveBeenCalledTimes(1);
     });
 
-    it("drops an invalid project handoff before validating an ordinary generation plan", async () => {
-        const refund = vi.fn().mockResolvedValue(undefined);
-        const plan = {
-            objective: "制作森林女子角色设定图",
-            deliverables: [{ title: "角色设定图", type: "image" as const, prompt: "生成森林女子角色设定图" }],
-            projectHandoff: { surface: "canvas", title: "", ratio: "1:1", assetIds: [""] },
-        };
-
-        await expect(parseAgentPlanCall({ arguments: JSON.stringify(plan) }, refund, undefined, { allowProjectHandoff: false })).resolves.toMatchObject({
-            objective: "制作森林女子角色设定图",
-            projectHandoff: undefined,
-            deliverables: plan.deliverables,
-        });
-        expect(refund).not.toHaveBeenCalled();
-    });
-
     it("accepts a natural-language reply for a known conversation", async () => {
         const refund = vi.fn().mockResolvedValue(undefined);
 
@@ -58,7 +42,7 @@ describe("Agent Function Call parsing refunds", () => {
 
     it("cleans generation fields from a known conversation plan", async () => {
         const refund = vi.fn().mockResolvedValue(undefined);
-        const raw = { intent: "generation", objective: "错误目标", reply: "在的。", deliverables: [{ title: "误带任务", type: "image", prompt: "忽略" }], projectHandoff: { surface: "canvas", title: "忽略" } };
+        const raw = { intent: "generation", objective: "错误目标", reply: "在的。", deliverables: [{ title: "误带任务", type: "image", prompt: "忽略" }] };
 
         await expect(parseAgentPlanCall({ arguments: JSON.stringify(raw) }, refund, { objective: "你在吗？" })).resolves.toMatchObject({
             intent: "conversation",
@@ -66,7 +50,6 @@ describe("Agent Function Call parsing refunds", () => {
             reply: "在的。",
             decisions: [],
             deliverables: [],
-            projectHandoff: undefined,
         });
         expect(refund).not.toHaveBeenCalled();
     });

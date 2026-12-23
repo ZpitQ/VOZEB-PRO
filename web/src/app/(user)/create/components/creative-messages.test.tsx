@@ -96,8 +96,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, assistantMessage]}
                     assets={[]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "reference-run-original": {
                             id: "reference-run-original",
@@ -117,9 +115,6 @@ describe("CreativeMessages", () => {
                                 ],
                             },
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     onRecoverReference={async () => undefined}
@@ -255,20 +250,7 @@ describe("CreativeMessages", () => {
         };
         const markup = renderToStaticMarkup(
             <App>
-                <CreativeMessages
-                    messages={[message]}
-                    assets={[asset]}
-                    loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
-                    runDetails={{}}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
-                    }}
-                    onRetryMessage={vi.fn()}
-                    selectedAssetIds={[]}
-                    onToggleAsset={vi.fn()}
-                />
+                <CreativeMessages messages={[message]} assets={[asset]} loading={false} runDetails={{}} onRetryMessage={vi.fn()} selectedAssetIds={[]} onToggleAsset={vi.fn()} />
             </App>,
         );
 
@@ -304,20 +286,7 @@ describe("CreativeMessages", () => {
         };
         const markup = renderToStaticMarkup(
             <App>
-                <CreativeMessages
-                    messages={[message]}
-                    assets={[asset]}
-                    loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
-                    runDetails={{}}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
-                    }}
-                    onRetryMessage={vi.fn()}
-                    selectedAssetIds={[]}
-                    onToggleAsset={vi.fn()}
-                />
+                <CreativeMessages messages={[message]} assets={[asset]} loading={false} runDetails={{}} onRetryMessage={vi.fn()} selectedAssetIds={[]} onToggleAsset={vi.fn()} />
             </App>,
         );
 
@@ -452,8 +421,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, assistantMessage]}
                     assets={[reference, output]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "run-video": {
                             id: "run-video",
@@ -468,9 +435,6 @@ describe("CreativeMessages", () => {
                             assetIds: [output.id],
                             tasks: [{ id: "task-video", title: "生成视频", type: "video", model: "seedance", optimizedPrompt: "人物自然转身，镜头平稳推进", ratio: "16:9", quality: "720P", seconds: 10, status: "completed" }],
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     selectedAssetIds={[]}
@@ -589,8 +553,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, assistantMessage]}
                     assets={[reference, internalResult]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "review-run": {
                             id: "review-run",
@@ -610,9 +572,6 @@ describe("CreativeMessages", () => {
                                 },
                             ],
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     onAdjustRequest={vi.fn()}
@@ -649,8 +608,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, assistantMessage]}
                     assets={[result]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "advisory-run": {
                             id: "advisory-run",
@@ -663,9 +620,6 @@ describe("CreativeMessages", () => {
                             ecommerceQualityReview: { kind, advisory: true, failureKeys: ["protected_structure"] },
                             tasks: [{ id: "image-task", title: "商品场景图", type: "image", status: "completed" }],
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     onAdjustRequest={vi.fn()}
@@ -711,8 +665,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, assistantMessage]}
                     assets={[]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "cancel-run": {
                             id: "cancel-run",
@@ -724,9 +676,6 @@ describe("CreativeMessages", () => {
                             assetIds: [],
                             tasks: [],
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     selectedAssetIds={[]}
@@ -772,8 +721,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, assistantMessage]}
                     assets={[]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "waiting-run": {
                             id: "waiting-run",
@@ -787,9 +734,6 @@ describe("CreativeMessages", () => {
                             createdAt: now,
                             updatedAt: now,
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     selectedAssetIds={[]}
@@ -830,20 +774,7 @@ describe("CreativeMessages", () => {
         };
         const markup = renderToStaticMarkup(
             <App>
-                <CreativeMessages
-                    messages={[userMessage, message]}
-                    assets={[]}
-                    loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
-                    runDetails={{}}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
-                    }}
-                    onRetryMessage={vi.fn()}
-                    selectedAssetIds={[]}
-                    onToggleAsset={vi.fn()}
-                />
+                <CreativeMessages messages={[userMessage, message]} assets={[]} loading={false} runDetails={{}} onRetryMessage={vi.fn()} selectedAssetIds={[]} onToggleAsset={vi.fn()} />
             </App>,
         );
 
@@ -882,8 +813,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, message]}
                     assets={[]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "run-one": {
                             id: "run-one",
@@ -894,9 +823,6 @@ describe("CreativeMessages", () => {
                             assetIds: [],
                             tasks: [],
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     selectedAssetIds={[]}
@@ -940,8 +866,6 @@ describe("CreativeMessages", () => {
                     messages={[userMessage, assistantMessage]}
                     assets={[]}
                     loading={false}
-                    projectLinks={{}}
-                    projectErrors={{}}
                     runDetails={{
                         "failed-run": {
                             id: "failed-run",
@@ -953,9 +877,6 @@ describe("CreativeMessages", () => {
                             assetIds: [],
                             tasks: [],
                         },
-                    }}
-                    onMaterializeProject={async () => {
-                        throw new Error("not used");
                     }}
                     onRetryMessage={vi.fn()}
                     selectedAssetIds={[]}
@@ -1017,20 +938,7 @@ describe("CreativeMessages", () => {
 function renderMessages(message: CreativeMessage, assets: CreativeAsset[] = [], ...additionalMessages: CreativeMessage[]) {
     return renderToStaticMarkup(
         <App>
-            <CreativeMessages
-                messages={[message, ...additionalMessages]}
-                assets={assets}
-                loading={false}
-                projectLinks={{}}
-                projectErrors={{}}
-                runDetails={{}}
-                onMaterializeProject={async () => {
-                    throw new Error("not used");
-                }}
-                onRetryMessage={vi.fn()}
-                selectedAssetIds={[]}
-                onToggleAsset={vi.fn()}
-            />
+            <CreativeMessages messages={[message, ...additionalMessages]} assets={assets} loading={false} runDetails={{}} onRetryMessage={vi.fn()} selectedAssetIds={[]} onToggleAsset={vi.fn()} />
         </App>,
     );
 }
@@ -1056,8 +964,6 @@ function renderImageSummary(outputAssets: CreativeAsset[], additionalAssets: Cre
                 messages={[userMessage, assistantMessage]}
                 assets={[...additionalAssets, ...outputs]}
                 loading={false}
-                projectLinks={{}}
-                projectErrors={{}}
                 runDetails={{
                     "summary-run": {
                         id: "summary-run",
@@ -1069,9 +975,6 @@ function renderImageSummary(outputAssets: CreativeAsset[], additionalAssets: Cre
                         assetIds: outputs.filter((asset) => asset.status === "ready").map((asset) => asset.id),
                         tasks: [{ id: "summary-image-task", title: "生成图片", type: "image", ratio: "1:1", quality: "4K", status: "completed" }],
                     },
-                }}
-                onMaterializeProject={async () => {
-                    throw new Error("not used");
                 }}
                 onRetryMessage={vi.fn()}
                 selectedAssetIds={[]}

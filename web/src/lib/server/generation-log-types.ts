@@ -3,7 +3,7 @@ import type { EcommerceGenerationTrace } from "@/lib/server/ecommerce-generation
 import { ENHANCEMENT_REASONS, type PublicImageEnhancement, type PublicImageResultEnhancement } from "@/lib/image-enhancement-contract";
 
 export type GenerationLogKind = "image" | "video";
-export type GenerationLogSource = "agent" | "image-workbench" | "video-workbench" | "canvas" | "drama" | "unknown";
+export type GenerationLogSource = "agent" | "image-workbench" | "video-workbench" | "unknown";
 export type GenerationLogStatus = "pending" | "success" | "failed";
 
 export type GenerationLogAsset = PublicImageResultEnhancement & {

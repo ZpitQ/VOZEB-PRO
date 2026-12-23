@@ -24,8 +24,8 @@ describe("generation overview summary", () => {
         const logs = [
             log("before", "2026-07-19T15:59:59.999Z", "success", "user-out", "old", "unknown", "image"),
             log("start", "2026-07-19T16:00:00.000Z", "success", "user-one", "image-pro", "agent", "image"),
-            log("middle", "2026-07-25T08:00:00.000Z", "failed", "user-two", "video-pro", "drama", "video"),
-            log("today", "2026-07-26T15:59:59.999Z", "pending", "user-one", "image-pro", "canvas", "image"),
+            log("middle", "2026-07-25T08:00:00.000Z", "failed", "user-two", "video-pro", "video-workbench", "video"),
+            log("today", "2026-07-26T15:59:59.999Z", "pending", "user-one", "image-pro", "image-workbench", "image"),
             log("after", "2026-07-26T16:00:00.000Z", "success", "user-out", "future", "unknown", "image"),
         ];
 
@@ -37,7 +37,7 @@ describe("generation overview summary", () => {
             { label: "image-pro", value: 2, percent: 67 },
             { label: "video-pro", value: 1, percent: 33 },
         ]);
-        expect(summary.sourceDistribution.map((item) => item.label)).toEqual(["Agent 工作台", "画布", "短剧"]);
+        expect(summary.sourceDistribution.map((item) => item.label)).toEqual(["Agent 工作台", "图片生成", "视频生成"]);
         expect(summary.kindDistribution).toEqual([
             { label: "图片", value: 2, percent: 67 },
             { label: "视频", value: 1, percent: 33 },

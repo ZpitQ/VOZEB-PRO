@@ -188,7 +188,7 @@ describe("active protocols through persisted admin settings and the system proxy
         const operation = { ...definition.operations.image!, capability: "image" as const, protocol: "sub2api" as const };
         const channel = await configureProxyChannel(definition, "image", model, protocolAdvancedConfig("sub2api", operation, model));
         const task = imageTask(channel, true);
-        task.source = "canvas";
+        task.source = "image-workbench";
         task.mask = { type: "image/png", dataUrl: PNG_DATA_URL };
 
         await expectImageResult(await runImage(task, "sub2api"));

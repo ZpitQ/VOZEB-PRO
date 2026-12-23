@@ -1,9 +1,9 @@
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { videoFrameAssetIds, type CreativeVideoReferenceMode } from "@/lib/video-reference-contract";
 
-export const creativeSurfaces = ["chat", "canvas", "drama"] as const;
+export const creativeSurfaces = ["chat"] as const;
 export type CreativeSurface = (typeof creativeSurfaces)[number];
-export const creativeConversationSources = ["agent", "image-workbench", "video-workbench", "canvas", "drama"] as const;
+export const creativeConversationSources = ["agent", "image-workbench", "video-workbench"] as const;
 export type CreativeConversationSource = (typeof creativeConversationSources)[number];
 
 export type CreativeConversationStatus = "active" | "archived";
@@ -31,7 +31,6 @@ export type CreativeConversation = {
     userId: string;
     surface: CreativeSurface;
     source: CreativeConversationSource;
-    projectId?: string;
     title: string;
     status: CreativeConversationStatus;
     contextSummary: string;
@@ -87,45 +86,6 @@ export type CreativeAsset = {
     updatedAt: number;
 };
 
-export type CreativeProjectHandoffSurface = "canvas" | "drama";
-
-export type CreativeProjectHandoffPlan = {
-    surface: CreativeProjectHandoffSurface;
-    title: string;
-    summary?: string;
-    style?: string;
-    ratio?: "9:16" | "16:9";
-    assetIds?: string[];
-};
-
-export type CreativeProjectHandoff = {
-    id: string;
-    sourceRunId: string;
-    conversationId: string;
-    surface: CreativeProjectHandoffSurface;
-    title: string;
-    summary: string;
-    style?: string;
-    ratio?: "9:16" | "16:9";
-    assetIds: string[];
-    assets: CreativeAsset[];
-};
-
-export function isCreativeProjectHandoff(value: unknown): value is CreativeProjectHandoff {
-    if (!value || typeof value !== "object") return false;
-    const handoff = value as Record<string, unknown>;
-    return (
-        typeof handoff.id === "string" &&
-        typeof handoff.sourceRunId === "string" &&
-        typeof handoff.conversationId === "string" &&
-        (handoff.surface === "canvas" || handoff.surface === "drama") &&
-        typeof handoff.title === "string" &&
-        typeof handoff.summary === "string" &&
-        Array.isArray(handoff.assetIds) &&
-        Array.isArray(handoff.assets)
-    );
-}
-
 export type CreativeRunEvent = {
     id: string;
     runId: string;
@@ -157,10 +117,8 @@ export type CreativeRunRequest = {
     clientRequestId: string;
     surface: CreativeSurface;
     conversationId?: string;
-    projectId?: string;
     prompt: string;
     publicPrompt?: string;
-    snapshot?: unknown;
     assetIds: string[];
     skillIds: string[];
     modelIds: string[];
@@ -181,7 +139,6 @@ const MAX_ID = 160;
 const MAX_PROMPT = 4000;
 export const CREATIVE_RUN_SKILL_LIMIT = 6;
 export const CREATIVE_RUN_MODEL_LIMIT = 6;
-export const MAX_SNAPSHOT_BYTES = 512 * 1024;
 
 export function normalizeCreativeRunRequest(value: unknown): CreativeRunRequest {
     const input = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -199,27 +156,22 @@ export function normalizeCreativeRunRequest(value: unknown): CreativeRunRequest 
     if (!clientRequestId) throw new CreativeRuntimeInputError("请求标识不能为空");
     if (!surface) throw new CreativeRuntimeInputError("创作入口不正确");
     if (!prompt) throw new CreativeRuntimeInputError("创作需求不能为空");
-    if (surface === "chat" && preferences?.mode === "image" && assetIds.length > CREATIVE_IMAGE_REFERENCE_LIMIT) throw new CreativeRuntimeInputError(`一次最多引用 ${CREATIVE_IMAGE_REFERENCE_LIMIT} 张图片`);
+    if (preferences?.mode === "image" && assetIds.length > CREATIVE_IMAGE_REFERENCE_LIMIT) throw new CreativeRuntimeInputError(`一次最多引用 ${CREATIVE_IMAGE_REFERENCE_LIMIT} 张图片`);
     if (skillIds.length > CREATIVE_RUN_SKILL_LIMIT) throw new CreativeRuntimeInputError(`一次最多启用 ${CREATIVE_RUN_SKILL_LIMIT} 个 Skill`);
     if (modelIds.length > CREATIVE_RUN_MODEL_LIMIT) throw new CreativeRuntimeInputError(`一次最多选择 ${CREATIVE_RUN_MODEL_LIMIT} 个模型`);
     if (videoFrameAssetIds(preferences?.video).some((id) => !assetIds.includes(id))) throw new CreativeRuntimeInputError("视频首尾帧必须来自本轮已选择的图片素材");
-    if (surface === "chat" && (projectId || snapshot !== undefined)) throw new CreativeRuntimeInputError("普通对话不接受项目或快照");
-    if (surface !== "chat" && !projectId) throw new CreativeRuntimeInputError(surface === "canvas" ? "画布标识不能为空" : "短剧项目标识不能为空");
-    const canHydrateProjectSnapshot = Boolean(projectId) && (surface === "canvas" || surface === "drama");
-    if (snapshot !== undefined && !canHydrateProjectSnapshot && new TextEncoder().encode(JSON.stringify(snapshot)).length > MAX_SNAPSHOT_BYTES) throw new CreativeRuntimeInputError("当前项目快照过大", 413);
+    if (projectId || snapshot !== undefined) throw new CreativeRuntimeInputError("普通对话不接受项目或快照");
 
     const roomAssetId = optionalText(input.roomAssetId, MAX_ID);
-    if (roomAssetId && (surface !== "chat" || !conversationId || skillIds.length !== 1 || skillIds[0] !== "ecommerce-image" || preferences?.mode !== "image" || assetIds.length !== 2 || assetIds[1] !== roomAssetId))
+    if (roomAssetId && (!conversationId || skillIds.length !== 1 || skillIds[0] !== "ecommerce-image" || preferences?.mode !== "image" || assetIds.length !== 2 || assetIds[1] !== roomAssetId))
         throw new CreativeRuntimeInputError("请重新选择一个新商品和一个房间");
     return {
         ...(roomAssetId ? { roomAssetId } : {}),
         clientRequestId,
         surface,
         conversationId,
-        projectId,
         prompt,
         ...(publicPrompt && publicPrompt !== prompt ? { publicPrompt } : {}),
-        snapshot,
         assetIds,
         skillIds,
         modelIds,
@@ -314,14 +266,6 @@ export function normalizeCreativeSurface(value: unknown): CreativeSurface | null
 
 export function normalizeCreativeConversationSource(value: unknown): CreativeConversationSource | null {
     return typeof value === "string" && creativeConversationSources.includes(value.trim() as CreativeConversationSource) ? (value.trim() as CreativeConversationSource) : null;
-}
-
-export function creativeConversationSourceForSurface(surface: CreativeSurface): CreativeConversationSource {
-    return surface === "canvas" || surface === "drama" ? surface : "agent";
-}
-
-export function isCreativeConversationSourceCompatible(surface: CreativeSurface, source: CreativeConversationSource) {
-    return surface === "chat" ? source === "agent" || source === "image-workbench" || source === "video-workbench" : source === surface;
 }
 
 function text(value: unknown, max: number) {

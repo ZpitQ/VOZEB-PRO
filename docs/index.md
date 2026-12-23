@@ -1,6 +1,6 @@
 # VOZEB PRO 文档索引
 
-VOZEB PRO 是面向图片、视频、短剧与品牌物料生产的 AI 创作工作台。当前仓库：`csyqlz/VOZEB-PRO`。
+VOZEB PRO 是面向图片、视频与品牌物料生产的 AI 创作工作台。当前仓库：`csyqlz/VOZEB-PRO`。
 
 ## 产品与安装
 
@@ -14,10 +14,8 @@ VOZEB PRO 是面向图片、视频、短剧与品牌物料生产的 AI 创作工
 - [低内存部署](/docs/overview/low-memory)
 - [Render 部署](/docs/overview/render)
 
-## 创作与画布
+## 创作资源
 
-- [画布节点操作手册](/docs/canvas/canvas-node-manual)
-- [画布快捷键](/docs/canvas/canvas-shortcuts)
 - [第三方提示词来源说明](/docs/overview/third-party-prompt-repositories)
 
 ## 开发与数据
@@ -25,7 +23,6 @@ VOZEB PRO 是面向图片、视频、短剧与品牌物料生产的 AI 创作工
 - [本地开发](/docs/backend/local-development)
 - [接口响应与敏感配置](/docs/backend/api-response)
 - [数据库结构](/docs/backend/backend-database)
-- [画布数据结构](/docs/backend/canvas-data-structure)
 
 ## 项目治理
 
@@ -47,7 +44,7 @@ VOZEB PRO 是面向图片、视频、短剧与品牌物料生产的 AI 创作工
 ## 重要说明
 
 - 默认使用 PostgreSQL 保存账号、配置、任务、积分、订单和运营数据。
-- 创作会话、Canvas、我的素材、短剧和工作台记录保存在服务端；登录后可跨设备恢复，不依赖浏览器业务缓存。
+- 创作会话、我的素材和工作台记录保存在服务端；登录后可跨设备恢复，不依赖浏览器业务缓存。
 - 图片、视频和音频按媒体登记保存在服务器数据目录或可选 S3 兼容对象存储，并由后台“本地媒体”和“外部存储”管理。
 - 模型与支付密钥由服务端读取或加密保存，不通过普通用户接口下发。
 - 应用镜像为 `ghcr.io/csyqlz/vozeb-pro`，文档镜像为 `ghcr.io/csyqlz/vozeb-pro-docs`。

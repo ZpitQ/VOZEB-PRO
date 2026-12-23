@@ -2,7 +2,7 @@ import type { AgentRun, AgentRunTask } from "./agent-run-store";
 
 export function runWithTasks(tasks: AgentRunTask[]): AgentRun {
     const now = Date.now();
-    return runFixture({ projectId: "project", prompt: "生成两张图", status: "running", tasks, reviewed: true, createdAt: now, updatedAt: now });
+    return runFixture({ prompt: "生成两张图", status: "running", tasks, reviewed: true, createdAt: now, updatedAt: now });
 }
 
 export function imageTask(id: string): AgentRunTask {
@@ -11,7 +11,7 @@ export function imageTask(id: string): AgentRunTask {
 
 export function planningRun(prompt = "为发布会生成横版主视觉"): AgentRun {
     const now = Date.now();
-    return runFixture({ projectId: "project", prompt, snapshot: { nodes: [] }, status: "planning", tasks: [], reviewed: true, createdAt: now, updatedAt: now });
+    return runFixture({ prompt, status: "planning", tasks: [], reviewed: true, createdAt: now, updatedAt: now });
 }
 
 export function runFixture(patch: Partial<AgentRun> = {}): AgentRun {
@@ -21,8 +21,7 @@ export function runFixture(patch: Partial<AgentRun> = {}): AgentRun {
         userId: "user",
         conversationId: "conversation",
         clientRequestId: "request",
-        surface: "canvas",
-        projectId: "project",
+        surface: "chat",
         inputMessageId: "input-message",
         assistantMessageId: "assistant-message",
         prompt: "生成内容",
@@ -37,7 +36,7 @@ export function runFixture(patch: Partial<AgentRun> = {}): AgentRun {
     };
 }
 
-export function canvasPlan(model: string) {
+export function generationPlan(model: string) {
     return {
         intent: "generation",
         objective: "制作发布会主视觉",
@@ -52,7 +51,7 @@ export function canvasPlan(model: string) {
 }
 
 export function conversationPlan(model: string, reply: string) {
-    return { ...canvasPlan(model), intent: "conversation", reply, decisions: [], deliverables: [] };
+    return { ...generationPlan(model), intent: "conversation", reply, decisions: [], deliverables: [] };
 }
 
 export function creativeImageAsset(id: string, title: string, remoteUrl: string) {
@@ -85,7 +84,7 @@ export function settings(imageModel: string, channelId: string) {
         ],
         agentSkills: [],
         generationDefaults: {},
-        generationConcurrency: { agent: 2, image: 2, video: 1, audio: 2, text: 2, render: 1 },
+        generationConcurrency: { agent: 2, image: 2, video: 1, audio: 2, text: 2 },
     } as never;
 }
 
@@ -109,7 +108,7 @@ export function plannerFailoverSettings(imageModel: string, channelId: string) {
     return value as never;
 }
 
-export function canvasSettings(defaultImageModel: string, defaultChannelId: string, extraImageModel?: string, extraChannelId?: string) {
+export function generationSettings(defaultImageModel: string, defaultChannelId: string, extraImageModel?: string, extraChannelId?: string) {
     const value = settings(defaultImageModel, defaultChannelId) as unknown as {
         systemChannels: Array<{ id: string; name: string; enabled: boolean; baseUrl: string; apiKey: string; models: string[] }>;
         logicalModels: Array<{ id: string; name: string; capability: string; enabled: boolean; bindings: Array<{ id: string; channelId: string; upstreamModel: string; enabled: boolean; priority: number }> }>;

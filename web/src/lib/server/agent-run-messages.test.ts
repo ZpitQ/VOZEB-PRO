@@ -12,7 +12,7 @@ describe("Agent 返回文案", () => {
     it("summarizes media completion without exposing base64", () => {
         const image = task({ title: "主图", type: "image", result: { dataUrl: "data:image/png;base64,abc" } });
         const run = agentRun({ tasks: [image] });
-        expect(agentRunCompletionReply(run)).toBe("已完成 1 个创作任务。\n\n「主图」已生成并返回画布。");
+        expect(agentRunCompletionReply(run)).toBe("已完成 1 个创作任务。");
     });
 
     it("does not expose per-task media titles in chat completion", () => {
@@ -32,7 +32,7 @@ describe("Agent 返回文案", () => {
             review: { mode: "visual", status: "passed", score: 91, summary: "主体、色彩和构图符合视觉方向", issues: [], retryTaskIds: [] },
         });
 
-        expect(agentRunCompletionReply(run)).toBe("已完成 1 个创作任务。\n\n「主图」已生成并返回画布。");
+        expect(agentRunCompletionReply(run)).toBe("已完成 1 个创作任务。");
         expect(agentRunCompletionReply(run)).not.toContain("视觉复盘");
         expect(agentRunCompletionReply(run)).not.toContain("91/100");
     });
@@ -93,8 +93,7 @@ function agentRun(patch: Partial<AgentRun> = {}): AgentRun {
         userId: "user",
         conversationId: "conversation",
         clientRequestId: "request",
-        surface: "canvas",
-        projectId: "project",
+        surface: "chat",
         inputMessageId: "input-message",
         assistantMessageId: "assistant-message",
         prompt: "",

@@ -261,7 +261,7 @@ export function ecommerceImagePreferences(plan: Pick<EcommerceEditPlan, "selecte
     const defaults = Object.assign({}, ...(plan.selectedSkills || []).map((skill) => skill.defaultConfig)) as Record<string, string | number | boolean>;
     return {
         ...preferences,
-        count: resolveAgentTaskCount("image", preferences?.count, defaults.count, undefined),
+        count: resolveAgentTaskCount("image", preferences?.count, defaults.count),
         quality: preferences?.quality || (typeof defaults.quality === "string" ? defaults.quality : undefined),
         size: preferences?.size || (typeof defaults.size === "string" ? defaults.size : undefined),
     };

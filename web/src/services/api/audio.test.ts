@@ -67,41 +67,35 @@ describe("audio API service", () => {
             .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "audio/mpeg" } }));
         vi.stubGlobal("fetch", fetchMock);
 
-        const task = await createAudioGenerationTask(config, "刷新后继续", { source: "canvas", surface: "canvas", projectId: "canvas-one", clientRequestId: "canvas-audio:one" });
+        const task = await createAudioGenerationTask(config, "刷新后继续", { source: "agent", surface: "chat", clientRequestId: "chat-audio:one" });
         const createBody = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
         const result = await waitForAudioGenerationTask(config, task);
 
         expect(task).toMatchObject({ id: "task-resume", model: "voice" });
-        expect(createBody).toMatchObject({ source: "canvas", context: { surface: "canvas", projectId: "canvas-one", clientRequestId: "canvas-audio:one" } });
+        expect(createBody).toMatchObject({ source: "agent", context: { surface: "chat", clientRequestId: "chat-audio:one" } });
         expect(result.url).toBe("/api/reference-assets/resumed-audio");
     });
 
-    it("preserves drama episode, shot, and cost context when creating the task", async () => {
-        const fetchMock = vi.fn().mockResolvedValueOnce(json({ task: { id: "task-drama", status: "pending", model: "voice" } }));
+    it("preserves cost and attempt context when creating the task", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(json({ task: { id: "task-agent", status: "pending", model: "voice" } }));
         vi.stubGlobal("fetch", fetchMock);
 
-        await createAudioGenerationTask(config, "短剧台词", {
-            source: "drama",
-            surface: "drama",
-            projectId: "drama-one",
-            episodeId: "episode-one",
-            shotId: "shot-one",
+        await createAudioGenerationTask(config, "语音内容", {
+            source: "agent",
+            surface: "chat",
             estimatedPoints: 1.5,
             attemptNo: 2,
-            clientRequestId: "drama-audio:one",
+            clientRequestId: "agent-audio:one",
         });
         const createBody = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
 
         expect(createBody).toMatchObject({
-            source: "drama",
+            source: "agent",
             context: {
-                surface: "drama",
-                projectId: "drama-one",
-                episodeId: "episode-one",
-                shotId: "shot-one",
+                surface: "chat",
                 estimatedPoints: 1.5,
                 attemptNo: 2,
-                clientRequestId: "drama-audio:one",
+                clientRequestId: "agent-audio:one",
             },
         });
     });

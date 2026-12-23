@@ -97,7 +97,7 @@ export function e2eSettingsPatch() {
             quality_check: ["e2e-ecommerce-quality"],
         },
         modelPointCosts: Object.fromEntries([...models, ...ecommerceLogicalModels.map((model) => model.id)].map((model) => [model, 0])),
-        generationConcurrency: { agent: 2, image: 2, video: 2, audio: 2, text: 2, render: 1 },
+        generationConcurrency: { agent: 2, image: 2, video: 2, audio: 2, text: 2 },
     };
 }
 

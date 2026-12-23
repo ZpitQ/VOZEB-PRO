@@ -7,10 +7,10 @@ const galleryResponse = {
         items: [
             galleryItem(1, "image", "media", "视觉设计"),
             galleryItem(2, "video", "media", "视频"),
-            galleryItem(3, "image", "drama", "短剧"),
+            galleryItem(3, "image", "media", "摄影"),
             galleryItem(4, "image", "media", "品牌内容"),
-            galleryItem(5, "image", "canvas", "视觉设计"),
-            galleryItem(6, "video", "drama", "短剧"),
+            galleryItem(5, "image", "media", "视觉设计"),
+            galleryItem(6, "video", "media", "摄影"),
         ],
     },
 };
@@ -70,7 +70,7 @@ test("public homepage is functional for signed-out visitors", async ({ browser }
     if (testInfo.project.name === "chromium") {
         await expect(headerNavigation).toBeVisible();
         await expect(headerNavigation.getByRole("button", { name: "创作 Agent" })).toHaveCount(1);
-        await expect(headerNavigation.getByRole("button", { name: "短剧制作" })).toHaveCount(1);
+        await expect(headerNavigation.getByRole("button", { name: "短剧制作" })).toHaveCount(0);
         await expect(headerNavigation.getByRole("link", { name: "作品广场" })).toHaveCount(1);
         await expect(headerNavigation.getByRole("button", { name: "价格方案" })).toHaveCount(1);
         await expect(headerNavigation.getByText("图片工作台", { exact: true })).toHaveCount(0);
@@ -104,7 +104,7 @@ test("public homepage is functional for signed-out visitors", async ({ browser }
         const mobileNavigation = page.getByRole("navigation", { name: "移动端导航" });
         await expect(mobileNavigation).toBeVisible();
         await expect(mobileNavigation.getByRole("button", { name: "创作 Agent" })).toHaveCount(1);
-        await expect(mobileNavigation.getByRole("button", { name: "短剧制作" })).toHaveCount(1);
+        await expect(mobileNavigation.getByRole("button", { name: "短剧制作" })).toHaveCount(0);
         await expect(mobileNavigation.getByRole("link", { name: "作品广场" })).toHaveCount(1);
         await expect(mobileNavigation.getByRole("button", { name: "价格方案" })).toHaveCount(1);
         await page.getByRole("button", { name: "关闭导航菜单" }).click();
@@ -194,7 +194,7 @@ test("public homepage is functional for signed-out visitors", async ({ browser }
     await expect(videoPreview.locator("video")).toBeVisible();
     await videoPreview.getByRole("button", { name: "Close" }).click();
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole("tab", { name: "短剧", exact: true }).click();
+    await page.getByRole("tab", { name: "摄影", exact: true }).click();
     await expect(page.getByTestId("home-public-gallery").locator("article")).toHaveCount(2);
     const brandTab = page.getByRole("tab", { name: "品牌内容", exact: true });
     await brandTab.click();
@@ -374,7 +374,7 @@ test("homepage hero stays centered and responsive", async ({ page }, testInfo) =
     await expectNoHorizontalOverflow(page);
 });
 
-function galleryItem(index: number, mediaType: "image" | "video", sourceType: "media" | "canvas" | "drama", category: string) {
+function galleryItem(index: number, mediaType: "image" | "video", sourceType: "media", category: string) {
     return {
         slug: `home-e2e-${index}`,
         sourceType,

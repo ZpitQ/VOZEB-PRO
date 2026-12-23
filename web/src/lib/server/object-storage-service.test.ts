@@ -316,14 +316,14 @@ describe("object storage media service", () => {
 
     it("classifies attachments and fills a filtered page across object cursors", async () => {
         const attachmentKey = "vozeb-pro/files/archive.zip";
-        const imageKey = "vozeb-pro/media/reference/permanent/2026/07/24/images/drama.png";
+        const imageKey = "vozeb-pro/media/reference/permanent/2026/07/24/images/image-workbench.png";
         mocks.listObjects.mockResolvedValueOnce({ items: [{ key: attachmentKey, bytes: 8 }], nextCursor: "next" }).mockResolvedValueOnce({ items: [{ key: imageKey, bytes: 4 }], nextCursor: undefined });
-        mocks.listByObjectKeys.mockImplementation(async (keys: string[]) => (keys.includes(imageKey) ? [{ ...registration, source: "drama-render", storageProvider: "object", externalObjectKey: imageKey }] : []));
+        mocks.listByObjectKeys.mockImplementation(async (keys: string[]) => (keys.includes(imageKey) ? [{ ...registration, source: "image-task", storageProvider: "object", externalObjectKey: imageKey }] : []));
 
-        const result = await listExternalStorageFiles({ limit: 2, type: "image", source: "drama" });
+        const result = await listExternalStorageFiles({ limit: 2, type: "image", source: "image-workbench" });
 
         expect(mocks.listObjects).toHaveBeenCalledTimes(2);
-        expect(result.items).toEqual([expect.objectContaining({ key: imageKey, type: "image", source: "drama-render", previewUrl: `/api/admin/object-storage/files/preview?key=${encodeURIComponent(imageKey)}` })]);
+        expect(result.items).toEqual([expect.objectContaining({ key: imageKey, type: "image", source: "image-task", previewUrl: `/api/admin/object-storage/files/preview?key=${encodeURIComponent(imageKey)}` })]);
         expect(result.nextCursor).toBeUndefined();
 
         mocks.listObjects.mockReset().mockResolvedValue({ items: [{ key: imageKey, bytes: 4 }], nextCursor: undefined });

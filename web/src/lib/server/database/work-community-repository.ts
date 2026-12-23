@@ -41,7 +41,7 @@ export class WorkCommunityRepository {
              JOIN published_work_versions version ON version.id = work.published_version_id
              JOIN users owner ON owner.id = work.owner_user_id AND owner.status = 'active'
              WHERE lower(work.slug) = lower($1)
-               AND work.lifecycle_status = 'active'
+               AND work.source_type = 'media' AND work.lifecycle_status = 'active'
                AND version.moderation_status = 'approved'
                AND version.visibility IN ('unlisted', 'public')`,
             [slug, viewerUserId || null],
@@ -70,7 +70,7 @@ export class WorkCommunityRepository {
                 JOIN users owner ON owner.id = work.owner_user_id AND owner.status = 'active'
                 JOIN users actor ON actor.id = $2 AND actor.status = 'active'
                 WHERE lower(work.slug) = lower($1)
-                  AND work.lifecycle_status = 'active'
+                  AND work.source_type = 'media' AND work.lifecycle_status = 'active'
                   AND version.moderation_status = 'approved'
                   AND version.visibility IN ('unlisted', 'public')
                   AND version.author_display = 'profile'
@@ -122,7 +122,7 @@ export class WorkCommunityRepository {
                           SELECT 1 FROM published_works work
                           JOIN published_work_versions version ON version.id = work.published_version_id
                           WHERE work.owner_user_id = followed.id
-                            AND work.lifecycle_status = 'active'
+                            AND work.source_type = 'media' AND work.lifecycle_status = 'active'
                             AND version.moderation_status = 'approved'
                             AND version.visibility = 'public'
                             AND version.author_display = 'profile'
@@ -198,7 +198,7 @@ export class WorkCommunityRepository {
                 FROM published_works work
                 JOIN published_work_versions version ON version.id = work.published_version_id
                 WHERE work.owner_user_id = owner.id
-                  AND work.lifecycle_status = 'active'
+                  AND work.source_type = 'media' AND work.lifecycle_status = 'active'
                   AND version.moderation_status = 'approved'
                   AND version.visibility = 'public'
                   AND version.author_display = 'profile'
@@ -259,7 +259,7 @@ export class WorkCommunityRepository {
              ) preview ON true
              WHERE lower(owner.username) = lower($1)
                AND owner.status = 'active'
-               AND work.lifecycle_status = 'active'
+               AND work.source_type = 'media' AND work.lifecycle_status = 'active'
                AND version.moderation_status = 'approved'
                AND version.visibility = 'public'
                AND version.author_display = 'profile'
@@ -288,7 +288,7 @@ export class WorkCommunityRepository {
                 FROM published_works work
                 JOIN published_work_versions version ON version.id = work.published_version_id
                 JOIN users owner ON owner.id = work.owner_user_id AND owner.status = 'active'
-                WHERE work.lifecycle_status = 'active' AND version.moderation_status = 'approved' AND version.visibility = 'public'
+                WHERE work.source_type = 'media' AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved' AND version.visibility = 'public'
              ), interaction AS (
                 SELECT relation.work_id, 3::bigint AS points, 1::bigint AS like_count
                 FROM published_work_likes relation
@@ -334,7 +334,7 @@ export class WorkCommunityRepository {
                     (SELECT count(*) FROM user_follows follower_relation JOIN users follower ON follower.id = follower_relation.follower_user_id AND follower.status = 'active' WHERE follower_relation.followed_user_id = followed.id) AS follower_count,
                     EXISTS (
                         SELECT 1 FROM published_works work JOIN published_work_versions version ON version.id = work.published_version_id
-                        WHERE work.owner_user_id = followed.id AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved'
+                        WHERE work.owner_user_id = followed.id AND work.source_type = 'media' AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved'
                           AND version.visibility = 'public' AND version.author_display = 'profile'
                           AND EXISTS (SELECT 1 FROM published_work_assets asset WHERE asset.version_id = version.id AND asset.role = 'content' AND asset.media_type IN ('image', 'video'))
                     ) AS public_profile_available,
@@ -362,7 +362,7 @@ export class WorkCommunityRepository {
                     (SELECT count(*) FROM user_follows follower_relation JOIN users active_follower ON active_follower.id = follower_relation.follower_user_id AND active_follower.status = 'active' WHERE follower_relation.followed_user_id = follower.id) AS follower_count,
                     EXISTS (
                         SELECT 1 FROM published_works work JOIN published_work_versions version ON version.id = work.published_version_id
-                        WHERE work.owner_user_id = follower.id AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved'
+                        WHERE work.owner_user_id = follower.id AND work.source_type = 'media' AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved'
                           AND version.visibility = 'public' AND version.author_display = 'profile'
                           AND EXISTS (SELECT 1 FROM published_work_assets asset WHERE asset.version_id = version.id AND asset.role = 'content' AND asset.media_type IN ('image', 'video'))
                     ) AS public_profile_available,
@@ -401,7 +401,7 @@ export class WorkCommunityRepository {
                 WHERE asset.version_id = version.id AND asset.media_type IN ('image', 'video')
                 ORDER BY CASE WHEN asset.role = 'cover' THEN 0 ELSE 1 END, asset.sort_order, asset.id LIMIT 1
              ) preview ON true
-             WHERE relation.user_id = $1 AND work.lifecycle_status = 'active'
+             WHERE relation.user_id = $1 AND work.source_type = 'media' AND work.lifecycle_status = 'active'
                AND version.moderation_status = 'approved' AND version.visibility = 'public'
                AND EXISTS (SELECT 1 FROM published_work_assets asset WHERE asset.version_id = version.id AND asset.role = 'content' AND asset.media_type IN ('image', 'video'))
              ORDER BY relation.created_at DESC, work.id DESC LIMIT $2 OFFSET $3`,
@@ -414,7 +414,7 @@ export class WorkCommunityRepository {
         const result = await this.db.query(
             `SELECT actor.username,
                     (SELECT count(*) FROM published_works work JOIN published_work_versions version ON version.id = work.published_version_id
-                     WHERE work.owner_user_id = actor.id AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved'
+                     WHERE work.owner_user_id = actor.id AND work.source_type = 'media' AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved'
                        AND version.visibility = 'public' AND version.author_display = 'profile'
                        AND EXISTS (SELECT 1 FROM published_work_assets asset WHERE asset.version_id = version.id AND asset.role = 'content' AND asset.media_type IN ('image', 'video'))) AS published_work_count,
                     (SELECT count(*) FROM user_follows relation JOIN users followed ON followed.id = relation.followed_user_id AND followed.status = 'active' WHERE relation.follower_user_id = actor.id) AS following_count,
@@ -423,7 +423,7 @@ export class WorkCommunityRepository {
                      JOIN published_works work ON work.id = relation.work_id
                      JOIN published_work_versions version ON version.id = work.published_version_id
                      JOIN users owner ON owner.id = work.owner_user_id AND owner.status = 'active'
-                     WHERE relation.user_id = actor.id AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved' AND version.visibility = 'public'
+                     WHERE relation.user_id = actor.id AND work.source_type = 'media' AND work.lifecycle_status = 'active' AND version.moderation_status = 'approved' AND version.visibility = 'public'
                        AND EXISTS (SELECT 1 FROM published_work_assets asset WHERE asset.version_id = version.id AND asset.role = 'content' AND asset.media_type IN ('image', 'video'))) AS liked_work_count
              FROM users actor WHERE actor.id = $1 AND actor.status = 'active'`,
             [userId],
@@ -504,7 +504,7 @@ export class WorkCommunityRepository {
                 JOIN users owner ON owner.id = work.owner_user_id AND owner.status = 'active'
                 JOIN users actor ON actor.id = $2 AND actor.status = 'active'
                 WHERE lower(work.slug) = lower($1)
-                  AND work.lifecycle_status = 'active'
+                  AND work.source_type = 'media' AND work.lifecycle_status = 'active'
                   AND version.moderation_status = 'approved'
                   AND version.visibility IN ('unlisted', 'public')
                 FOR UPDATE OF work

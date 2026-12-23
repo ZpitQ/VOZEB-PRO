@@ -24,7 +24,6 @@ import { ecommerceCanvasSize } from "@/lib/server/ecommerce-edit-plan";
 import { getAgentRun } from "@/lib/server/agent-run-store";
 import { resolveImageTaskOptions } from "@/lib/server/image-task-config";
 import { generationCapacityRetryAfterSeconds, getStoredGenerationTaskByRequest, linkStoredGenerationTask, withGenerationConcurrencyLimit, type GenerationTaskContext } from "@/lib/server/generation-task-store";
-import { verifyCanvasImageLayerGrant } from "@/lib/server/canvas-image-layer-grant";
 import { registerGenerationTaskAssetsForUser } from "@/lib/server/creative-runtime-service";
 import { createSignedReferenceAssetUrl, signReferenceAssetInputUrl } from "@/lib/server/reference-asset-access";
 import { assertCapabilityConstraints } from "@/lib/server/capability-constraints";
@@ -160,14 +159,11 @@ export async function POST(request: Request) {
         const existing = await getStoredGenerationTaskByRequest<ImageTask>("image", currentUser.id, requestId, resolvedBody.context?.attemptNo);
         if (existing) return NextResponse.json({ task: publicTask(existing) });
     }
-    const layerGrant = resolveCanvasLayerGrant(resolvedBody, currentUser.id);
-    if (resolvedBody.layerBatch && !layerGrant) return NextResponse.json({ error: "图片分层批次凭证无效，请重新发起分层" }, { status: 400 });
-    const concurrencyRequestId = layerGrant?.requestId || requestId || `image-request:${currentUser.id}:${crypto.randomUUID()}`;
+    const concurrencyRequestId = requestId || `image-request:${currentUser.id}:${crypto.randomUUID()}`;
     resolvedBody.context = {
         ...(resolvedBody.context || {}),
         clientRequestId: concurrencyRequestId,
         ...(headerAttemptNo ? { attemptNo: headerAttemptNo } : {}),
-        ...(layerGrant ? { concurrencyClass: "canvas-layer" as const } : {}),
     };
     const settings = await getAuthSettings();
     const createTask = async () => {
@@ -326,7 +322,7 @@ export async function POST(request: Request) {
     };
     let response;
     try {
-        response = layerGrant ? await createTask() : await withGenerationConcurrencyLimit(currentUser.id, "image", 10 * 60 * 1000, settings.generationConcurrency.image, createTask, undefined, concurrencyRequestId);
+        response = await withGenerationConcurrencyLimit(currentUser.id, "image", 10 * 60 * 1000, settings.generationConcurrency.image, createTask, undefined, concurrencyRequestId);
     } catch (error) {
         if (error instanceof EcommerceReferenceDispatchConflict) return NextResponse.json({ error: error.message }, { status: 409 });
         if (error instanceof ImageProcessingInputError) return NextResponse.json({ error: error.message }, { status: error.status });
@@ -335,16 +331,6 @@ export async function POST(request: Request) {
     if (response) return response;
     const retryAfter = await generationCapacityRetryAfterSeconds(currentUser.id, "image");
     return NextResponse.json({ error: "当前用户生图任务已达到并发上限，请稍后再试" }, { status: 429, ...(retryAfter ? { headers: { "Retry-After": String(retryAfter) } } : {}) });
-}
-
-function resolveCanvasLayerGrant(body: CreateImageTaskBody, userId: string) {
-    if (body.source !== "canvas" || body.kind !== "edit" || body.context?.surface !== "canvas" || !Array.isArray(body.references) || body.references.length !== 1) return null;
-    const sourceCandidates = [body.references[0]?.serverUrl, body.references[0]?.url, body.references[0]?.remoteUrl, body.references[0]?.dataUrl].filter((value): value is string => typeof value === "string" && Boolean(value.trim()));
-    for (const source of sourceCandidates) {
-        const verified = verifyCanvasImageLayerGrant({ userId, source, batch: body.layerBatch, outputBackground: body.config?.outputBackground });
-        if (verified) return verified;
-    }
-    return null;
 }
 
 function positiveAttemptNo(value: string | null) {

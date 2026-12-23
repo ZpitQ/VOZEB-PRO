@@ -7,7 +7,7 @@ import { AGENT_PLAN_SCHEMA_VERSION } from "./agent-run-audit";
 import type { AgentRun, AgentRunTask } from "./agent-run-store";
 import type { ImageTask } from "./image-task-store";
 import type { PreparedEcommerceReference } from "./ecommerce-reference-preparation";
-import { canvasPlan, canvasSettings, conversationPlan, creativeImageAsset, disabledSettings, imageTask, plannerFailoverSettings, planningRun, runFixture, runWithTasks, settings } from "./agent-run-executor.test-fixtures";
+import { generationPlan, generationSettings, conversationPlan, creativeImageAsset, disabledSettings, imageTask, plannerFailoverSettings, planningRun, runFixture, runWithTasks, settings } from "./agent-run-executor.test-fixtures";
 
 type UnitPreparedSource = Pick<PreparedEcommerceReference, "contentSha256" | "sourceBytes" | "sourceSize">;
 
@@ -107,7 +107,7 @@ import { createEcommerceSceneEditTask, createEcommerceLocalEditTask, createEcomm
 import { compileEcommerceImageRequest, resolveEcommerceImageProviderProfile } from "./ecommerce-image-compiler";
 import { resolveLocalEditTarget } from "./ecommerce-edit-planner";
 import { originalImageSourceUrl } from "@/lib/media-image-url";
-import { executeTasks, processAgentRunReview, taskResultOps } from "./agent-run-execution";
+import { executeTasks, processAgentRunReview } from "./agent-run-execution";
 import { resetTextPlanningRuntime } from "./text-planning-runtime";
 import { publicAgentRun } from "./agent-run-public";
 import { UNKNOWN_SUBMISSION_REVIEW_ERROR } from "./generation-errors";
@@ -208,7 +208,7 @@ describe("executeAgentRun backend settings", () => {
     it("persists the complete frozen reference input and stage identity before entering the analyzer", async () => {
         await createPreparedImageFixture();
         const product = { ...creativeImageAsset("asset-product", "product.png", "upload"), type: "image" as const, status: "ready" as const, serverUrl: "/api/reference-assets/product.png" };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
         mocks.getCreativeAssetsByIds.mockResolvedValue([product]);
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         mocks.getCreativeConversationContext.mockResolvedValue({ summary: "frozen summary", summaryThroughSequence: 0, recentMessages: [] });
@@ -234,7 +234,7 @@ describe("executeAgentRun backend settings", () => {
 
     it.each(["confirm_purposes", "retry_analysis", "initial"] as const)("reuses completed frozen analysis at the pre-planning crash boundary after %s without selecting a newer baseline", async (action) => {
         const product = { ...creativeImageAsset("asset-product", "product.png", "upload"), type: "image" as const, status: "ready" as const, remoteUrl: undefined, sourceRunId: "upload", serverUrl: "/api/reference-assets/product.png" };
-        const run = runFixture({ surface: "chat", projectId: undefined, prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" }, planningRequestId: "accepted-planning-attempt" });
+        const run = runFixture({ surface: "chat", prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" }, planningRequestId: "accepted-planning-attempt" });
         const planningInput = buildEcommercePlanningInput(run, [product], { summary: "frozen summary", recentMessages: [] });
         const legacy = ecommerceAnalysis("product");
         const analysis = {
@@ -356,7 +356,7 @@ describe("executeAgentRun backend settings", () => {
 
     it("records the actual route of a new analysis instead of an incomplete stage's stale route", async () => {
         const product = { ...creativeImageAsset("asset-product", "product.png", "upload"), type: "image" as const, status: "ready" as const, serverUrl: "/api/reference-assets/product.png" };
-        const run = runFixture({ surface: "chat", projectId: undefined, prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
+        const run = runFixture({ surface: "chat", prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
         const planningInput = buildEcommercePlanningInput(run, [product], { summary: "frozen summary", recentMessages: [] });
         const legacy = ecommerceAnalysis("product");
         const analysis = {
@@ -414,7 +414,7 @@ describe("executeAgentRun backend settings", () => {
                 rawAnalysis: {},
                 normalizationAudit: [],
             };
-            mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt, referencedAssetIds: [scene.id] });
+            mocks.run = runFixture({ surface: "chat", prompt, referencedAssetIds: [scene.id] });
             mocks.getCreativeAssetsByIds.mockResolvedValue([scene]);
             mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
             mocks.analyzeEcommerceReferences.mockResolvedValue(analysis);
@@ -464,7 +464,7 @@ describe("executeAgentRun backend settings", () => {
 
     it.each(["audio", "video", "text"] as const)("keeps an explicit %s attachment in the generic planner despite an existing scene", async (type) => {
         const attachment = { ...creativeImageAsset(`${type}-current`, `${type} attachment`, ""), type, sourceRunId: "upload", serverUrl: `/api/reference-assets/${type}-current` };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "处理这份附件", referencedAssetIds: [attachment.id] });
+        mocks.run = runFixture({ surface: "chat", prompt: "处理这份附件", referencedAssetIds: [attachment.id] });
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         mocks.getCreativeAssetsByIds.mockResolvedValue([attachment]);
         mocks.selectCurrentSceneBaseline.mockResolvedValue({
@@ -498,7 +498,7 @@ describe("executeAgentRun backend settings", () => {
             serverUrl: "/api/reference-assets/scene.png",
             metadata: { ecommerceContinuity: { productAnchorId: null, sceneRootAssetId: root.id, branchId: "prior-branch", parentResultId: null } },
         };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "再加一个花瓶" });
+        mocks.run = runFixture({ surface: "chat", prompt: "再加一个花瓶" });
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         mocks.selectCurrentSceneBaseline.mockResolvedValue(history);
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids = []) => (ids.includes(root.id) ? [root] : []));
@@ -530,7 +530,7 @@ describe("executeAgentRun backend settings", () => {
             .toBuffer();
         if (available) await setPreparedSourceFixture(sceneBytes);
         else mocks.prepareEcommerceReferences.mockRejectedValueOnce(new EcommerceReferenceSourceChangedError());
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "改成冬日阳光，保持原尺寸", referencedAssetIds: ["asset-scene"], generationPreferences: { mode: "image", image: { size: "3000x2000" } } });
+        mocks.run = runFixture({ surface: "chat", prompt: "改成冬日阳光，保持原尺寸", referencedAssetIds: ["asset-scene"], generationPreferences: { mode: "image", image: { size: "3000x2000" } } });
         mocks.getCreativeAssetsByIds.mockResolvedValue([{ ...creativeImageAsset("asset-scene", "scene.png", ""), serverUrl: "/api/reference-assets/scene.png", width: 900, height: 900, sourceRunId: "upload" }]);
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         mocks.analyzeEcommerceReferences.mockResolvedValue(currentEcommerceAnalysis(ecommerceSceneAnalysis()));
@@ -587,7 +587,7 @@ describe("executeAgentRun backend settings", () => {
             ];
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             prompt: options.prompt ?? (options.local ? "只加柜面花瓶，保持机位和光照不变" : "把画面改成冬日阳光，其他内容保持不变"),
             requestedModelIds: options.multipleModels ? ["image-model", "image-model-two"] : ["image-model"],
             selectedSkillIds: options.skill ? ["audit-image-skill"] : [],
@@ -648,7 +648,7 @@ describe("executeAgentRun backend settings", () => {
         const route = ecommerceSnapshot!.modelRouteSnapshots!.image_generation!;
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             status: "planning",
             prompt: "把画面改成冬日阳光，其他内容保持不变",
             requestedModelIds: ["image-model"],
@@ -823,10 +823,9 @@ describe("executeAgentRun backend settings", () => {
             const taskIndex = tasks.findIndex((item) => item.id === taskId);
             const task = tasks[taskIndex];
             mocks.run = { ...mocks.run, tasks, assetIds: Array.from(new Set([...mocks.run.assetIds, ...(task?.assetIds || [])])) };
-            const output = task && mocks.run.surface === "canvas" && eventType === "task.completed" ? taskResultOps(mocks.run.id, taskIndex, task) : undefined;
             mocks.events.push({
                 type: eventType,
-                data: task ? { taskId, title: task.title, type: task.type, status: task.status, attempts: task.attempts, error: task.error, message: eventType === "task.completed" ? "任务已完成" : undefined, ops: output?.ops } : { taskId },
+                data: task ? { taskId, title: task.title, type: task.type, status: task.status, attempts: task.attempts, error: task.error, message: eventType === "task.completed" ? "任务已完成" : undefined } : { taskId },
             });
             return mocks.run;
         });
@@ -844,9 +843,9 @@ describe("executeAgentRun backend settings", () => {
 
     it("records an ecommerce shadow snapshot without changing the legacy planner request", async () => {
         vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", "shadow");
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "把白底台灯放到明亮客厅", referencedAssetIds: ["asset-product"] });
+        mocks.run = runFixture({ surface: "chat", prompt: "把白底台灯放到明亮客厅", referencedAssetIds: ["asset-product"] });
         mocks.getCreativeAssetsByIds.mockResolvedValue([creativeImageAsset("asset-product", "白底台灯", "https://cdn.example.com/product.png")]);
-        mocks.getAuthSettings.mockResolvedValue({ ...(canvasSettings("image-default", "image-default-channel") as unknown as Record<string, unknown>), ecommerceGenerationEnabled: false } as never);
+        mocks.getAuthSettings.mockResolvedValue({ ...(generationSettings("image-default", "image-default-channel") as unknown as Record<string, unknown>), ecommerceGenerationEnabled: false } as never);
         mocks.fetchInternalApi.mockImplementation(async (url: string) => {
             if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(conversationPlan("image-default", "已按原流程处理。")) }] });
             throw new Error(`unexpected request: ${url}`);
@@ -864,9 +863,9 @@ describe("executeAgentRun backend settings", () => {
 
     it.each(["internal", "enabled"])("keeps ecommerce orchestration disabled when the administrator switch is off and rollout is %s", async (rollout) => {
         vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", rollout);
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "把白底台灯放到明亮客厅", referencedAssetIds: ["asset-product"] });
+        mocks.run = runFixture({ surface: "chat", prompt: "把白底台灯放到明亮客厅", referencedAssetIds: ["asset-product"] });
         mocks.getCreativeAssetsByIds.mockResolvedValue([creativeImageAsset("asset-product", "白底台灯", "https://cdn.example.com/product.png")]);
-        mocks.getAuthSettings.mockResolvedValue({ ...(canvasSettings("image-default", "image-default-channel") as unknown as Record<string, unknown>), ecommerceGenerationEnabled: false } as never);
+        mocks.getAuthSettings.mockResolvedValue({ ...(generationSettings("image-default", "image-default-channel") as unknown as Record<string, unknown>), ecommerceGenerationEnabled: false } as never);
         mocks.fetchInternalApi.mockImplementation(async (url: string) => {
             if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(conversationPlan("image-default", "已按普通图片流程处理。")) }] });
             throw new Error("unexpected request: " + url);
@@ -885,7 +884,7 @@ describe("executeAgentRun backend settings", () => {
         vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", "internal");
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             prompt: "生成简约家具图",
             referencedAssetIds: ["asset-product"],
             generationPreferences: { mode: "image", image: { count: 1 } },
@@ -920,7 +919,7 @@ describe("executeAgentRun backend settings", () => {
             .toBuffer();
         await setPreparedSourceFixture(source);
         const product = { ...creativeImageAsset("asset-product", "product.png", "upload"), serverUrl: "/api/reference-assets/product.png", width: 64, height: 48 };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
         mocks.getCreativeAssetsByIds.mockResolvedValue([product]);
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         const legacy = ecommerceAnalysis("product");
@@ -959,7 +958,7 @@ describe("executeAgentRun backend settings", () => {
         await setPreparedSourceFixture(source);
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             prompt: "生成简约家具图",
             referencedAssetIds: ["asset-product"],
             generationPreferences: { mode: "image", image: { size: "4:3", quality: "high", count: 1 } },
@@ -1021,7 +1020,7 @@ describe("executeAgentRun backend settings", () => {
         await setPreparedSourceFixture(sceneBytes);
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             prompt: "把画面改成冬日阳光，其他内容保持不变",
             requestedModelIds: ["image-model"],
             referencedAssetIds: ["asset-scene"],
@@ -1068,7 +1067,7 @@ describe("executeAgentRun backend settings", () => {
             .png()
             .toBuffer();
         await setPreparedSourceFixture(source);
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "生成简约家具图", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt: "生成简约家具图", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
         mocks.getCreativeAssetsByIds.mockResolvedValue([product]);
         const configured = { ...(ecommerceSettings() as Record<string, unknown>), ecommerceVisualQualityCheckEnabled: false, ecommerceModelRoles: { quality_check: ["unavailable-quality-model"] } };
         mocks.getAuthSettings.mockResolvedValue(configured as never);
@@ -1109,7 +1108,7 @@ describe("executeAgentRun backend settings", () => {
         mocks.selectCurrentSceneBaseline.mockResolvedValue(history);
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             prompt: "把背景换成厨房",
             referencedAssetIds: [history.id],
             generationPreferences: { mode: "image", image: { count: 1 } },
@@ -1207,7 +1206,7 @@ describe("executeAgentRun backend settings", () => {
         const auxiliaryCueIds = withLighting ? ["light"] : ["style-cue"];
         const style = { ...creativeImageAsset("style", "style.png", "upload"), serverUrl: "/api/reference-assets/style.png" };
         const prompt = withLighting ? "参考这张新图的光线，继续编辑最近结果" : mode === "v4_room" ? "改成这个房间" : withStyle ? "参考图片1的风格，把背景换成厨房" : "再亮一点";
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt, referencedAssetIds: withStyle ? [style.id] : [], generationPreferences: { mode: "image", image: { count: 1 } } });
+        mocks.run = runFixture({ surface: "chat", prompt, referencedAssetIds: withStyle ? [style.id] : [], generationPreferences: { mode: "image", image: { count: 1 } } });
         mocks.listRecentCreativeMediaAssets.mockResolvedValue([history]);
         mocks.selectCurrentSceneBaseline.mockResolvedValue(history);
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[] = []) => [product, style, history].filter((asset) => ids.includes(asset.id)));
@@ -1372,7 +1371,7 @@ describe("executeAgentRun backend settings", () => {
             height: 80,
             parentAssetId: product.id,
         };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt, referencedAssetIds: continuation ? [] : [product.id], generationPreferences: { mode: "image", image: { count: 1 } } });
+        mocks.run = runFixture({ surface: "chat", prompt, referencedAssetIds: continuation ? [] : [product.id], generationPreferences: { mode: "image", image: { count: 1 } } });
         const runIdentity = { id: mocks.run.id, conversationId: mocks.run.conversationId, inputMessageId: mocks.run.inputMessageId, assistantMessageId: mocks.run.assistantMessageId };
         if (continuation) {
             mocks.listRecentCreativeMediaAssets.mockResolvedValue([history]);
@@ -1502,7 +1501,7 @@ describe("executeAgentRun backend settings", () => {
         await setPreparedSourceFixture(source);
         const product = { ...creativeImageAsset("asset-product", "product.png", "upload"), remoteUrl: undefined, serverUrl: "/api/reference-assets/product.png", width: 64, height: 48 };
         const style = { ...creativeImageAsset("style", "style.png", "upload"), remoteUrl: undefined, serverUrl: "/api/reference-assets/style.png" };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt, referencedAssetIds: [style.id, product.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt, referencedAssetIds: [style.id, product.id], generationPreferences: { mode: "image" } });
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[] = []) => [product, style].filter((asset) => ids.includes(asset.id)));
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         const legacy = ecommerceAnalysis("product");
@@ -1615,7 +1614,7 @@ describe("executeAgentRun backend settings", () => {
         const product = creativeImageAsset("asset-product", "product.png", "upload");
         const style = creativeImageAsset("style", "style.png", "upload");
         const prompt = `参考图片1的${withStyle ? "风格和光线" : "光线"}，修改图片2灯光`;
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt, referencedAssetIds: [style.id, product.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt, referencedAssetIds: [style.id, product.id], generationPreferences: { mode: "image" } });
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[] = []) => [product, style].filter((asset) => ids.includes(asset.id)));
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         const legacy = ecommerceAnalysis("product");
@@ -1725,7 +1724,7 @@ describe("executeAgentRun backend settings", () => {
         const product = { ...creativeImageAsset("product-anchor", "product.png", ""), serverUrl: "/api/reference-assets/product.png", width: 64, height: 48 };
         const room = { ...creativeImageAsset("scene-reference", "room.png", ""), serverUrl: "/api/reference-assets/room.png", width: 64, height: 48 };
         const history = { ...creativeImageAsset("scene-result", "previous.png", ""), sourceRunId: "run-prior", parentAssetId: product.id, serverUrl: "/api/reference-assets/previous.png" };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "改成这个房间", referencedAssetIds: [room.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt: "改成这个房间", referencedAssetIds: [room.id], generationPreferences: { mode: "image" } });
         mocks.selectCurrentSceneBaseline.mockResolvedValue(history);
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[] = []) => (ids.includes(room.id) ? [room] : ids.includes(product.id) ? [product] : []));
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
@@ -1794,7 +1793,7 @@ describe("executeAgentRun backend settings", () => {
         const room = { ...creativeImageAsset("room-reference", "room.png", ""), serverUrl: "/api/reference-assets/room.png", width: 64, height: 48 };
         const oldAnchor = { ...creativeImageAsset("product-anchor", "old-product.png", ""), serverUrl: "/api/reference-assets/old-product.png" };
         const history = { ...creativeImageAsset("scene-result", "previous.png", ""), sourceRunId: "run-prior", parentAssetId: oldAnchor.id };
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "换成新商品，放进这个房间", referencedAssetIds: [replacement.id, room.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt: "换成新商品，放进这个房间", referencedAssetIds: [replacement.id, room.id], generationPreferences: { mode: "image" } });
         mocks.selectCurrentSceneBaseline.mockResolvedValue(history);
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[] = []) => (ids.includes(oldAnchor.id) ? [oldAnchor] : [replacement, room].filter((asset) => ids.includes(asset.id))));
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
@@ -1865,7 +1864,7 @@ describe("executeAgentRun backend settings", () => {
         };
         const prompt = targets === "none" ? "把背景换成厨房" : "去掉绿植";
         mocks.selectCurrentSceneBaseline.mockResolvedValue(history);
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt, referencedAssetIds: [history.id], generationPreferences: { mode: "image" } });
+        mocks.run = runFixture({ surface: "chat", prompt, referencedAssetIds: [history.id], generationPreferences: { mode: "image" } });
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[] = []) => [product, history].filter((asset) => ids.includes(asset.id)));
         mocks.getAuthSettings.mockResolvedValue(ecommerceSettings());
         const legacy = ecommerceLocalAnalysis();
@@ -1926,7 +1925,7 @@ describe("executeAgentRun backend settings", () => {
         vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", "internal");
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             prompt: "生成场景图",
             referencedAssetIds: ["asset-unknown"],
             generationPreferences: { mode: "image" },
@@ -1944,23 +1943,6 @@ describe("executeAgentRun backend settings", () => {
         });
         expect(mocks.planEcommerceEdit).not.toHaveBeenCalled();
         expect(mocks.fetchInternalApi.mock.calls.some(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"))).toBe(false);
-    });
-
-    it("preserves generated media dimensions in canvas output ops", () => {
-        const task = {
-            ...imageTask("image-one"),
-            attempts: 1,
-            result: { url: "https://cdn.example.com/output.png", width: 1024, height: 1024, mimeType: "image/png" },
-        } as AgentRunTask;
-
-        const output = taskResultOps("agent-run", 0, task);
-
-        expect(output.ops[0]).toMatchObject({
-            type: "update_node",
-            id: "output-agent-run-0-0",
-            metadata: { remoteUrl: "https://cdn.example.com/output.png", naturalWidth: 1024, naturalHeight: 1024, mimeType: "image/png", size: task.ratio },
-        });
-        expect(output.ops).not.toContainEqual({ type: "select_nodes", ids: ["output-agent-run-0-0"] });
     });
 
     it("uses one immutable settings snapshot for a resumed run", async () => {
@@ -2046,7 +2028,7 @@ describe("executeAgentRun backend settings", () => {
     it("plans a chat request before executing every explicitly selected generation model", async () => {
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             prompt: "把白底台灯放到明亮的现代客厅",
             requestedModelIds: ["image-model"],
             referencedAssetIds: ["asset-product"],
@@ -2059,7 +2041,7 @@ describe("executeAgentRun backend settings", () => {
         });
         mocks.getCreativeAssetsByIds.mockResolvedValue([creativeImageAsset("asset-product", "白底台灯", "https://cdn.example.com/product.png")]);
         mocks.getAuthSettings.mockResolvedValue(settings("image-model", "image-channel"));
-        const basePlan = canvasPlan("image-model");
+        const basePlan = generationPlan("image-model");
         const plan = {
             ...basePlan,
             deliverables: [{ ...basePlan.deliverables[0], prompt: "保留台灯外观，将白底替换为明亮现代客厅，使用自然窗光和真实接触阴影", assetIds: ["asset-product"] }],
@@ -2085,19 +2067,6 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.fetchInternalApi.mock.calls.some(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"))).toBe(true);
         expect(mocks.run?.tasks[0]).toMatchObject({ model: "image-model", optimizedPrompt: plan.deliverables[0].prompt });
         expect(mocks.run?.plannerAudit).toMatchObject({ mode: "model", logicalModelId: "planner" });
-        expect(mocks.run?.status).toBe("completed");
-    });
-
-    it("creates Canvas plan nodes when a generation model is selected explicitly", async () => {
-        mocks.run = runFixture({ surface: "canvas", prompt: "生成商品主图", requestedModelIds: ["image-model"] });
-        mocks.getAuthSettings.mockResolvedValue(settings("image-model", "image-channel"));
-
-        await executeAndReview(mocks.run, "http://localhost", "session=test");
-
-        expect(mocks.events.find((event) => event.type === "run.planned")).toBeUndefined();
-        expect(mocks.events.find((event) => event.type === "canvas.ops")?.data).toMatchObject({
-            ops: expect.arrayContaining([expect.objectContaining({ type: "add_node", id: "task-agent-run-0", nodeType: "task" }), expect.objectContaining({ type: "add_node", id: "output-agent-run-0-0", nodeType: "image" })]),
-        });
         expect(mocks.run?.status).toBe("completed");
     });
 
@@ -2423,42 +2392,6 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run).toMatchObject({ status: "failed", failureStage: "task_execution", failure: expect.stringContaining("上游生成失败") });
     });
 
-    it("turns explicit canvas text-node content into a node result without calling the text task API", async () => {
-        mocks.run = runWithTasks([
-            {
-                id: "text-one",
-                title: "欢迎文案",
-                type: "text",
-                prompt: "创建一个文字节点，内容写“欢迎使用 VOZEB PRO Agent”，放在画布中央，并选中它。\n\n严格输出要求：只输出最终文本，不要标题、Markdown、解释或列表。",
-                count: 1,
-                dependencies: [],
-                status: "ready",
-                attempts: 0,
-            },
-        ]);
-        mocks.getAuthSettings.mockResolvedValue(settings("image-model", "image-channel"));
-
-        await executeAndReview(mocks.run, "http://localhost", "session=test");
-
-        expect(mocks.fetchInternalApi.mock.calls.some(([url]) => String(url).includes("/api/text-tasks"))).toBe(false);
-        expect(mocks.run?.tasks[0].result).toEqual({ content: "欢迎使用 VOZEB PRO Agent" });
-        const completed = mocks.events.find((event) => event.type === "task.completed") as { data?: { message?: string; ops?: Array<Record<string, unknown>> } } | undefined;
-        expect(completed?.data?.message).not.toContain("无法直接操作");
-        expect(completed?.data?.ops).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    type: "add_node",
-                    id: "output-agent-run-0-0",
-                    nodeType: "text",
-                    position: { x: 800, y: 96 },
-                    metadata: expect.objectContaining({ content: "欢迎使用 VOZEB PRO Agent" }),
-                }),
-                { type: "select_nodes", ids: ["output-agent-run-0-0"] },
-            ]),
-        );
-        expect(mocks.run?.status).toBe("completed");
-    });
-
     it("stops a stale executor before it dispatches a child task", async () => {
         mocks.run = runWithTasks([imageTask("image-one")]);
         mocks.getAuthSettings.mockResolvedValue(settings("image-model", "image-channel"));
@@ -2473,9 +2406,9 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run?.executionId).toBe("replacement-executor");
     });
 
-    it("accepts a strict JSON canvas plan and executes the model selected by the Agent", async () => {
+    it("accepts a strict JSON plan and executes the model selected by the Agent", async () => {
         mocks.run = { ...planningRun(), selectedSkillIds: ["skill-one"] };
-        const nextSettings = canvasSettings("image-default", "image-default-channel", "image-creative", "image-creative-channel") as unknown as { agentSkills: Array<Record<string, unknown>> };
+        const nextSettings = generationSettings("image-default", "image-default-channel", "image-creative", "image-creative-channel") as unknown as { agentSkills: Array<Record<string, unknown>> };
         nextSettings.agentSkills = [
             {
                 id: "skill-one",
@@ -2484,14 +2417,14 @@ describe("executeAgentRun backend settings", () => {
                 instructions: "保持商品一致",
                 enabled: true,
                 keywords: ["商品"],
-                workspaces: ["canvas"],
+                workspaces: ["image"],
                 sourceVersion: "1.2.0",
                 sourceCommit: "abcdef",
                 sourceContentHash: "hash",
             },
         ];
         mocks.getAuthSettings.mockResolvedValue(nextSettings as never);
-        const plan = canvasPlan("image-creative");
+        const plan = generationPlan("image-creative");
         mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/responses")) return new Response("unsupported endpoint", { status: 404 });
             if (url.endsWith("/chat/completions")) return Response.json({ choices: [{ message: { content: JSON.stringify(plan) } }] }, { headers: { "x-vozeb-pro-points-cost": "1.25", "x-vozeb-pro-points-record-id": "points-plan" } });
@@ -2504,7 +2437,7 @@ describe("executeAgentRun backend settings", () => {
 
         const planningCall = mocks.fetchInternalApi.mock.calls.find(([url]) => String(url).endsWith("/chat/completions"));
         const planningBody = JSON.parse(String(planningCall?.[1]?.body)) as { messages: Array<{ content: string }> };
-        expect(planningBody.messages[0].content).toContain("你是 星河创作 画布创作 Agent");
+        expect(planningBody.messages[0].content).toContain("你是 星河创作 统一创作 Agent");
         const planningInput = JSON.parse(planningBody.messages[1].content) as { availableModels: Array<{ id: string; capability: string }> };
         expect(planningInput.availableModels).toEqual(expect.arrayContaining([expect.objectContaining({ id: "image-default", capability: "image" }), expect.objectContaining({ id: "image-creative", capability: "image" })]));
         expect(mocks.run?.plannerContext).toMatchObject({
@@ -2532,7 +2465,7 @@ describe("executeAgentRun backend settings", () => {
                     instructions: "保持商品一致",
                     enabled: true,
                     keywords: ["商品"],
-                    workspaces: ["canvas"],
+                    workspaces: ["image"],
                     action: "generate",
                     requiresReference: false,
                     defaultConfig: {},
@@ -2545,8 +2478,6 @@ describe("executeAgentRun backend settings", () => {
         const createCall = mocks.fetchInternalApi.mock.calls.find(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"));
         const createBody = JSON.parse(String(createCall?.[1]?.body)) as { config: { model: string } };
         expect(createBody.config.model).toBe("image-creative");
-        const planEvent = mocks.events.find((event) => event.type === "canvas.ops") as { data?: { reply?: string } } | undefined;
-        expect(planEvent?.data?.reply).toBe("已收到，我会按你的要求完成这次画布创作。");
         expect(mocks.run?.status).toBe("completed");
     });
 
@@ -2557,8 +2488,10 @@ describe("executeAgentRun backend settings", () => {
             summaryThroughSequence: 8,
             recentMessages: [{ id: "history-one", conversationId: "conversation", sequence: 9, role: "assistant", status: "completed", content: "第二张采用红色服装。", metadata: {}, createdAt: 1, updatedAt: 1 }],
         });
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
-        mocks.fetchInternalApi.mockResolvedValue(Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify({ ...canvasPlan("image-default"), intent: "conversation", decisions: [], deliverables: [] }) }] }));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
+        mocks.fetchInternalApi.mockResolvedValue(
+            Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify({ ...generationPlan("image-default"), intent: "conversation", decisions: [], deliverables: [] }) }] }),
+        );
 
         await executeAndReview(mocks.run, "http://localhost", "session=test");
 
@@ -2570,13 +2503,13 @@ describe("executeAgentRun backend settings", () => {
     });
 
     it("lets the text model select a same-conversation media candidate for continuous creation", async () => {
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "继续上一张，把衣服换成红色" });
+        mocks.run = runFixture({ surface: "chat", prompt: "继续上一张，把衣服换成红色" });
         const memoryAsset = creativeImageAsset("asset-memory", "上一张角色图", "https://cdn.example.com/memory.png");
         mocks.listRecentCreativeMediaAssets.mockResolvedValue([memoryAsset]);
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         const plan = {
-            ...canvasPlan("image-default"),
-            deliverables: [{ ...canvasPlan("image-default").deliverables[0], assetIds: [memoryAsset.id] }],
+            ...generationPlan("image-default"),
+            deliverables: [{ ...generationPlan("image-default").deliverables[0], assetIds: [memoryAsset.id] }],
         };
         mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(plan) }] });
@@ -2598,11 +2531,13 @@ describe("executeAgentRun backend settings", () => {
     });
 
     it("keeps current-turn attachments exclusive and does not mix conversation memory", async () => {
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "@图片1 保持人物，@图片2 改成夜景", referencedAssetIds: ["asset-first", "asset-second"] });
+        mocks.run = runFixture({ surface: "chat", prompt: "@图片1 保持人物，@图片2 改成夜景", referencedAssetIds: ["asset-first", "asset-second"] });
         mocks.getCreativeAssetsByIds.mockResolvedValue([creativeImageAsset("asset-second", "第二张附件", "https://cdn.example.com/second.png"), creativeImageAsset("asset-first", "第一张附件", "https://cdn.example.com/first.png")]);
         mocks.listRecentCreativeMediaAssets.mockResolvedValue([creativeImageAsset("asset-memory", "历史图片", "https://cdn.example.com/memory.png")]);
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
-        mocks.fetchInternalApi.mockResolvedValue(Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify({ ...canvasPlan("image-default"), intent: "conversation", decisions: [], deliverables: [] }) }] }));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
+        mocks.fetchInternalApi.mockResolvedValue(
+            Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify({ ...generationPlan("image-default"), intent: "conversation", decisions: [], deliverables: [] }) }] }),
+        );
 
         await executeAndReview(mocks.run, "http://localhost", "session=test");
 
@@ -2618,10 +2553,10 @@ describe("executeAgentRun backend settings", () => {
     });
 
     it("does not attach an old candidate when the text model plans a new subject", async () => {
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "新建一个完全独立的海边产品主视觉" });
+        mocks.run = runFixture({ surface: "chat", prompt: "新建一个完全独立的海边产品主视觉" });
         mocks.listRecentCreativeMediaAssets.mockResolvedValue([creativeImageAsset("asset-old", "旧角色", "https://cdn.example.com/old.png")]);
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
-        const plan = { ...canvasPlan("image-default"), deliverables: [{ ...canvasPlan("image-default").deliverables[0], assetIds: [] }] };
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
+        const plan = { ...generationPlan("image-default"), deliverables: [{ ...generationPlan("image-default").deliverables[0], assetIds: [] }] };
         mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(plan) }] });
             if (init?.method === "POST" && url.endsWith("/api/image-tasks")) return Response.json({ task: { id: "child-new-subject" } });
@@ -2636,16 +2571,16 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run?.tasks[0].referenceAssetId).toBeUndefined();
     });
 
-    it("answers ordinary conversation without creating canvas ops or media tasks", async () => {
+    it("answers ordinary conversation without creating media tasks", async () => {
         mocks.run = planningRun("你在吗？");
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         mocks.fetchInternalApi.mockResolvedValue(
             Response.json({
                 output: [
                     {
                         type: "function_call",
                         name: "create_agent_plan",
-                        arguments: JSON.stringify({ ...canvasPlan("image-default"), intent: "conversation", reply: "在的，你可以直接和我聊天，也可以让我操作当前画布。", decisions: [], deliverables: [] }),
+                        arguments: JSON.stringify({ ...generationPlan("image-default"), intent: "conversation", reply: "在的，你可以直接和我聊天，也可以让我生成图片。", decisions: [], deliverables: [] }),
                     },
                 ],
             }),
@@ -2655,14 +2590,13 @@ describe("executeAgentRun backend settings", () => {
 
         expect(mocks.run?.status).toBe("completed");
         expect(mocks.run?.tasks).toEqual([]);
-        expect(mocks.events.some((event) => event.type === "canvas.ops")).toBe(false);
-        expect(mocks.events.find((event) => event.type === "run.completed")?.data).toMatchObject({ completed: 0, reply: "在的，你可以直接和我聊天，也可以让我操作当前画布。" });
+        expect(mocks.events.find((event) => event.type === "run.completed")?.data).toMatchObject({ completed: 0, reply: "在的，你可以直接和我聊天，也可以让我生成图片。" });
         expect(mocks.fetchInternalApi.mock.calls.some(([url]) => /\/api\/(?:image|video|audio|text)-tasks/.test(String(url)))).toBe(false);
     });
 
     it("falls back to structured Chat Completions when Responses returns prose", async () => {
         mocks.run = planningRun("你在吗？");
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         mocks.fetchInternalApi.mockImplementation(async (url: string) => {
             if (url.endsWith("/responses")) return Response.json({ output: [{ type: "message", content: [{ type: "output_text", text: "在的，你可以直接告诉我想创作什么。" }] }] });
             if (url.endsWith("/chat/completions")) return Response.json({ choices: [{ message: { content: JSON.stringify(conversationPlan("image-default", "在的，你可以直接告诉我想创作什么。")) } }] });
@@ -2679,7 +2613,7 @@ describe("executeAgentRun backend settings", () => {
     it("rejects an unstructured prose planner response instead of pretending generation completed", async () => {
         const diagnostic = vi.spyOn(console, "error").mockImplementation(() => undefined);
         mocks.run = planningRun("你在吗？");
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         mocks.fetchInternalApi.mockImplementation(async (url: string) => {
             if (url.endsWith("/responses")) return new Response("unsupported", { status: 404 });
             if (url.endsWith("/chat/completions")) return Response.json({ choices: [{ message: { content: "在的，需要我帮你做什么？" } }] });
@@ -2702,7 +2636,7 @@ describe("executeAgentRun backend settings", () => {
 
     it("does not submit a second planning request when the Responses outcome is unknown", async () => {
         mocks.run = planningRun("你在吗？");
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         const timeoutController = new AbortController();
         timeoutController.abort(new DOMException("timed out", "TimeoutError"));
         const timeoutCalls: number[] = [];
@@ -2768,8 +2702,8 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.events.some((event) => event.type === "run.completed")).toBe(true);
     });
 
-    it("plans chat media without canvas ops, links the child task and registers a stable asset", async () => {
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "把这张图改成红色服装", referencedAssetIds: ["asset-source", "asset-style"], requestedImageSize: "1080x1213" });
+    it("plans chat media, links the child task and registers a stable asset", async () => {
+        mocks.run = runFixture({ surface: "chat", prompt: "把这张图改成红色服装", referencedAssetIds: ["asset-source", "asset-style"], requestedImageSize: "1080x1213" });
         mocks.getCreativeAssetsByIds.mockResolvedValue([
             {
                 id: "asset-source",
@@ -2798,8 +2732,8 @@ describe("executeAgentRun backend settings", () => {
                 updatedAt: 1,
             },
         ]);
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
-        const plan = { ...canvasPlan("image-default"), deliverables: [{ ...canvasPlan("image-default").deliverables[0], assetIds: ["asset-source", "asset-style"] }] };
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
+        const plan = { ...generationPlan("image-default"), deliverables: [{ ...generationPlan("image-default").deliverables[0], assetIds: ["asset-source", "asset-style"] }] };
         mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(plan) }] });
             if (init?.method === "POST" && url.endsWith("/api/image-tasks")) return Response.json({ task: { id: "child-chat" } });
@@ -2809,14 +2743,13 @@ describe("executeAgentRun backend settings", () => {
 
         await executeAndReview(mocks.run, "http://localhost", "session=test");
 
-        expect(mocks.events.some((event) => event.type === "canvas.ops")).toBe(false);
         expect(mocks.events.some((event) => event.type === "run.planned")).toBe(true);
         expect(mocks.events.find((event) => event.type === "task.completed")?.data).not.toMatchObject({ ops: expect.anything() });
         expect(mocks.linkStoredGenerationTask).toHaveBeenCalledWith("image", "child-chat", {
             conversationId: "conversation",
             runId: "agent-run",
             surface: "chat",
-            projectId: undefined,
+
             parentTaskId: "agent-run",
             attemptNo: 1,
         });
@@ -2876,7 +2809,7 @@ describe("executeAgentRun backend settings", () => {
     it("dispatches explicit video frame roles unchanged to the video route", async () => {
         mocks.run = runFixture({
             surface: "chat",
-            projectId: undefined,
+
             status: "running",
             reviewed: true,
             tasks: [
@@ -2960,89 +2893,12 @@ describe("executeAgentRun backend settings", () => {
         expect(JSON.parse(String(audioCall?.[1]?.body))).toMatchObject({ config: { voice: "nova", format: "wav", speed: "1.25" } });
     });
 
-    it("passes drama project context to planning without creating canvas operations", async () => {
-        mocks.run = runFixture({ surface: "drama", projectId: "drama-project", snapshot: { episodeId: "episode-one" }, prompt: "这个角色为什么要离开？" });
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
-        mocks.fetchInternalApi.mockResolvedValue(
-            Response.json({
-                output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify({ ...canvasPlan("image-default"), intent: "conversation", reply: "因为当前冲突迫使角色主动离开。", decisions: [], deliverables: [] }) }],
-            }),
-        );
-
-        await executeAndReview(mocks.run, "http://localhost", "session=test");
-
-        const planningBody = JSON.parse(String(mocks.fetchInternalApi.mock.calls[0][1]?.body)) as { messages: Array<{ content: string }> };
-        expect(JSON.parse(planningBody.messages[1].content)).toMatchObject({ surface: "drama", projectId: "drama-project", projectSnapshot: { episodeId: "episode-one" } });
-        expect(mocks.events.some((event) => event.type === "canvas.ops")).toBe(false);
-        expect(mocks.run?.status).toBe("completed");
-    });
-
-    it("emits an idempotent project handoff for chat without creating media tasks", async () => {
-        mocks.run = runFixture({ surface: "chat", projectId: undefined, prompt: "把这些内容建立成短剧项目", referencedAssetIds: ["asset-source"] });
-        const sourceAsset = {
-            id: "asset-source",
-            userId: "user",
-            conversationId: "conversation",
-            ordinal: 0,
-            type: "image",
-            status: "ready",
-            title: "女主设定",
-            remoteUrl: "https://cdn.example.com/hero.png",
-            metadata: {},
-            createdAt: 1,
-            updatedAt: 1,
-        };
-        mocks.getCreativeAssetsByIds.mockResolvedValue([sourceAsset]);
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
-        const plan = {
-            ...canvasPlan("image-default"),
-            deliverables: [],
-            projectHandoff: { surface: "drama", title: "都市悬疑", summary: "女主追查失踪案", style: "写实电影感", ratio: "9:16", assetIds: ["asset-source"] },
-        };
-        mocks.fetchInternalApi.mockResolvedValue(Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(plan) }] }));
-
-        await executeAndReview(mocks.run, "http://localhost", "session=test");
-
-        expect(mocks.fetchInternalApi.mock.calls.some(([url]) => /\/api\/(?:image|video|audio|text)-tasks/.test(String(url)))).toBe(false);
-        expect(mocks.events.find((event) => event.type === "project.handoff")?.data).toMatchObject({
-            id: "handoff-agent-run",
-            surface: "drama",
-            title: "都市悬疑",
-            assetIds: ["asset-source"],
-            assets: [expect.objectContaining({ id: "asset-source" })],
-        });
-        expect(mocks.events.filter((event) => event.type === "project.handoff")).toHaveLength(1);
-        expect(mocks.events.find((event) => event.type === "run.completed")?.data).toMatchObject({ projectHandoff: { id: "handoff-agent-run" } });
-        expect(mocks.run).toMatchObject({ status: "completed", projectHandoffEmitted: true });
-    });
-
-    it("ignores an invalid project handoff attached to an ordinary image plan", async () => {
-        mocks.run = planningRun("生成森林女子角色设定图");
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
-        const plan = {
-            ...canvasPlan("image-default"),
-            projectHandoff: { surface: "canvas", title: "", ratio: "1:1", assetIds: [""] },
-        };
-        mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
-            if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(plan) }] });
-            if (init?.method === "POST" && url.endsWith("/api/image-tasks")) return Response.json({ task: { id: "child-image" } });
-            if (url.endsWith("/api/image-tasks/child-image")) return Response.json({ task: { status: "success", result: { url: "https://cdn.example.com/forest.png" } } });
-            throw new Error(`unexpected request: ${url}`);
-        });
-
-        await executeAndReview(mocks.run, "http://localhost", "session=test");
-
-        expect(mocks.run).toMatchObject({ status: "completed", projectHandoff: undefined });
-        expect(mocks.fetchInternalApi.mock.calls.some(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"))).toBe(true);
-        expect(mocks.events.some((event) => event.type === "project.handoff")).toBe(false);
-    });
-
     it("falls back to the backend default when the planned model is invalid", async () => {
         mocks.run = planningRun();
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/responses")) return new Response("unsupported endpoint", { status: 404 });
-            if (url.endsWith("/chat/completions")) return Response.json({ choices: [{ message: { content: JSON.stringify(canvasPlan("forged-upstream-model")) } }] });
+            if (url.endsWith("/chat/completions")) return Response.json({ choices: [{ message: { content: JSON.stringify(generationPlan("forged-upstream-model")) } }] });
             if (init?.method === "POST" && url.endsWith("/api/image-tasks")) return Response.json({ task: { id: "child-default" } });
             if (url.endsWith("/api/image-tasks/child-default")) return Response.json({ task: { status: "success", result: { url: "https://cdn.example.com/default.png" } } });
             throw new Error(`unexpected request: ${url}`);
@@ -3059,7 +2915,7 @@ describe("executeAgentRun backend settings", () => {
     it("refunds text planning cost when chat fallback returns prose instead of structured JSON", async () => {
         const diagnostic = vi.spyOn(console, "error").mockImplementation(() => undefined);
         mocks.run = planningRun();
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         mocks.fetchInternalApi.mockImplementation(async (url: string) => {
             if (url.endsWith("/responses")) return new Response("unsupported endpoint", { status: 404 });
             if (url.endsWith("/chat/completions")) return Response.json({ choices: [{ message: { content: "我建议使用横版构图。" } }] }, { headers: { "x-vozeb-pro-points-cost": "2", "x-vozeb-pro-points-record-id": "points-agent-plan" } });
@@ -3087,7 +2943,7 @@ describe("executeAgentRun backend settings", () => {
 
     it("refunds a zero-cost planning record when persisting the conversation reply fails", async () => {
         mocks.run = planningRun("你在吗？");
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         mocks.fetchInternalApi.mockResolvedValue(
             Response.json(
                 { output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(conversationPlan("image-default", "在的。")) }] },
@@ -3110,7 +2966,7 @@ describe("executeAgentRun backend settings", () => {
 
     it("refunds a completed planning call when the run is cancelled before persistence", async () => {
         mocks.run = planningRun("你在吗？");
-        mocks.getAuthSettings.mockResolvedValue(canvasSettings("image-default", "image-default-channel"));
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
         mocks.fetchInternalApi.mockImplementation(async () => {
             mocks.run = mocks.run ? { ...mocks.run, status: "cancelled" } : null;
             return Response.json(
@@ -3161,7 +3017,7 @@ async function frozenReferenceFixture(action: "confirm_purposes" | "retry_analys
     const source = await sharp({ create: { width: 64, height: 48, channels: 3, background: "white" } })
         .png()
         .toBuffer();
-    const base = runFixture({ surface: "chat", projectId: undefined, prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
+    const base = runFixture({ surface: "chat", prompt: "修改图片1", referencedAssetIds: [product.id], generationPreferences: { mode: "image" } });
     const planningInput = buildEcommercePlanningInput(base, [product], { summary: "frozen summary", recentMessages: [] });
     const legacy = ecommerceAnalysis("product");
     const analysis = {

@@ -152,7 +152,7 @@ export type EcommerceLogicalModelRole = "vision_analysis" | "edit_planning" | "i
 
 export type EcommerceModelRoles = Record<EcommerceLogicalModelRole, string[]>;
 
-export type AgentSkillWorkspace = "image" | "video" | "canvas" | "drama";
+export type AgentSkillWorkspace = "image" | "video";
 
 export type AgentSkill = {
     id: string;
@@ -181,11 +181,9 @@ export type GenerationConcurrencySettings = {
     video: number;
     audio: number;
     text: number;
-    render: number;
 };
 
 export type GenerationDefaultSettings = {
-    canvasImageCount: number;
     imageSize: string;
     imageQuality: string;
     imageCount: number;

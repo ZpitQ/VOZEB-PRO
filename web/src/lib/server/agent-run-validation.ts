@@ -1,5 +1,5 @@
 import type { CreativeFoundation } from "@/lib/creative-agent-contract";
-import type { CreativeGenerationMode, CreativeProjectHandoffPlan } from "@/lib/creative-runtime-contract";
+import type { CreativeGenerationMode } from "@/lib/creative-runtime-contract";
 import { agentTaskResultItems } from "@/lib/server/agent-run-result-items";
 
 export type AgentPlan = {
@@ -11,10 +11,8 @@ export type AgentPlan = {
     decisions?: Array<{ label: string; value: string; reason: string }>;
     foundation: CreativeFoundation;
     brand?: { summary?: string; colors?: string[]; visualKeywords?: string[] };
-    projectHandoff?: CreativeProjectHandoffPlan;
     deliverables: Array<{
         id?: string;
-        targetNodeId?: string;
         title: string;
         type: "text" | "image" | "video" | "audio";
         model?: string;
@@ -38,18 +36,10 @@ export function validateAgentPlan(value: unknown): asserts value is AgentPlan {
     if (!plan?.objective?.trim() || !Array.isArray(plan.deliverables)) throw new Error("模型返回的创作计划无效");
     if (plan.skillIds !== undefined && (!Array.isArray(plan.skillIds) || plan.skillIds.some((id) => typeof id !== "string" || !id.trim()))) throw new Error("模型返回的技能选择无效");
     if (plan.intent === "conversation") {
-        if (!plan.reply?.trim() || plan.deliverables.length || plan.projectHandoff) throw new Error("模型返回的对话结果无效");
+        if (!plan.reply?.trim() || plan.deliverables.length) throw new Error("模型返回的对话结果无效");
         return;
     }
-    if (!plan.deliverables.length && !plan.projectHandoff) throw new Error("模型返回的创作计划无效");
-    if (
-        plan.projectHandoff &&
-        (!["canvas", "drama"].includes(plan.projectHandoff.surface) ||
-            !plan.projectHandoff.title?.trim() ||
-            (plan.projectHandoff.ratio !== undefined && plan.projectHandoff.ratio !== "9:16" && plan.projectHandoff.ratio !== "16:9") ||
-            (plan.projectHandoff.assetIds !== undefined && (!Array.isArray(plan.projectHandoff.assetIds) || plan.projectHandoff.assetIds.some((id) => typeof id !== "string" || !id.trim()))))
-    )
-        throw new Error("模型返回的项目交接参数无效");
+    if (!plan.deliverables.length) throw new Error("模型返回的创作计划无效");
     if (
         plan.deliverables.some(
             (item) =>
@@ -73,7 +63,7 @@ export function validateAgentPlan(value: unknown): asserts value is AgentPlan {
 
 export function validateAgentPlanGenerationMode(plan: AgentPlan, mode?: CreativeGenerationMode) {
     if (!mode) return;
-    if (plan.intent === "conversation" || plan.projectHandoff || !plan.deliverables.length || plan.deliverables.some((item) => item.type !== mode)) throw new Error("模型返回的创作类型与用户选择不一致");
+    if (plan.intent === "conversation" || !plan.deliverables.length || plan.deliverables.some((item) => item.type !== mode)) throw new Error("模型返回的创作类型与用户选择不一致");
 }
 
 export function validateAgentPlanRequestedModels(plan: AgentPlan, requestedModelIds: readonly string[]) {
@@ -96,9 +86,9 @@ export function agentTaskCopies(type: AgentPlan["deliverables"][number]["type"],
     return type === "image" || type === "video" ? Math.max(1, Number.isSafeInteger(Number(count)) ? Math.floor(Number(count)) : 1) : 1;
 }
 
-export function resolveAgentTaskCount(type: AgentPlan["deliverables"][number]["type"], planned: unknown, skillDefault: unknown, canvasDefault: unknown) {
+export function resolveAgentTaskCount(type: AgentPlan["deliverables"][number]["type"], planned: unknown, skillDefault: unknown) {
     if (type !== "image" && type !== "video") return 1;
-    const value = Number(planned) || Number(skillDefault) || Number(canvasDefault) || 1;
+    const value = Number(planned) || Number(skillDefault) || 1;
     return Math.max(1, Number.isSafeInteger(value) ? Math.floor(value) : 1);
 }
 

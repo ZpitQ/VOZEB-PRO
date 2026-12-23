@@ -1,7 +1,7 @@
 import { reviewSourceRegistrationsMatch } from "./creative-runtime-repository";
 import { nanoid } from "nanoid";
 
-import { creativeConversationSourceForSurface, type CreativeAsset, type CreativeConversation, type CreativeConversationContext, type CreativeConversationSource, type CreativeMessage, type CreativeSurface } from "@/lib/creative-runtime-contract";
+import { type CreativeAsset, type CreativeConversation, type CreativeConversationContext, type CreativeConversationSource, type CreativeMessage, type CreativeSurface } from "@/lib/creative-runtime-contract";
 import { ensurePostgresSchema, getDatabaseProvider, postgresQuery, withPostgresTransaction, type QueryExecutor } from "@/lib/server/database";
 import { withGenerationTaskFileMutation } from "@/lib/server/generation-task-store";
 import {
@@ -46,14 +46,13 @@ import { persistAgentRunRequestLog } from "./agent-run-generation-log";
 export { CreativeStoreConflict, CREATIVE_CONVERSATION_CONTEXT_MESSAGE_LIMIT } from "./creative-runtime-repository";
 import { CreativeStoreConflict } from "./creative-runtime-repository";
 
-export async function createCreativeConversation(userId: string, input: { surface: CreativeSurface; source?: CreativeConversationSource; projectId?: string; title?: string }) {
+export async function createCreativeConversation(userId: string, input: { surface: CreativeSurface; source?: CreativeConversationSource; title?: string }) {
     const now = Date.now();
     const conversation: CreativeConversation = {
         id: `conversation-${nanoid()}`,
         userId,
         surface: input.surface,
-        source: input.source || creativeConversationSourceForSurface(input.surface),
-        projectId: input.projectId,
+        source: input.source || "agent",
         title: cleanText(input.title, 120) || "新对话",
         status: "active",
         contextSummary: "",
@@ -65,9 +64,9 @@ export async function createCreativeConversation(userId: string, input: { surfac
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
         await postgresQuery(
-            `INSERT INTO creative_conversations (id, user_id, surface, source, project_id, title, status, created_at, updated_at, last_message_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $8)`,
-            [conversation.id, userId, conversation.surface, conversation.source, conversation.projectId || null, conversation.title, conversation.status, new Date(now)],
+            `INSERT INTO creative_conversations (id, user_id, surface, source, title, status, created_at, updated_at, last_message_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $7)`,
+            [conversation.id, userId, conversation.surface, conversation.source, conversation.title, conversation.status, new Date(now)],
         );
         return conversation;
     }
@@ -75,26 +74,23 @@ export async function createCreativeConversation(userId: string, input: { surfac
     return conversation;
 }
 
-export async function listCreativeConversations(userId: string, input: { surface?: CreativeSurface; source?: CreativeConversationSource; projectId?: string; status?: CreativeConversation["status"]; limit?: number; offset?: number } = {}) {
+export async function listCreativeConversations(userId: string, input: { surface?: CreativeSurface; source?: CreativeConversationSource; status?: CreativeConversation["status"]; limit?: number; offset?: number } = {}) {
     const limit = boundedLimit(input.limit, 50);
     const offset = Math.max(0, Math.floor(Number(input.offset) || 0));
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
         const result = await postgresQuery(
             `SELECT * FROM creative_conversations
-             WHERE user_id = $1 AND ($2::text IS NULL OR surface = $2) AND ($3::text IS NULL OR source = $3)
-               AND ($4::text IS NULL OR project_id = $4) AND ($5::text IS NULL OR status = $5)
-             ORDER BY updated_at DESC, id ASC LIMIT $6 OFFSET $7`,
-            [userId, input.surface || null, input.source || null, input.projectId || null, input.status || null, limit, offset],
+             WHERE user_id = $1 AND surface = $2 AND ($3::text IS NULL OR source = $3)
+               AND ($4::text IS NULL OR status = $4)
+             ORDER BY updated_at DESC, id ASC LIMIT $5 OFFSET $6`,
+            [userId, input.surface || "chat", input.source || null, input.status || null, limit, offset],
         );
         return result.rows.map(mapConversation);
     }
     const db = await readRuntimeFile();
     return db.conversations
-        .filter(
-            (item) =>
-                item.userId === userId && (!input.surface || item.surface === input.surface) && (!input.source || item.source === input.source) && (!input.projectId || item.projectId === input.projectId) && (!input.status || item.status === input.status),
-        )
+        .filter((item) => item.userId === userId && item.surface === (input.surface || "chat") && (!input.source || item.source === input.source) && (!input.status || item.status === input.status))
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(offset, offset + limit);
 }
@@ -103,10 +99,10 @@ export async function getCreativeConversation(id: string, userId: string, execut
     if (getDatabaseProvider() === "postgres") {
         if (!executor) await ensurePostgresSchema();
         const query: QueryExecutor["query"] = executor ? executor.query.bind(executor) : postgresQuery;
-        const result = await query("SELECT * FROM creative_conversations WHERE id = $1 AND user_id = $2", [id, userId]);
+        const result = await query("SELECT * FROM creative_conversations WHERE id = $1 AND user_id = $2 AND surface = 'chat'", [id, userId]);
         return result.rows[0] ? mapConversation(result.rows[0]) : null;
     }
-    return (await readRuntimeFile()).conversations.find((item) => item.id === id && item.userId === userId) || null;
+    return (await readRuntimeFile()).conversations.find((item) => item.id === id && item.userId === userId && item.surface === "chat") || null;
 }
 
 export async function getCreativeConversationsByIds(userId: string, ids: string[]) {
@@ -114,11 +110,11 @@ export async function getCreativeConversationsByIds(userId: string, ids: string[
     if (!uniqueIds.length) return [];
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
-        const result = await postgresQuery("SELECT * FROM creative_conversations WHERE user_id = $1 AND id = ANY($2::text[])", [userId, uniqueIds]);
+        const result = await postgresQuery("SELECT * FROM creative_conversations WHERE user_id = $1 AND id = ANY($2::text[]) AND surface = 'chat'", [userId, uniqueIds]);
         return result.rows.map(mapConversation);
     }
     const idSet = new Set(uniqueIds);
-    return (await readRuntimeFile()).conversations.filter((item) => item.userId === userId && idSet.has(item.id));
+    return (await readRuntimeFile()).conversations.filter((item) => item.userId === userId && item.surface === "chat" && idSet.has(item.id));
 }
 
 export async function updateCreativeConversation(id: string, userId: string, patch: { title?: string; status?: CreativeConversation["status"] }) {
@@ -127,7 +123,7 @@ export async function updateCreativeConversation(id: string, userId: string, pat
         await ensurePostgresSchema();
         const result = await postgresQuery(
             `UPDATE creative_conversations SET title = COALESCE($3, title), status = COALESCE($4, status), updated_at = now()
-             WHERE id = $1 AND user_id = $2 RETURNING *`,
+             WHERE id = $1 AND user_id = $2 AND surface = 'chat' RETURNING *`,
             [id, userId, title ?? null, patch.status ?? null],
         );
         return result.rows[0] ? mapConversation(result.rows[0]) : null;
@@ -136,7 +132,7 @@ export async function updateCreativeConversation(id: string, userId: string, pat
     await mutateRuntimeFile((db) => ({
         ...db,
         conversations: db.conversations.map((item) => {
-            if (item.id !== id || item.userId !== userId) return item;
+            if (item.id !== id || item.userId !== userId || item.surface !== "chat") return item;
             updated = { ...item, ...(title !== undefined ? { title } : {}), ...(patch.status ? { status: patch.status } : {}), updatedAt: Date.now() };
             return updated;
         }),
@@ -185,7 +181,7 @@ export async function appendCreativeConversationExchange(input: NewConversationE
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
         return withPostgresTransaction(async (client) => {
-            const conversationResult = await client.query("SELECT * FROM creative_conversations WHERE id = $1 AND user_id = $2 FOR UPDATE", [input.conversationId, input.userId]);
+            const conversationResult = await client.query("SELECT * FROM creative_conversations WHERE id = $1 AND user_id = $2 AND surface = 'chat' FOR UPDATE", [input.conversationId, input.userId]);
             if (!conversationResult.rows[0]) throw new CreativeStoreConflict("创作会话不存在", 404);
             const conversation = mapConversation(conversationResult.rows[0]);
             if (conversation.status !== "active") throw new CreativeStoreConflict("归档会话不能追加消息", 409);
@@ -209,7 +205,7 @@ export async function appendCreativeConversationExchange(input: NewConversationE
     }
     let exchange: { userMessage: CreativeMessage; assistantMessage: CreativeMessage } | null = null;
     await mutateRuntimeFile((db) => {
-        const conversation = db.conversations.find((item) => item.id === input.conversationId && item.userId === input.userId);
+        const conversation = db.conversations.find((item) => item.id === input.conversationId && item.userId === input.userId && item.surface === "chat");
         if (!conversation) throw new CreativeStoreConflict("创作会话不存在", 404);
         if (conversation.status !== "active") throw new CreativeStoreConflict("归档会话不能追加消息", 409);
         if (input.runId) {
@@ -256,7 +252,7 @@ export async function getCreativeConversationContext(conversationId: string, use
                         ) recent_message
                     ), '[]'::jsonb) AS recent_messages
              FROM creative_conversations conversation
-             WHERE conversation.id = $1 AND conversation.user_id = $2`,
+             WHERE conversation.id = $1 AND conversation.user_id = $2 AND conversation.surface = 'chat'`,
             [conversationId, userId, excludeRunId || null, CREATIVE_CONVERSATION_CONTEXT_MESSAGE_LIMIT],
         );
         const row = result.rows[0];
@@ -269,7 +265,7 @@ export async function getCreativeConversationContext(conversationId: string, use
     }
     return queueRuntimeFileOperation(async () => {
         const db = await readRuntimeFile();
-        const conversation = db.conversations.find((item) => item.id === conversationId && item.userId === userId);
+        const conversation = db.conversations.find((item) => item.id === conversationId && item.userId === userId && item.surface === "chat");
         if (!conversation) throw new CreativeStoreConflict("创作会话不存在", 404);
         const messages = db.messages
             .filter(
@@ -345,6 +341,7 @@ export async function createCreativeRunBundle<T extends AgentRunBase>(userId: st
     const result = await queueRuntimeFileOperation(() =>
         withGenerationTaskFileMutation<CreativeRunBundleResult<T>>(async (tasks) => {
             const existing = tasks.find((item) => item.userId === userId && item.clientRequestId === input.run.clientRequestId && item.type === "agent");
+            if (existing && existing.surface !== "chat") throw new CreativeStoreConflict("请求标识已被占用", 409);
             if (existing) return { tasks, result: { run: existing.payload as T, created: false } };
             const db = await readRuntimeFile();
             const conversation = resolveFileConversation(db, userId, input);
@@ -379,12 +376,12 @@ export async function createCreativeRunBundle<T extends AgentRunBase>(userId: st
 export async function getCreativeRunByClientRequestId<T extends AgentRunBase>(userId: string, clientRequestId: string) {
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
-        const result = await postgresQuery<{ payload: T }>("SELECT payload FROM generation_tasks WHERE user_id = $1 AND client_request_id = $2 AND task_type = 'agent' LIMIT 1", [userId, clientRequestId]);
+        const result = await postgresQuery<{ payload: T }>("SELECT payload FROM generation_tasks WHERE user_id = $1 AND client_request_id = $2 AND task_type = 'agent' AND surface = 'chat' LIMIT 1", [userId, clientRequestId]);
         return result.rows[0]?.payload || null;
     }
     return withGenerationTaskFileMutation<T | null>(async (items) => ({
         tasks: items,
-        result: (items.find((item) => item.userId === userId && item.clientRequestId === clientRequestId && item.type === "agent")?.payload as T | undefined) || null,
+        result: (items.find((item) => item.userId === userId && item.clientRequestId === clientRequestId && item.type === "agent" && item.surface === "chat")?.payload as T | undefined) || null,
     }));
 }
 

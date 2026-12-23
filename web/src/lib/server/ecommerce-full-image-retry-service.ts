@@ -33,8 +33,6 @@ export async function retryEcommerceSceneSelectionAsFullImage(run: AgentRun) {
                     ecommerceSnapshot: { ...snapshot, plan: undefined, compilerVersion: undefined, fallback: undefined, qualityCheck: undefined, technicalCheck: undefined },
                     ecommerceGenerations: undefined,
                     foundation: undefined,
-                    projectHandoff: undefined,
-                    projectHandoffEmitted: undefined,
                     review: undefined,
                     reviewed: false,
                     assetIds: [],

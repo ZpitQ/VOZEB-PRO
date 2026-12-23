@@ -22,7 +22,8 @@ export async function GET(request: Request) {
     const user = await getCurrentUser(request);
     if (!user) return NextResponse.json({ code: 401, data: null, msg: "请先登录" }, { status: 401 });
     const url = new URL(request.url);
-    const projectId = url.searchParams.get("projectId")?.trim() || "";
+    const surface = normalizeCreativeSurface(url.searchParams.get("surface") ?? "chat");
+    if (!surface || url.searchParams.get("projectId")?.trim()) return NextResponse.json({ code: 400, data: null, msg: "创作入口不正确" }, { status: 400 });
     const conversationId = url.searchParams.get("conversationId")?.trim() || "";
     const requestId = url.searchParams.get("seriesRequest");
     if (requestId?.startsWith("series-")) {
@@ -43,7 +44,6 @@ export async function GET(request: Request) {
         const unit = roles.reduce((sum, r) => sum + resolveConfiguredModelPointCost(settings.modelPointCosts, r.logicalModelId, settings.logicalModels), 0);
         return NextResponse.json({ code: 0, data: { unit: Number(unit.toFixed(2)), balance: user.pointsBalance, model: image.logicalModelId }, msg: "OK" });
     }
-    const surface = normalizeCreativeSurface(url.searchParams.get("surface"));
     const activeOnly = url.searchParams.get("status") === "active";
     const requestedLimit = Number(url.searchParams.get("limit"));
     const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0 ? Math.min(50, requestedLimit) : 50;
@@ -51,9 +51,8 @@ export async function GET(request: Request) {
         (
             await listAgentRuns({
                 userId: user.id,
-                projectId,
                 conversationId,
-                surface: surface || undefined,
+                surface,
                 statuses: activeOnly ? ["planning", "running", "paused"] : undefined,
                 limit,
             })

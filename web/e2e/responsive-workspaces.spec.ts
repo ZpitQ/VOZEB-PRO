@@ -84,204 +84,11 @@ function adminChannelContainer(page: Page, channelName: string) {
     return page.getByRole("row").filter({ hasText: channelName });
 }
 
-test("creative workspaces remain usable without horizontal overflow in light and dark themes", async ({ page, request }) => {
-    const created = await request.post("/api/drama/projects", { data: { title: "E2E 短剧项目", ratio: "9:16" } });
-    expect(created.ok(), await created.text()).toBe(true);
-    const project = ((await created.json()) as { data: { project: { id: string } } }).data.project;
-    const canvasCreated = await request.post("/api/canvas/projects", {
-        data: {
-            title: "E2E 响应式画布",
-            project: {
-                viewport: { x: 40, y: 100, k: 1 },
-                nodes: [
-                    { id: "responsive-config", type: "config", title: "生成配置", position: { x: 100, y: 100 }, width: 300, height: 220, metadata: { size: "1280x720" } },
-                    { id: "responsive-image", type: "image", title: "图片", position: { x: 100, y: 350 }, width: 260, height: 200, metadata: {} },
-                ],
-                connections: [],
-            },
-        },
-    });
-    expect(canvasCreated.ok(), await canvasCreated.text()).toBe(true);
-    const canvasProject = ((await canvasCreated.json()) as { data: { project: { id: string } } }).data.project;
-    const canvasRoute = `/canvas/${canvasProject.id}`;
-    const dramaRoute = `/drama/${project.id}`;
-
-    await page.goto("/drama", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "新建短剧" }).click();
-    const createDialog = page.getByRole("dialog", { name: "新建短剧项目" });
-    await expect(createDialog).toBeVisible();
-    const dialogBox = await createDialog.boundingBox();
-    const ratioLabelBox = await createDialog.getByText("生成尺寸", { exact: true }).boundingBox();
-    const ratioControlBox = await createDialog.locator(".ant-segmented").boundingBox();
-    expect(dialogBox?.width || 0).toBeLessThanOrEqual(Math.min(522, (page.viewportSize()?.width || 0) - 22));
-    expect((ratioLabelBox?.y || 0) + (ratioLabelBox?.height || 0)).toBeLessThanOrEqual((ratioControlBox?.y || 0) + 1);
-    await createDialog.getByRole("button", { name: /取\s*消/ }).click();
-    const projectEntry = page.locator(`a[href="${dramaRoute}"]`);
-    await expect(projectEntry).toHaveAttribute("aria-label", "进入短剧项目：E2E 短剧项目");
-    await projectEntry.click();
-    await expect(page).toHaveURL(new RegExp(`/drama/${project.id}$`));
-
-    const routes = ["/create", "/canvas", canvasRoute, dramaRoute];
-
-    for (const route of routes) {
-        await page.goto(route, { waitUntil: "domcontentloaded" });
-        await expect(page.locator("body")).toBeVisible();
-        if (route.startsWith("/drama/")) {
-            const dramaWorkspace = page.locator("[data-drama-workspace]");
-            await expect(dramaWorkspace).toBeVisible();
-            await expect(page.locator(".workspace-shell")).toHaveCount(0);
-            await expect(page.getByLabel("短剧项目名称").first()).toHaveValue("E2E 短剧项目");
-            await expect(page.locator("[data-drama-workspace-header]")).toHaveCount(1);
-            await expect(page.locator("[data-drama-stage-navigation]")).toHaveCount(1);
-            const workspaceBody = page.locator("[data-drama-workspace-body]");
-            const productionSurface = page.locator("[data-drama-production-surface]");
-            const closedLayout = await Promise.all([workspaceBody.boundingBox(), productionSurface.boundingBox()]);
-            const desktopWide = (page.viewportSize()?.width || 0) >= 1366;
-            if (desktopWide) {
-                const sidebar = page.locator("[data-drama-episode-sidebar]");
-                await expect(sidebar).toBeVisible();
-                const sidebarBox = await sidebar.boundingBox();
-                expect(Math.round(sidebarBox?.width || 0)).toBe(226);
-                expect((sidebarBox?.x || 0) + (sidebarBox?.width || 0)).toBeLessThanOrEqual((closedLayout[1]?.x || 0) + 1);
-                await expect(page.getByPlaceholder("搜索集数")).toBeVisible();
-                await expect(page.getByText("新建集数", { exact: true })).toBeVisible();
-                if ((page.viewportSize()?.width || 0) >= 1600) {
-                    await expect(page.locator("[data-drama-script-workspace]")).toBeVisible();
-                    const columns = await page.locator("[data-drama-script-workspace]").evaluate((element) => {
-                        const targets = ["[data-drama-scene-structure]", "[data-drama-script-editor]"];
-                        return targets.map((selector) => {
-                            const rect = element.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-                            return rect ? { left: Math.round(rect.left), width: Math.round(rect.width) } : null;
-                        });
-                    });
-                    expect(columns.every(Boolean)).toBe(true);
-                    expect(columns[0]?.width).toBeGreaterThanOrEqual(200);
-                    expect(columns[1]?.width).toBeGreaterThan(900);
-                    await expect(page.getByRole("button", { name: "打开本集设置" })).toBeVisible();
-                }
-            } else {
-                expect(Math.abs((closedLayout[0]?.x || 0) - (closedLayout[1]?.x || 0))).toBeLessThanOrEqual(1);
-                expect(Math.abs((closedLayout[0]?.width || 0) - (closedLayout[1]?.width || 0))).toBeLessThanOrEqual(1);
-            }
-
-            await page.getByRole("button", { name: "打开项目资产" }).click();
-            await expect(page.locator("[data-drama-assets-library]")).toBeVisible();
-            await expect(page.getByRole("button", { name: "新建角色" })).toBeVisible();
-            await page.getByRole("button", { name: "新建角色" }).click();
-            const assetDrawer = page.getByRole("dialog", { name: "新建角色" });
-            await expect(assetDrawer).toBeVisible();
-            await expectDialogWithinViewport(assetDrawer);
-            await assetDrawer.getByRole("button", { name: /取\s*消/ }).click();
-
-            await page.getByRole("button", { name: "切换到内容审核" }).click();
-            await expect(page.getByRole("heading", { name: "内容审核" })).toBeVisible();
-
-            await page.getByRole("button", { name: "切换到镜头生成" }).click();
-            await expect(page.getByRole("heading", { name: "镜头生成" })).toBeVisible();
-            await expect(page.locator("[data-drama-generation-readiness]")).toBeVisible();
-            await expect(page.locator("[data-drama-generation-panel]")).toBeVisible();
-            const generationLayout = await page.locator("[data-drama-generation-panel]").evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
-            expect(generationLayout.scrollWidth).toBeLessThanOrEqual(generationLayout.clientWidth + 1);
-
-            if ((page.viewportSize()?.width || 0) < 1366) {
-                await page.getByRole("button", { name: "打开剧集导航" }).click();
-                const episodeNavigation = page.getByRole("dialog", { name: "集数管理" });
-                await expect(episodeNavigation).toBeVisible();
-                await expectDialogWithinViewport(episodeNavigation);
-                await episodeNavigation.getByRole("button", { name: "收起集数管理" }).click();
-                await expect(episodeNavigation).toBeHidden();
-            } else {
-                const episodeSidebar = page.locator("[data-drama-episode-sidebar]");
-                await expect(episodeSidebar).toBeVisible();
-                const beforeCollapse = await Promise.all([workspaceBody.boundingBox(), productionSurface.boundingBox()]);
-                await page.getByRole("button", { name: "收起剧集导航" }).click();
-                await expect(episodeSidebar).toBeHidden();
-                const afterCollapse = await Promise.all([workspaceBody.boundingBox(), productionSurface.boundingBox()]);
-                expect(afterCollapse[1]?.x || 0).toBeLessThanOrEqual(beforeCollapse[1]?.x || 0);
-                expect(afterCollapse[1]?.width || 0).toBeGreaterThan(beforeCollapse[1]?.width || 0);
-                await page.getByRole("button", { name: "打开剧集导航" }).click();
-                await expect(page.locator("[data-drama-episode-sidebar]")).toBeVisible();
-            }
-
-            await page.getByRole("button", { name: "打开项目 Agent" }).click();
-            let agentSurface: Locator;
-            if ((page.viewportSize()?.width || 0) >= 1280) {
-                const agentPanel = page.getByRole("complementary", { name: "项目 Agent 面板" });
-                await expect(agentPanel).toBeVisible();
-                const contentBox = await productionSurface.boundingBox();
-                const agentBox = await agentPanel.boundingBox();
-                expect((contentBox?.x || 0) + (contentBox?.width || 0)).toBeLessThanOrEqual((agentBox?.x || 0) + 1);
-                agentSurface = agentPanel;
-            } else {
-                const agentDrawer = page.getByRole("dialog", { name: "项目 Agent" });
-                await expect(agentDrawer).toBeVisible();
-                await expectDialogWithinViewport(agentDrawer);
-                agentSurface = agentDrawer;
-            }
-            const quickActions = agentSurface.locator("[data-drama-agent-quick-actions]");
-            await expect(quickActions).toBeVisible();
-            const quickLayout = await quickActions.evaluate((element) => {
-                const buttons = [...element.querySelectorAll<HTMLElement>("button")];
-                const bounds = element.getBoundingClientRect();
-                return {
-                    display: getComputedStyle(element).display,
-                    columns: [...new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().left)))],
-                    inside: buttons.every((button) => {
-                        const rect = button.getBoundingClientRect();
-                        return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
-                    }),
-                    clientWidth: element.clientWidth,
-                    scrollWidth: element.scrollWidth,
-                };
-            });
-            expect(quickLayout.display).toBe("block");
-            expect(quickLayout.columns).toHaveLength(1);
-            expect(quickLayout.inside).toBe(true);
-            expect(quickLayout.scrollWidth).toBeLessThanOrEqual(quickLayout.clientWidth + 1);
-            await agentSurface.getByRole("button", { name: "打开本阶段 Agent 建议" }).click();
-            const stageSuggestionMenu = page.getByRole("menu");
-            await expect(stageSuggestionMenu).toBeVisible();
-            await expect(stageSuggestionMenu.getByRole("menuitem")).toHaveCount(4);
-            await page.keyboard.press("Escape");
-            await agentSurface.getByRole("button", { name: "收起项目 Agent" }).click();
-            await expect(page.getByRole("button", { name: "打开项目 Agent", exact: true })).toBeVisible();
-        }
-        if (route === canvasRoute) {
-            await expect(page.locator("[data-canvas-surface]")).toHaveCSS("background-color", "rgb(255, 255, 255)");
-            if ((page.viewportSize()?.width || 0) <= 768) {
-                await page.getByRole("button", { name: "打开 Agent", exact: true }).click();
-                const agentPanel = page.getByLabel("Canvas Agent 对话面板");
-                await expect(agentPanel).toBeVisible();
-                await expect.poll(async () => Math.round((await agentPanel.boundingBox())?.width || 0)).toBe(page.viewportSize()?.width || 0);
-                await expect(page.getByRole("textbox", { name: "描述你想让 Agent 如何操作画布" })).toBeVisible();
-                await expectNoHorizontalOverflow(page, `${route} Agent`);
-                await page.getByRole("button", { name: "收起 Agent 面板" }).click();
-            }
-            await page.locator('[data-node-id="responsive-config"]').click({ position: { x: 32, y: 32 } });
-            await expect.poll(() => page.locator('[data-node-id="responsive-config"] [contenteditable="true"]').evaluate((element) => document.activeElement === element)).toBe(true);
-            const configPanel = page.locator("[data-canvas-node-panel]");
-            await expect
-                .poll(async () => {
-                    const box = await configPanel.boundingBox();
-                    const viewportWidth = page.viewportSize()?.width || 0;
-                    return Boolean(box && box.x >= 0 && box.x + box.width <= viewportWidth + 1);
-                })
-                .toBe(true);
-            await page.getByRole("button", { name: "关闭提示词组装" }).click();
-            await page.locator('[data-node-id="responsive-image"]').click({ position: { x: 32, y: 32 } });
-            await page.getByRole("button", { name: "放大提示词输入" }).click();
-            const promptDialog = page.getByRole("dialog", { name: "编辑提示词" });
-            await expect(promptDialog).toBeVisible();
-            await expectDialogWithinViewport(promptDialog);
-            await expect.poll(() => promptDialog.getByRole("textbox", { name: "提示词编辑器" }).evaluate((element) => document.activeElement === element)).toBe(true);
-            await promptDialog.getByRole("button", { name: "收起提示词输入" }).click();
-            await page.getByRole("button", { name: "切换到框选模式" }).click();
-            await expect(page.locator("[data-canvas-surface]")).toHaveAttribute("data-canvas-interaction-mode", "select");
-            await page.getByRole("button", { name: "切换到小手模式" }).click();
-            await expect(page.locator("[data-canvas-surface]")).toHaveAttribute("data-canvas-interaction-mode", "pan");
-        }
-        await expectNoHorizontalOverflow(page, route);
-    }
+test("creative workspace remains usable without horizontal overflow in light and dark themes", async ({ page }) => {
+    const route = "/create";
+    await page.goto(route, { waitUntil: "domcontentloaded" });
+    await expect(page.locator('a[href^="/canvas"], a[href^="/drama"]')).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, route);
 
     await page.addInitScript(() => {
         localStorage.setItem("vozeb-pro:theme_store", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
@@ -289,14 +96,6 @@ test("creative workspaces remain usable without horizontal overflow in light and
     await page.goto("/create", { waitUntil: "domcontentloaded" });
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expectNoHorizontalOverflow(page, "/create dark");
-    await page.goto(canvasRoute, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("[data-canvas-surface]")).toHaveCSS("background-color", "rgb(9, 11, 16)");
-    await expectNoHorizontalOverflow(page, `${canvasRoute} dark`);
-    await page.goto(dramaRoute, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("html")).toHaveClass(/dark/);
-    await expect(page.locator("[data-drama-workspace]")).toBeVisible();
-    await expect(page.locator(".workspace-shell")).toHaveCount(0);
-    await expectNoHorizontalOverflow(page, `${dramaRoute} dark`);
 });
 
 test("admin user editor groups permission controls and keeps the footer visible", async ({ page }, testInfo) => {
@@ -367,7 +166,7 @@ test("admin user editor groups permission controls and keeps the footer visible"
     expect(await analyticsPermission.isChecked()).toBe(initiallyChecked);
 });
 
-test("conversation and Canvas deletion stay deleted after refresh", async ({ page, request }) => {
+test("deleted conversations stay deleted after refresh", async ({ page, request }) => {
     const suffix = randomUUID().slice(0, 8);
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -409,43 +208,6 @@ test("conversation and Canvas deletion stay deleted after refresh", async ({ pag
     historyDialog = await openCreativeHistory(page);
     for (const title of conversationTitles) await expect(historyDialog.getByText(title, { exact: true })).toHaveCount(0);
 
-    const canvasTitle = `删除画布回归 ${suffix}`;
-    const canvasMedia = await uploadReferenceDeletionFixture(request, `canvas-${suffix}.png`);
-    const canvasResponse = await request.post("/api/canvas/projects", {
-        data: {
-            title: canvasTitle,
-            project: {
-                nodes: [
-                    {
-                        id: `image-${suffix}`,
-                        type: "image",
-                        title: "待删除图片",
-                        position: { x: 80, y: 80 },
-                        width: 240,
-                        height: 160,
-                        metadata: { content: canvasMedia.url, serverUrl: canvasMedia.url, storageKey: canvasMedia.storageKey, mimeType: "image/png", status: "success" },
-                    },
-                ],
-                connections: [],
-            },
-        },
-    });
-    expect(canvasResponse.ok(), await canvasResponse.text()).toBe(true);
-    const canvasProject = ((await canvasResponse.json()) as { data: { project: { id: string; creativeConversationId: string } } }).data.project;
-    await page.goto("/canvas", { waitUntil: "domcontentloaded" });
-    const canvasCard = page.locator("article").filter({ hasText: canvasTitle });
-    await expect(canvasCard).toBeVisible();
-    await canvasCard.getByLabel("删除", { exact: true }).click();
-    const canvasDialog = page.getByRole("dialog", { name: "删除画布？" });
-    await expect(canvasDialog).toContainText("永久删除 1 个画布");
-    await expectDialogWithinViewport(canvasDialog);
-    await canvasDialog.getByRole("button", { name: /删\s*除/ }).click();
-    await expect(canvasCard).toHaveCount(0);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByText(canvasTitle, { exact: true })).toHaveCount(0);
-    expect((await request.get(`/api/canvas/projects/${canvasProject.id}`)).status()).toBe(404);
-    expect((await request.get(`/api/creative/conversations/${canvasProject.creativeConversationId}`)).status()).toBe(404);
-    expect((await request.get(canvasMedia.url)).status()).toBe(404);
     await expect(page.locator(".ant-message-error, .ant-notification-notice-error")).toHaveCount(0);
     expect(pageErrors).toEqual([]);
 });
@@ -459,19 +221,6 @@ async function uploadCreativeDeletionFixture(request: APIRequestContext, convers
     });
     expect(response.ok(), await response.text()).toBe(true);
     return ((await response.json()) as { data: { asset: { serverUrl: string; storageKey: string } } }).data.asset;
-}
-
-async function uploadReferenceDeletionFixture(request: APIRequestContext, name: string) {
-    const response = await request.post("/api/reference-assets", {
-        multipart: {
-            type: "image",
-            persistent: "true",
-            file: { name, mimeType: "image/png", buffer: deletionFixturePng() },
-        },
-    });
-    expect(response.ok(), await response.text()).toBe(true);
-    const result = (await response.json()) as { url: string; key: string };
-    return { url: result.url, storageKey: result.key };
 }
 
 function deletionFixturePng() {

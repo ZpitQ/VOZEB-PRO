@@ -332,7 +332,7 @@ CREATE TABLE IF NOT EXISTS published_works (
     revoked_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT published_works_source_type CHECK (source_type IN ('media', 'canvas', 'drama')),
+    CONSTRAINT published_works_source_type CHECK (source_type = 'media'),
     CONSTRAINT published_works_lifecycle CHECK (lifecycle_status IN ('active', 'revoked')),
     CONSTRAINT published_works_views CHECK (view_count >= 0),
     CONSTRAINT published_works_community_counts CHECK (like_count >= 0)

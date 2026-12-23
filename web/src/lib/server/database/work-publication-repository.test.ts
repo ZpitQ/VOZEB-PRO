@@ -97,7 +97,7 @@ describe("WorkPublicationRepository", () => {
         expect(query.mock.calls[1]?.[1]).toEqual(["work-one", "version-one"]);
     });
 
-    it("deletes the complete publication domain without deleting source projects or media", async () => {
+    it("deletes the complete publication domain without deleting source assets or media", async () => {
         const query = vi.fn(async (sql: string, _params?: unknown[]) => ({ rows: sql.startsWith("DELETE FROM published_works WHERE") ? [{ id: "work-one" }] : [] }));
         const repository = new WorkPublicationRepository({ query } as unknown as QueryExecutor);
 
@@ -115,6 +115,6 @@ describe("WorkPublicationRepository", () => {
             expect.stringContaining("DELETE FROM published_works WHERE"),
         ]);
         expect(query.mock.calls.every(([, params]) => JSON.stringify(params) === JSON.stringify(["work-one"]))).toBe(true);
-        expect(statements.join("\n")).not.toMatch(/DELETE FROM (library_assets|canvas_projects|drama_projects|local_media_assets)/);
+        expect(statements.join("\n")).not.toMatch(/DELETE FROM (library_assets|local_media_assets)/);
     });
 });

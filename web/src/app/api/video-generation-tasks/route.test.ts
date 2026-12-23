@@ -493,9 +493,9 @@ describe("video generation candidate failover", () => {
         expect(intelligentBody.get("size")).toBeNull();
     });
 
-    it("persists the Drama project, episode and shot task context", async () => {
-        mocks.fetchInternalApi.mockResolvedValue(json({ id: "upstream-drama", status: "queued" }));
-        const context = { surface: "drama", projectId: "drama-one", episodeId: "episode-one", shotId: "shot-one", estimatedPoints: 8, attemptNo: 2, clientRequestId: "drama-video:one" };
+    it("persists the video task cost and attempt context", async () => {
+        mocks.fetchInternalApi.mockResolvedValue(json({ id: "upstream-video", status: "queued" }));
+        const context = { surface: "chat", conversationId: "conversation-one", estimatedPoints: 8, attemptNo: 2, clientRequestId: "video-video:one" };
 
         const response = await POST(request({ model: "video" }, [], context));
 
@@ -849,13 +849,13 @@ describe("video generation candidate failover", () => {
         mocks.fetchInternalApi.mockResolvedValue(json({ id: "yumeng-task", status: "queued" }));
         const source = "/api/generation-log-assets/permanent/2026/08/20/images/storyboard.png";
 
-        const response = await POST(request({ model: "sd_2.0_fast_special", videoSeconds: "5", size: "16:9", vquality: "720" }, [{ type: "image", url: source }], undefined, "https://drama.example/api/video-generation-tasks"));
+        const response = await POST(request({ model: "sd_2.0_fast_special", videoSeconds: "5", size: "16:9", vquality: "720" }, [{ type: "image", url: source }], undefined, "https://video.example/api/video-generation-tasks"));
 
         expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
         expect(mocks.requireManagedMediaInputOwner).toHaveBeenCalledWith(source, { id: "user", role: "user" }, "generation");
         expect(mocks.normalizeImageReferences).toHaveBeenCalledWith(
             expect.objectContaining({
-                references: [expect.objectContaining({ url: expect.stringMatching(/^https:\/\/drama\.example\/api\/generation-log-assets\/.+purpose=provider-read/) })],
+                references: [expect.objectContaining({ url: expect.stringMatching(/^https:\/\/video\.example\/api\/generation-log-assets\/.+purpose=provider-read/) })],
             }),
         );
         vi.unstubAllEnvs();

@@ -42,7 +42,7 @@ const refined = {
     plannerSummary: "在商品海报和详情页视觉任务中使用。",
     instructions: "1. 识别商品主体、受众与核心卖点。\n2. 根据投放位置规划构图、光线和信息层级。\n3. 保持商品外观准确。\n4. 输出可直接执行的画面描述。",
     keywords: ["电商", "商品海报", "详情页"],
-    workspaces: ["image", "canvas"],
+    workspaces: ["image", "video"],
     action: "generate",
     requiresReference: true,
     defaultConfig: { size: "4:5", count: 2 },

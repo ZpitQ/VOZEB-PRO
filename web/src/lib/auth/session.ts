@@ -130,7 +130,6 @@ export function serializePublicSettings(settings: AuthSettings) {
         },
         generationConcurrency: { ...settings.generationConcurrency },
         generationDefaults: {
-            canvasImageCount: settings.generationDefaults.canvasImageCount,
             imageSize: settings.generationDefaults.imageSize,
             imageQuality: settings.generationDefaults.imageQuality,
             imageCount: settings.generationDefaults.imageCount,

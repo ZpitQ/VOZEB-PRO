@@ -132,7 +132,7 @@ export default async function SharePage({ params }: SharePageProps) {
                     <div className="min-w-0">
                         <h1 className="break-words text-xl font-semibold leading-tight sm:text-2xl">{work.title}</h1>
                         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            <span>{sourceTypeLabel(work.sourceType)}</span>
+                            <span>素材作品</span>
                             <span aria-hidden="true">/</span>
                             <span>{work.category}</span>
                             <span aria-hidden="true">/</span>
@@ -222,10 +222,6 @@ export default async function SharePage({ params }: SharePageProps) {
             </div>
         </main>
     );
-}
-
-function sourceTypeLabel(sourceType: "media" | "canvas" | "drama") {
-    return sourceType === "media" ? "素材作品" : sourceType === "canvas" ? "画布作品" : "短剧作品";
 }
 
 function formatPublishedDate(value: string) {

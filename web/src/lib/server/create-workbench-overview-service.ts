@@ -1,5 +1,4 @@
 import { CREATE_OVERVIEW_RECENT_ASSET_LIMIT, type CreateOverviewAsset, type CreateOverviewTask, type CreateWorkbenchOverviewPayload } from "@/lib/create-workbench-overview";
-import { getLatestCanvasProjectOverview } from "@/lib/server/canvas-project-store";
 import { createPostgresRepositories, ensurePostgresSchema, isPostgresDatabaseEnabled, type JsonValue } from "@/lib/server/database";
 import { readGenerationLogDb, stableAssetUrl } from "@/lib/server/generation-log-repository";
 import type { StoredGenerationLog } from "@/lib/server/generation-log-types";
@@ -10,12 +9,12 @@ import type { EcommerceGenerationTrace } from "@/lib/server/ecommerce-generation
 type OverviewImageTask = Pick<ImageTask, "userId" | "ecommerceExecution" | "ecommerceTrace">;
 
 export async function getCreateWorkbenchOverview(userId: string): Promise<CreateWorkbenchOverviewPayload> {
-    const [latestProject, generation, agentRuns] = await Promise.all([getLatestCanvasProjectOverview(userId), getCreateGenerationOverview(userId), listAgentRuns({ userId, surface: "chat", statuses: ["planning", "running", "paused"], limit: 4 })]);
+    const [generation, agentRuns] = await Promise.all([getCreateGenerationOverview(userId), listAgentRuns({ userId, surface: "chat", statuses: ["planning", "running", "paused"], limit: 4 })]);
     const runningTasks = [...buildCreateAgentRunOverview(agentRuns), ...generation.runningTasks]
         .filter((task, index, tasks) => tasks.findIndex((candidate) => candidate.id === task.id) === index)
         .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
         .slice(0, 4);
-    return { latestProject, runningTasks, recentAssets: generation.recentAssets };
+    return { runningTasks, recentAssets: generation.recentAssets };
 }
 
 export function buildCreateAgentRunOverview(runs: AgentRun[]): CreateOverviewTask[] {

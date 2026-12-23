@@ -8,7 +8,7 @@ const markdown = `---
 name: 电商海报 Skill
 description: 用于商品海报与活动视觉规划
 keywords: [商品, 海报]
-workspaces: [image, canvas]
+workspaces: [image, video]
 license: MIT
 ---
 
@@ -42,7 +42,7 @@ describe("github agent skill import", () => {
             name: "电商海报 Skill",
             description: "用于商品海报与活动视觉规划",
             keywords: ["商品", "海报"],
-            workspaces: ["image", "canvas"],
+            workspaces: ["image", "video"],
             sourcePath: "poster/SKILL.md",
             sourceCommit: commit,
             license: "MIT",

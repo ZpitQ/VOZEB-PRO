@@ -51,7 +51,6 @@ vi.mock("@/lib/server/image-task-store", () => ({
 vi.mock("@/lib/server/agent-run-store", () => ({ getAgentRun: mocks.getAgentRun }));
 
 import { maxDuration, POST } from "./route";
-import { createCanvasImageLayerGrant } from "@/lib/server/canvas-image-layer-grant";
 
 describe("image task route", () => {
     it.each([
@@ -564,51 +563,9 @@ describe("image task route", () => {
         expect(mocks.createImageTask).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({ size: "9:16", quality: "high" }) }));
     });
 
-    it("lets a verified Canvas layer task bypass ordinary image capacity and persists its class", async () => {
-        vi.stubEnv("VOZEB_PRO_ENCRYPTION_KEY", "22".repeat(32));
-        const source = "/api/reference-assets/source.png";
-        const grant = createCanvasImageLayerGrant({
-            userId: "user-one",
-            requestId: "decomposition-one",
-            source,
-            decomposition: {
-                strategy: "ecommerce",
-                width: 1200,
-                height: 800,
-                backgroundDescription: "白色背景",
-                backgroundPreservedVisuals: [],
-                layers: [{ id: "product", name: "商品", kind: "product", bbox: { x: 100, y: 80, width: 700, height: 620 }, zIndex: 1 }],
-            },
-        });
-        mocks.getAuthSettings.mockResolvedValue(imageSettings());
-        mocks.createImageTask.mockImplementation(async (input) => ({ ...input, id: "layer-image", status: "pending" }));
-
-        const response = await POST(
-            imageRequest({
-                kind: "edit",
-                config: { model: "image", outputBackground: "transparent" },
-                prompt: "提取商品",
-                references: [{ serverUrl: source }],
-                source: "canvas",
-                context: { surface: "canvas" },
-                layerBatch: { grant, slotId: "layer:product" },
-            }),
-        );
-
-        expect(response.status).toBe(200);
-        expect(mocks.withGenerationConcurrencyLimit).not.toHaveBeenCalled();
-        expect(mocks.createImageTask).toHaveBeenCalledWith(
-            expect.objectContaining({
-                concurrencyClass: "canvas-layer",
-                clientRequestId: expect.stringMatching(/^canvas-layer:/),
-                references: [expect.objectContaining({ serverUrl: source })],
-            }),
-        );
-    });
-
     it("does not let a forged Canvas layer batch bypass image capacity", async () => {
         mocks.getAuthSettings.mockResolvedValue(imageSettings());
-
+        mocks.withGenerationConcurrencyLimit.mockResolvedValueOnce(null);
         const response = await POST(
             imageRequest({
                 kind: "edit",
@@ -621,8 +578,8 @@ describe("image task route", () => {
             }),
         );
 
-        expect(response.status).toBe(400);
-        expect(mocks.withGenerationConcurrencyLimit).not.toHaveBeenCalled();
+        expect(response.status).toBe(429);
+        expect(mocks.withGenerationConcurrencyLimit).toHaveBeenCalledOnce();
         expect(mocks.createImageTask).not.toHaveBeenCalled();
     });
 

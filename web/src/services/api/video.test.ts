@@ -84,8 +84,8 @@ describe("video API service", () => {
         expect(fetchMock).toHaveBeenCalledOnce();
     });
 
-    it("reuses the same registered drama image across shots without creating reference copies", async () => {
-        const fetchMock = vi.fn().mockImplementation(async () => json({ task: { id: "video-task-drama", model: "video-v1" } }));
+    it("reuses the same registered image across tasks without creating reference copies", async () => {
+        const fetchMock = vi.fn().mockImplementation(async () => json({ task: { id: "video-task-reused", model: "video-v1" } }));
         vi.stubGlobal("fetch", fetchMock);
         const reference = {
             id: "storyboard-start",

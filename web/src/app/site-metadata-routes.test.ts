@@ -28,7 +28,7 @@ describe("site metadata routes", () => {
         const result = robots();
         const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
 
-        expect(rules.disallow).toEqual(expect.arrayContaining(["/api/", "/admin", "/create", "/canvas", "/drama"]));
+        expect(rules.disallow).toEqual(expect.arrayContaining(["/api/", "/admin", "/create"]));
         expect(result.sitemap).toBe("https://example.com/sitemap.xml");
     });
 

@@ -49,14 +49,14 @@ VOZEB-PRO/
 
 | 路径                           | 职责                                                                 |
 | ------------------------------ | -------------------------------------------------------------------- |
-| `web/src/app/(user)/`          | 登录后的 Agent、图片、视频、Canvas、短剧、素材、提示词和个人中心页面 |
+| `web/src/app/(user)/`          | 登录后的 Agent、图片、视频、素材、提示词和个人中心页面 |
 | `web/src/app/admin/`           | 管理员入口、运营后台和初始化配置中心                                 |
 | `web/src/app/api/`             | HTTP 入参、鉴权、服务调用和 `{ code, data, msg }` 响应映射           |
 | `web/src/components/`          | 全局布局、通用业务组件和管理后台视图                                 |
 | `web/src/hooks/`               | 多页面复用的生成、会话、复制、下载和状态同步逻辑                     |
 | `web/src/services/api/`        | 浏览器到本站 Route Handler 的类型化请求                              |
 | `web/src/stores/`              | 登录用户、主题、公开配置和素材等共享客户端状态                       |
-| `web/src/lib/*.ts`             | Canvas、短剧、素材、模型、支付和创作运行时领域契约                   |
+| `web/src/lib/*.ts`             | 素材、模型、支付和创作运行时领域契约                   |
 | `web/src/lib/auth/`            | Session、用户、权限、积分和公开设置入口                              |
 | `web/src/lib/server/`          | 业务服务、任务编排、Provider 适配、计费、媒体与安全逻辑              |
 | `web/src/lib/server/database/` | PostgreSQL schema、参数化 Repository 和文件 Provider 回退            |
@@ -105,8 +105,6 @@ VOZEB-PRO/
 | `object-storage-*.ts`      | S3 兼容配置、对象访问、签名、对象管理和本地媒体迁移                               |
 | `billing-*` / `payment-*`  | 商品、订单、支付、退款、对账和积分入账                                            |
 | `admin-mfa-service.ts`     | 管理员 TOTP 设置、登录挑战、密文状态与 Session 撤销                               |
-| `canvas-project-*`         | Canvas 项目校验、保存和用户隔离                                                   |
-| `drama-project-*`          | 短剧剧本、资产、分镜、版本、成本和成片状态                                        |
 
 ## 标准页面请求
 
@@ -170,7 +168,7 @@ flowchart LR
     API --> ORIGINAL["下载原始格式文件"]
 ```
 
-外部存储开关只影响新文件写入位置；历史文件始终按自身 `storage_provider` 读取。删除前必须检查创作会话、素材库、Canvas、短剧和生成记录引用，不能留下静默失效资源。
+外部存储开关只影响新文件写入位置；历史文件始终按自身 `storage_provider` 读取。删除前必须检查创作会话、素材库和生成记录引用，不能留下静默失效资源。
 
 ## 积分与退款
 

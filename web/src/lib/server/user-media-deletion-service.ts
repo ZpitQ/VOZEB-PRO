@@ -1,4 +1,3 @@
-import type { CanvasProject } from "@/lib/canvas-project-contract";
 import { readJsonDataFile, withJsonDataFileLocks, writeJsonDataFile } from "@/lib/server/data-adapter";
 import { ensurePostgresSchema, getDatabaseProvider, withPostgresTransaction, type QueryExecutor } from "@/lib/server/database";
 import type { RuntimeFileDatabase } from "@/lib/server/creative-runtime-repository";
@@ -6,12 +5,10 @@ import type { GenerationLogDatabase } from "@/lib/server/generation-log-types";
 import type { StoredGenerationTaskRecord } from "@/lib/server/generation-task-store";
 import { getLocalMediaRegistrations, type LocalMediaRegistration } from "@/lib/server/local-media-registry";
 import { deleteRegisteredLocalMediaSnapshots } from "@/lib/server/local-media-storage";
-import { cleanCanvasProjectMediaReferences, cleanUserMediaReferences, containsUserMediaReference } from "@/lib/server/user-media-reference-cleanup";
+import { cleanUserMediaReferences, containsUserMediaReference } from "@/lib/server/user-media-reference-cleanup";
 
-const FILES = ["auth.json", "canvas-projects.json", "creative-runtime.json", "drama-projects.json", "generation-logs.json", "generation-tasks.json", "library-assets.json", "local-media-assets.json"] as const;
+const FILES = ["auth.json", "creative-runtime.json", "generation-logs.json", "generation-tasks.json", "library-assets.json", "local-media-assets.json"] as const;
 
-type CanvasProjectFile = { version: 1; projects: Array<{ userId: string; project: CanvasProject }> };
-type ProjectFile = { version: 1; projects: Array<{ userId: string; project: Record<string, unknown> }> };
 type LibraryAssetFile = { version: 1; assets: unknown[] };
 type LocalMediaFile = { version: 1; assets: LocalMediaRegistration[] };
 
@@ -91,9 +88,6 @@ async function removePostgresReferences(client: QueryExecutor, userId: string, s
     }
 
     removed += await deleteMatchingRows(client, "library_assets", "user_id = $1", matchesJsonColumns("library_assets", ["asset_json"]), userId, storageKeys);
-    removed += await cleanPostgresCanvasProjects(client, userId, storageKeys);
-    removed += await cleanPostgresJsonProjects(client, "drama_projects", "project_json", userId, storageKeys);
-    removed += await cleanPostgresJsonProjects(client, "drama_project_versions", "snapshot", userId, storageKeys);
 
     const logAssets = await client.query<{ generation_log_id: string }>(
         `DELETE FROM generation_log_assets asset
@@ -169,45 +163,6 @@ async function removePostgresReferences(client: QueryExecutor, userId: string, s
     return removed;
 }
 
-async function cleanPostgresCanvasProjects(client: QueryExecutor, userId: string, storageKeys: string[]) {
-    const result = await client.query<{ id: string; project_json: CanvasProject }>(
-        `SELECT id, project_json FROM canvas_projects
-         WHERE user_id = $1 AND ${matchesJsonColumns("canvas_projects", ["project_json"])}
-         FOR UPDATE`,
-        [userId, storageKeys],
-    );
-    let changed = 0;
-    for (const row of result.rows) {
-        const cleaned = cleanCanvasProjectMediaReferences(row.project_json, storageKeys);
-        if (!cleaned.changed) continue;
-        const project = withUpdatedAt(cleaned.value);
-        await client.query("UPDATE canvas_projects SET project_json = $3::jsonb, updated_at = $4 WHERE user_id = $1 AND id = $2", [userId, row.id, JSON.stringify(project), new Date(project.updatedAt)]);
-        changed += 1;
-    }
-    return changed;
-}
-
-async function cleanPostgresJsonProjects(client: QueryExecutor, table: "drama_projects" | "drama_project_versions", column: "project_json" | "snapshot", userId: string, storageKeys: string[]) {
-    const result = await client.query<{ id: string; value: Record<string, unknown> }>(
-        `SELECT id, ${column} AS value FROM ${table}
-         WHERE user_id = $1 AND ${matchesJsonColumns(table, [column])}
-         FOR UPDATE`,
-        [userId, storageKeys],
-    );
-    let changed = 0;
-    for (const row of result.rows) {
-        const cleaned = cleanUserMediaReferences(row.value, storageKeys);
-        if (!cleaned.changed) continue;
-        const value = table === "drama_projects" ? withUpdatedAt(cleaned.value) : cleaned.value;
-        await client.query(
-            `UPDATE ${table} SET ${column} = $3::jsonb${table === "drama_projects" ? ", updated_at = $4" : ""} WHERE user_id = $1 AND id = $2`,
-            table === "drama_projects" ? [userId, row.id, JSON.stringify(value), new Date(String(value.updatedAt))] : [userId, row.id, JSON.stringify(value)],
-        );
-        changed += 1;
-    }
-    return changed;
-}
-
 async function cleanFileReferences(userId: string, storageKeys: string[]) {
     return withJsonDataFileLocks([...FILES], async () => {
         const before = await readFileState();
@@ -241,26 +196,6 @@ function cleanFileState(state: Awaited<ReturnType<typeof readFileState>>, userId
     };
     removedReferences += state.library.assets.filter((asset) => ownedBy(asset, userId) && containsUserMediaReference(asset, storageKeys)).length;
     const library = { ...state.library, assets: state.library.assets.filter((asset) => !ownedBy(asset, userId) || !containsUserMediaReference(asset, storageKeys)) };
-    const canvas = {
-        ...state.canvas,
-        projects: state.canvas.projects.map((record) => {
-            if (record.userId !== userId) return record;
-            const cleaned = cleanCanvasProjectMediaReferences(record.project, storageKeys);
-            if (!cleaned.changed) return record;
-            removedReferences += 1;
-            return { ...record, project: withUpdatedAt(cleaned.value) };
-        }),
-    };
-    const drama = {
-        ...state.drama,
-        projects: state.drama.projects.map((record) => {
-            if (record.userId !== userId) return record;
-            const cleaned = cleanUserMediaReferences(record.project, storageKeys, assetIds);
-            if (!cleaned.changed) return record;
-            removedReferences += 1;
-            return { ...record, project: withUpdatedAt(cleaned.value) };
-        }),
-    };
     const logs = { ...state.logs, logs: state.logs.logs.map((log) => (log.userId === userId ? cleanCounted(log, storageKeys, assetIds) : log)) };
     const tasks = state.tasks.map((task) => {
         if (task.userId !== userId) return task;
@@ -278,7 +213,7 @@ function cleanFileState(state: Awaited<ReturnType<typeof readFileState>>, userId
               return cleaned.value;
           })
         : state.auth.users;
-    return { state: { ...state, runtime, library, canvas, drama, logs, tasks, auth: { ...state.auth, users } }, removedReferences };
+    return { state: { ...state, runtime, library, logs, tasks, auth: { ...state.auth, users } }, removedReferences };
 
     function cleanCounted<T>(value: T, keys: string[], ids: string[]) {
         const cleaned = cleanUserMediaReferences(value, keys, ids);
@@ -292,17 +227,15 @@ function ownedBy(value: unknown, userId: string) {
 }
 
 async function readFileState() {
-    const [auth, canvas, runtime, drama, logs, tasks, library, media] = await Promise.all([
+    const [auth, runtime, logs, tasks, library, media] = await Promise.all([
         readJsonDataFile<Record<string, unknown>>("auth.json", {}),
-        readJsonDataFile<CanvasProjectFile>("canvas-projects.json", { version: 1, projects: [] }),
         readJsonDataFile<RuntimeFileDatabase>("creative-runtime.json", { version: 1, nextEventId: 1, conversations: [], messages: [], assets: [], events: [] }),
-        readJsonDataFile<ProjectFile>("drama-projects.json", { version: 1, projects: [] }),
         readJsonDataFile<GenerationLogDatabase>("generation-logs.json", { version: 1, logs: [] }),
         readJsonDataFile<StoredGenerationTaskRecord[]>("generation-tasks.json", []),
         readJsonDataFile<LibraryAssetFile>("library-assets.json", { version: 1, assets: [] }),
         readJsonDataFile<LocalMediaFile>("local-media-assets.json", { version: 1, assets: [] }),
     ]);
-    return { auth, canvas, runtime, drama, logs, tasks, library, media };
+    return { auth, runtime, logs, tasks, library, media };
 }
 
 async function writeFileState(state: Awaited<ReturnType<typeof readFileState>>) {
@@ -312,9 +245,7 @@ async function writeFileState(state: Awaited<ReturnType<typeof readFileState>>) 
 function fileStateEntries(state: Awaited<ReturnType<typeof readFileState>>) {
     return {
         "auth.json": state.auth,
-        "canvas-projects.json": state.canvas,
         "creative-runtime.json": state.runtime,
-        "drama-projects.json": state.drama,
         "generation-logs.json": state.logs,
         "generation-tasks.json": state.tasks,
         "library-assets.json": state.library,
@@ -331,11 +262,6 @@ function matchesJsonColumns(alias: string, columns: string[], keyParameter = 2) 
         SELECT 1 FROM unnest($${keyParameter}::text[]) AS requested(storage_key)
         WHERE ${columns.map((column) => `position(requested.storage_key in COALESCE(${alias}.${column}::text, '')) > 0`).join(" OR ")}
     )`;
-}
-
-function withUpdatedAt<T extends Record<string, unknown>>(value: T): T & { updatedAt: string } {
-    const previous = Date.parse(String(value.updatedAt || ""));
-    return { ...value, updatedAt: new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString() };
 }
 
 function normalizeKeys(values: string[]) {

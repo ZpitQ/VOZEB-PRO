@@ -120,7 +120,7 @@ describe("generation log asset normalization", () => {
             .toBuffer();
         mocks.fetchSafeOutbound.mockResolvedValue(new Response(source, { headers: { "content-type": "application/octet-stream" } }));
 
-        const asset = await writeRemoteAsset("https://cdn.example.com/result", "image", { ownerUserId: "user-1", source: "canvas" });
+        const asset = await writeRemoteAsset("https://cdn.example.com/result", "image", { ownerUserId: "user-1", source: "agent" });
 
         expect(asset).toMatchObject({ mimeType: "image/png", type: "image" });
         expect(mocks.fetchSafeOutbound).toHaveBeenCalledWith("https://cdn.example.com/result", expect.objectContaining({ redirect: "follow" }));
@@ -129,7 +129,7 @@ describe("generation log asset normalization", () => {
     it("does not persist non-image bytes hidden behind an image task URL", async () => {
         mocks.fetchSafeOutbound.mockResolvedValue(new Response("<html>not an image</html>", { headers: { "content-type": "text/plain" } }));
 
-        await expect(writeRemoteAsset("https://cdn.example.com/result", "image", { ownerUserId: "user-1", source: "drama" })).resolves.toBeNull();
+        await expect(writeRemoteAsset("https://cdn.example.com/result", "image", { ownerUserId: "user-1", source: "video-workbench" })).resolves.toBeNull();
         expect(mocks.persistExternalMediaIfEnabled).not.toHaveBeenCalled();
     });
 

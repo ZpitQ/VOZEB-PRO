@@ -670,5 +670,5 @@ function isPhase(value: unknown): value is GenerationTaskExecutionPhase {
 }
 
 function isTaskType(value: unknown): value is GenerationTaskType {
-    return value === "text" || value === "image" || value === "video" || value === "audio" || value === "agent" || value === "render" || value === "image_processing";
+    return value === "text" || value === "image" || value === "video" || value === "audio" || value === "agent" || value === "image_processing";
 }

@@ -146,9 +146,7 @@ export function PublicWorkPreviewModal({
                                     <span className="inline-flex shrink-0 items-center gap-1" title="发布时间">
                                         <CalendarDays className="size-3" /> {formatDate(work.publishedAt)}
                                     </span>
-                                    <span className="min-w-0 truncate">
-                                        {sourceTypeLabel(work.sourceType)} · {work.category}
-                                    </span>
+                                    <span className="min-w-0 truncate">素材作品 · {work.category}</span>
                                     <span>{work.visibility === "public" ? "公开作品" : "仅链接分享"}</span>
                                     <div className="ml-auto shrink-0">
                                         <PublicWorkReportButton slug={work.slug} compact />
@@ -224,10 +222,6 @@ export function PublicWorkPreviewModal({
             </div>
         </Modal>
     );
-}
-
-function sourceTypeLabel(sourceType: PublicWorkPublication["sourceType"]) {
-    return sourceType === "media" ? "素材作品" : sourceType === "canvas" ? "画布作品" : "短剧作品";
 }
 
 function formatDate(value: string) {

@@ -405,7 +405,7 @@ async function assertWorkPublicationReady() {
 }
 
 async function resolveSource(repos: WorkPublicationRepositories, userId: string, sourceType: PublishedWorkSourceType, sourceId: string) {
-    const source = await repos.workPublications.getSourceJson(userId, sourceType, sourceId);
+    const source = await repos.workPublications.getSourceJson(userId, sourceId);
     if (!source) throw new WorkPublicationServiceError("发布来源不存在", 404);
     const storageKeys = collectLocalMediaStorageKeys(source.value).slice(0, 200);
     const registrations = await getLocalMediaRegistrations(storageKeys);
@@ -420,7 +420,7 @@ async function resolveSource(repos: WorkPublicationRepositories, userId: string,
         sourceType,
         sourceId,
         title: text(source.title, 100) || "未命名作品",
-        suggestedPrompt: suggestedPublicPrompt(sourceType, source.value, new Set(candidates.map((candidate) => candidate.storageKey))),
+        suggestedPrompt: text(record(record(source.value)?.metadata)?.prompt, 8000),
         candidates,
     };
 }
@@ -467,50 +467,8 @@ function normalizeDraft(
     };
 }
 
-function suggestedPublicPrompt(sourceType: PublishedWorkSourceType, value: unknown, candidateKeys: ReadonlySet<string>) {
-    const source = record(value);
-    if (!source) return "";
-
-    if (sourceType === "media") return text(record(source.metadata)?.prompt, 8000);
-
-    if (sourceType === "canvas") {
-        const nodes = records(source.nodes).reverse();
-        const mediaNodes = nodes.filter((node) => {
-            const metadata = record(node.metadata);
-            return metadata && candidateKeys.has(text(metadata.storageKey, 700));
-        });
-        return firstPrompt([...mediaNodes, ...nodes].map((node) => record(node.metadata)?.prompt));
-    }
-
-    const shots = records(source.episodes)
-        .flatMap((episode) => records(episode.shots))
-        .reverse();
-    const renderedShots = shots.filter((shot) => text(shot.videoUrl, 2000) || text(shot.storyboardImageUrl, 2000) || text(shot.storyboardEndImageUrl, 2000));
-    for (const shot of [...renderedShots, ...shots]) {
-        const prompt = text(shot.videoUrl, 2000) ? text(shot.videoPrompt, 8000) || text(shot.imagePrompt, 8000) : text(shot.imagePrompt, 8000) || text(shot.videoPrompt, 8000);
-        if (prompt) return prompt;
-    }
-    return "";
-}
-
-function firstPrompt(values: unknown[]) {
-    for (const value of values) {
-        const prompt = text(value, 8000);
-        if (prompt) return prompt;
-    }
-    return "";
-}
-
 function record(value: unknown): Record<string, unknown> | undefined {
     return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-
-function records(value: unknown): Array<Record<string, unknown>> {
-    if (!Array.isArray(value)) return [];
-    return value.flatMap((item) => {
-        const entry = record(item);
-        return entry ? [entry] : [];
-    });
 }
 
 function publicationVersion(id: string, workId: string, versionNumber: number, draft: ReturnType<typeof normalizeDraft>, now: string): PublishedWorkVersionRecord {
@@ -586,7 +544,7 @@ function publicationSlug() {
 }
 
 function requiredSourceType(value: unknown): PublishedWorkSourceType {
-    if (value === "media" || value === "canvas" || value === "drama") return value;
+    if (value === "media") return value;
     throw new WorkPublicationServiceError("发布来源类型无效");
 }
 

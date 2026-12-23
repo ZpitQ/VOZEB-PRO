@@ -56,7 +56,7 @@ describe("work governance service", () => {
                     versionId: "version-one",
                     authorUserId: "user-one",
                     slug: "publicwork123",
-                    sourceType: "canvas",
+                    sourceType: "media",
                     viewCount: 4,
                     isFeatured: true,
                     featuredAt: "2026-07-27T00:00:00.000Z",

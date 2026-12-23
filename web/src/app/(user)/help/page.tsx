@@ -1,7 +1,7 @@
 "use client";
 
 import { Input, Select } from "antd";
-import { ArrowUpRight, BookOpenText, CircleHelp, Clapperboard, ImagePlus, Images, Maximize2, Rocket, Search, ShieldCheck, Sparkles, Video, WalletCards, Wrench, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, BookOpenText, CircleHelp, ImagePlus, Images, Rocket, Search, ShieldCheck, Sparkles, Video, WalletCards, Wrench, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -15,8 +15,6 @@ const icons: Record<HelpArticleId, LucideIcon> = {
     agent: Sparkles,
     image: ImagePlus,
     video: Video,
-    canvas: Maximize2,
-    drama: Clapperboard,
     assets: Images,
     prompts: BookOpenText,
     account: WalletCards,
@@ -29,8 +27,6 @@ const iconStyles: Record<HelpArticleId, string> = {
     agent: "bg-sky-50 text-sky-700 dark:bg-sky-300/10 dark:text-sky-300",
     image: "bg-rose-50 text-rose-700 dark:bg-rose-300/10 dark:text-rose-300",
     video: "bg-indigo-50 text-indigo-700 dark:bg-indigo-300/10 dark:text-indigo-300",
-    canvas: "bg-cyan-50 text-cyan-700 dark:bg-cyan-300/10 dark:text-cyan-300",
-    drama: "bg-amber-50 text-amber-700 dark:bg-amber-300/10 dark:text-amber-300",
     assets: "bg-teal-50 text-teal-700 dark:bg-teal-300/10 dark:text-teal-300",
     prompts: "bg-orange-50 text-orange-700 dark:bg-orange-300/10 dark:text-orange-300",
     account: "bg-violet-50 text-violet-700 dark:bg-violet-300/10 dark:text-violet-300",
@@ -103,7 +99,7 @@ export default function HelpPage() {
                                 })}
                             </div>
                         ) : (
-                            <div className="mt-3 rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">没有找到相关教程，尝试搜索“画布”“参考图”“订单”或“下载”。</div>
+                            <div className="mt-3 rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">没有找到相关教程，尝试搜索“参考图”“订单”或“下载”。</div>
                         )}
                     </section>
                 ) : null}
