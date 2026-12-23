@@ -3,7 +3,7 @@ import sharp from "sharp";
 
 import type { SceneProtectionSnapshot, SceneProtectionEvidence, ImageProcessingSize } from "./contracts.ts";
 import { ImageProcessingRejection } from "./errors.ts";
-import { inside, validPixelRectangle } from "./protection-masks.ts";
+import { sceneCoverage, inside, validPixelRectangle } from "./protection-masks.ts";
 
 export async function validateSceneProtectionBytes(source: Buffer, maskBytes: Buffer, protection: SceneProtectionSnapshot) {
     if (protection.version !== "scene-edit-protection.v1" || protection.selectionSource !== "user_selection" || protection.maskSemantics !== "alpha_zero_edit" || protection.method !== "source_pixels_copy" || protection.sourceDigest !== digest(source))
@@ -12,9 +12,23 @@ export async function validateSceneProtectionBytes(source: Buffer, maskBytes: Bu
     if (!sameSize(original.info, protection.sourceSize) || !sameSize(protection.maskSize, protection.sourceSize) || !validPixelRectangle(protection.targetRegion, protection.sourceSize)) reject("源图或蒙版尺寸与保护快照不一致");
     if (protection.targetRegion.width * protection.targetRegion.height === protection.sourceSize.width * protection.sourceSize.height) reject("局部场景保护不能覆盖整图");
     const mask = await decodeScenePixels(maskBytes, protection.sourceSize);
-    for (let y = 0; y < mask.info.height; y++) for (let x = 0; x < mask.info.width; x++) if (mask.data[(y * mask.info.width + x) * 4 + 3] !== (inside(protection.targetRegion, x, y) ? 0 : 255)) reject("蒙版反向或覆盖了允许区域之外的像素");
+    const r = protection.targetRegion;
+    const alpha = protection.coverage && new Uint8Array(r.width * r.height);
+    let index = 0;
+    for (let y = 0; y < mask.info.height; y++)
+        for (let x = 0; x < mask.info.width; x++) {
+            const a = mask.data[(y * mask.info.width + x) * 4 + 3];
+            if (inside(r, x, y) && alpha) {
+                if (a !== 0 && a !== 255) reject("修边蒙版必须是二值蒙版");
+                alpha[index++] = a;
+            } else if (a !== (inside(r, x, y) ? 0 : 255)) reject("蒙版反向或覆盖了允许区域之外的像素");
+        }
+    if (alpha) {
+        const actual = sceneCoverage(alpha);
+        if (!actual.allowedPixels || actual.digest !== protection.coverage?.digest || actual.allowedPixels !== protection.coverage.allowedPixels) reject("修边蒙版与确认记录不一致");
+    }
     if (digest(maskBytes) !== protection.maskDigest) reject("蒙版与不可变快照不一致");
-    return original;
+    return { ...original, editable: (x: number, y: number) => inside(r, x, y) && (!alpha || alpha[(y - r.y) * r.width + x - r.x] === 0) };
 }
 
 export async function compositeSceneEditBytes(
@@ -28,6 +42,40 @@ export async function compositeSceneEditBytes(
     return compositePreparedScene(generated, { original, protection }, sampleMemory);
 }
 
+function chroma(pixels: Buffer, offset: number) {
+    const r = pixels[offset],
+        g = pixels[offset + 1],
+        b = pixels[offset + 2];
+    return Math.max(r, g, b) - Math.min(r, g, b);
+}
+
+// Shaded linen and a shifted backdrop can have overlapping RGB deltas but distinct chroma.
+function surfaceDeltas(original: Awaited<ReturnType<typeof validateSceneProtectionBytes>>, pixels: Buffer, protection: SceneProtectionSnapshot) {
+    const histograms = [new Uint32Array(511), new Uint32Array(511), new Uint32Array(511)];
+    if (protection.coverage?.textureOnly === "weave-v3") histograms.push(new Uint32Array(511));
+    const r = protection.targetRegion;
+    let count = 0;
+    for (let y = r.y; y < r.y + r.height; y++)
+        for (let x = r.x; x < r.x + r.width; x++) {
+            if (!original.editable(x, y)) continue;
+            const offset = (y * protection.sourceSize.width + x) * 4;
+            for (let c = 0; c < 3; c++) histograms[c][255 + pixels[offset + c] - original.data[offset + c]]++;
+            if (histograms[3]) histograms[3][255 + chroma(pixels, offset)]++;
+            count++;
+        }
+    return histograms.map((histogram) => {
+        const quantile = (fraction: number) => {
+            let cumulative = 0;
+            return histogram.findIndex((frequency) => (cumulative += frequency) >= count * fraction) - 255;
+        };
+        // Tukey fences distinguish displaced hardware from ordinary weave variation.
+        const lower = quantile(0.25);
+        const upper = quantile(0.75);
+        const margin = 1.5 * (upper - lower);
+        return { median: quantile(0.5), min: lower - margin, max: upper + margin };
+    });
+}
+
 export async function compositePreparedScene(
     generated: Buffer,
     context: { original: Awaited<ReturnType<typeof validateSceneProtectionBytes>>; protection: SceneProtectionSnapshot },
@@ -38,12 +86,50 @@ export async function compositePreparedScene(
     const sourceSize = protection.sourceSize;
     const { pixels, nativeSize, normalization } = await mapSceneCandidate(generated, sourceSize);
     sampleMemory();
+    const texture = protection.coverage?.textureOnly;
+    const shift = texture || protection.coverage?.colorOnly ? surfaceDeltas(original, pixels, protection) : undefined;
+    const r = protection.targetRegion;
+    const isFabric = (offset: number) => {
+        if (!shift || !texture || pixels[offset + 3] !== original.data[offset + 3]) return false;
+        for (let c = 0; c < 3; c++) {
+            const delta = pixels[offset + c] - original.data[offset + c];
+            if (delta < shift[c].min || delta > shift[c].max) return false;
+        }
+        if (!shift[3]) return true;
+        const spread = chroma(pixels, offset);
+        return spread >= shift[3].min && spread <= shift[3].max;
+    };
+    // Sample a translated patch rather than painting a flat silhouette over shifted hardware.
+    // Mark replacements so they can never become donors later in the same pass.
+    const filled = typeof texture === "string" ? new Uint8Array(r.width * r.height) : undefined;
+    const donor = (x: number, y: number) => {
+        if (!filled || !original.editable(x, y) || filled[(y - r.y) * r.width + x - r.x]) return -1;
+        const offset = (y * sourceSize.width + x) * 4;
+        return isFabric(offset) ? offset : -1;
+    };
     let outsidePixels = 0;
     let mappedOutsideChangedPixels = 0;
     for (let y = 0; y < sourceSize.height; y++)
         for (let x = 0; x < sourceSize.width; x++) {
-            if (inside(protection.targetRegion, x, y)) continue;
             const offset = (y * sourceSize.width + x) * 4;
+            if (original.editable(x, y)) {
+                if (shift) {
+                    if (!isFabric(offset)) {
+                        let sample = -1;
+                        if (filled) {
+                            filled[(y - r.y) * r.width + x - r.x] = 1;
+                            sample = donor(r.x + ((x - r.x + Math.floor(r.width / 2)) % r.width), y);
+                            if (sample < 0) sample = donor(x, r.y + ((y - r.y + Math.floor(r.height / 2)) % r.height));
+                        }
+                        for (let c = 0; c < 3; c++) {
+                            const delta = sample < 0 ? shift[c].median : pixels[sample + c] - original.data[sample + c];
+                            pixels[offset + c] = Math.max(0, Math.min(255, original.data[offset + c] + delta));
+                        }
+                    }
+                    pixels[offset + 3] = original.data[offset + 3];
+                }
+                continue;
+            }
             outsidePixels++;
             const originalPixel = original.data.readUInt32LE(offset);
             if (pixels.readUInt32LE(offset) !== originalPixel) mappedOutsideChangedPixels++;
@@ -60,7 +146,7 @@ export async function compositePreparedScene(
         for (let x = 0; x < sourceSize.width; x++) {
             const offset = (y * sourceSize.width + x) * 4;
             if (persisted.data[offset + 3] !== 255) hasAlpha = true;
-            if (inside(protection.targetRegion, x, y)) continue;
+            if (original.editable(x, y)) continue;
             if (persisted.data.readUInt32LE(offset) !== original.data.readUInt32LE(offset)) reject("选区外像素保护验证失败");
         }
     return {

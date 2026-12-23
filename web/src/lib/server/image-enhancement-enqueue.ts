@@ -34,7 +34,7 @@ export function imageTaskEnhancementDelivery(task: ImageTask, result: NonNullabl
             compositeUrl !== (result.serverUrl || result.dataUrl) ||
             !/^[a-f0-9]{64}$/.test(compositeDigest) ||
             compositeOutsideChangedPixels !== 0 ||
-            outsidePixels !== size.width * size.height - region.width * region.height ||
+            outsidePixels !== size.width * size.height - (contract.protection.scene.coverage?.allowedPixels ?? region.width * region.height) ||
             !Number.isSafeInteger(mappedOutsideChangedPixels) ||
             mappedOutsideChangedPixels < 0 ||
             mappedOutsideChangedPixels > outsidePixels ||

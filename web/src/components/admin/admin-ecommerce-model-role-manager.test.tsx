@@ -28,7 +28,7 @@ function findSwitch(node: ReactNode, label = "启用电商生图编排"): ReactE
 describe("AdminEcommerceModelRoleManager", () => {
     it("defaults visual quality to off and restores the saved advisory switch", () => {
         const onVisualQualityEnabledChange = vi.fn();
-        const props = { logicalModels: [], roles: EMPTY_ECOMMERCE_MODEL_ROLES, enabled: true, onEnabledChange: vi.fn(), onChange: vi.fn(), onVisualQualityEnabledChange };
+        const props = { channels: [], logicalModels: [], roles: EMPTY_ECOMMERCE_MODEL_ROLES, enabled: true, onEnabledChange: vi.fn(), onChange: vi.fn(), onVisualQualityEnabledChange };
         const disabled = AdminEcommerceModelRoleManager(props);
         const control = findSwitch(disabled, "启用可选视觉质检");
         expect(control?.props.checked).toBe(false);
@@ -41,6 +41,7 @@ describe("AdminEcommerceModelRoleManager", () => {
     it("renders, toggles, and rehydrates the persisted ecommerce orchestration switch", () => {
         const onEnabledChange = vi.fn();
         const disabledTree = AdminEcommerceModelRoleManager({
+            channels: [],
             logicalModels: [],
             roles: EMPTY_ECOMMERCE_MODEL_ROLES,
             enabled: false,
@@ -54,6 +55,7 @@ describe("AdminEcommerceModelRoleManager", () => {
         expect(onEnabledChange).toHaveBeenCalledWith(true);
 
         const enabledTree = AdminEcommerceModelRoleManager({
+            channels: [],
             logicalModels: [],
             roles: EMPTY_ECOMMERCE_MODEL_ROLES,
             enabled: true,

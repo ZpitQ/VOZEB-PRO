@@ -3065,7 +3065,7 @@ export function imageProcessingEnqueueSuite(provider: "file" | "postgres") {
                     const { buildJsonImageEditBodies } = await import("@/app/api/image-tasks/image-task-openai");
                     await expect(buildJsonImageEditBodies(linked, "low", "1024x768", "url", "http://127.0.0.1", "http://127.0.0.1")).rejects.toMatchObject({
                         name: "GenerationSubmissionSafeFailure",
-                        cause: { message: "生成输入副本与原计划、参考或实际请求不一致" },
+                        cause: { stage: "canvas", status: 409, message: "生成输入副本保护或画布不一致" },
                     });
                     expect(await tasks.getStoredGenerationTaskRecord("image", image.id)).toEqual(before);
                     expect((await tasks.getStoredGenerationTask<AgentRun>("agent", run.id))?.tasks[0].childTasks).toBeUndefined();

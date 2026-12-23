@@ -188,6 +188,79 @@ test.afterEach(async ({ request }) => {
     pausedRunForCleanup = undefined;
 });
 
+async function switchImageModel(page: Page) {
+    await page.getByRole("button", { name: "生成模型：智能模型", exact: true }).click();
+    const options = page.getByRole("button", { name: /图片模型 · 可与其他模型同时生成/ });
+    await options.first().click();
+    await options.nth(1).click();
+    await expect(page.getByRole("button", { name: /生成参数：.*2张/ })).toBeVisible();
+    await options.first().click();
+    await page.getByRole("textbox", { name: "描述你想生成或修改的图片" }).click();
+}
+
+test("image-count:切换模型不把临时最低张数带入单模型请求", async ({ page }) => {
+    await page.route("**/api/agent/runs", (route) => route.fulfill({ status: 503, json: { code: 503, data: null, msg: "Fixture captured request" } }));
+    await page.goto("/create", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+    await switchImageModel(page);
+    await page.getByRole("textbox", { name: "描述你想生成或修改的图片" }).fill("只生成一张");
+    const submitted = page.waitForRequest("**/api/agent/runs");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const payload = (await submitted).postDataJSON();
+    expect(payload.modelIds).toHaveLength(1);
+    expect(payload.preferences.image.count).toBe(1);
+});
+
+test("image-count:切换模型保留主动设置的两张", async ({ page }) => {
+    await page.goto("/create", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+    const settings = page.getByRole("button", { name: /生成参数：/ });
+    await settings.click();
+    await page.getByRole("tab", { name: "输出" }).click();
+    await page.getByRole("group", { name: "选择图片生成数量" }).getByRole("button", { name: /2/ }).click();
+    await switchImageModel(page);
+    await expect(settings).toHaveAccessibleName(/2张/);
+    await page.getByRole("textbox", { name: "描述你想生成或修改的图片" }).fill("只生成一张");
+    const requests: string[] = [];
+    await page.route("**/api/agent/runs", (route) => {
+        requests.push(route.request().method());
+        return route.abort();
+    });
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(page.getByText(/提示词要求 1 张，当前参数为 2 张/)).toBeVisible();
+    expect(requests).toEqual([]);
+});
+
+test("image-family:后台保存手动家族并恢复自动识别", async ({ page, request }) => {
+    await page.goto("/admin?section=channels", { waitUntil: "domcontentloaded" });
+    const loadedChannel = page.getByRole("tabpanel", { name: "渠道管理" }).getByRole("cell").first();
+    await expect(loadedChannel).toBeVisible();
+    const openEditor = async () => {
+        await page.getByRole("tab", { name: "逻辑模型", exact: true }).click();
+        await page.getByText("ID：e2e-ecommerce-image", { exact: true }).locator("../..").locator("..").getByRole("button", { name: "路由设置" }).click();
+    };
+    const save = async (label: string) => {
+        await page.getByRole("combobox", { name: "生图模型家族" }).click();
+        await page.locator(".ant-select-item-option-content").filter({ hasText: label }).click();
+        await page.getByRole("button", { name: "应用修改" }).click();
+        const response = page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api/admin/settings");
+        await page.getByRole("button", { name: "保存模型渠道配置" }).click();
+        expect((await response).ok()).toBe(true);
+        const settings = (await (await request.get("/api/admin/settings")).json()).settings;
+        return settings.logicalModels.find((model: { id: string }) => model.id === "e2e-ecommerce-image").imageFamily;
+    };
+    await openEditor();
+    expect(await save("Nano Banana")).toBe("banana");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(loadedChannel).toBeVisible();
+    await page.getByRole("tab", { name: "电商流程", exact: true }).click();
+    await expect(page.getByText(/Nano Banana（手动指定/).first()).toBeVisible();
+    await openEditor();
+    expect(await save("自动识别（推荐）")).toBeUndefined();
+    await page.getByRole("tab", { name: "电商流程", exact: true }).click();
+    await expect(page.getByText(/GPT Image（上游名称/).first()).toBeVisible();
+});
+
 test("optional-quality-toggle:后台双向保存立即回读并刷新保持", async ({ page, request }) => {
     await request.patch("/api/admin/settings", { data: { ecommerceVisualQualityCheckEnabled: false } });
     await page.goto("/admin?section=channels", { waitUntil: "domcontentloaded" });
@@ -480,6 +553,79 @@ for (const goldenCase of [cases[0]]) {
 }
 
 for (const golden of regressions.filter((item) => item.caseId === "conflicting-canvas")) {
+    for (const refined of [false, true])
+        test(`strict-mask:${refined ? "精细修边" : "矩形"}明确要求保护选区外时先框选再提交独立蒙版`, async ({ page, request }) => {
+            await page.goto("/create", { waitUntil: "domcontentloaded" });
+            await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true", { timeout: 45_000 });
+            const source = await deterministicScene(golden.source!);
+            await page.locator('input[type="file"][multiple]').setInputFiles({ name: `${golden.caseId}.png`, mimeType: "image/png", buffer: source });
+            await page.getByRole("button", { name: "选择创作 Skill" }).click();
+            await page.getByText("电商生图", { exact: true }).last().click();
+            const mask = page.getByRole("button", { name: "严格蒙版", exact: true });
+            await mask.click();
+            await expect(mask).toHaveAttribute("aria-pressed", "true");
+            const created = await submitPrompt(page, golden.userRequest, { reusePage: true });
+            pausedRunForCleanup = created;
+            const waiting = await waitForRun(request, created.runId, "paused");
+            expect(waiting.ecommerceSceneSelection).toMatchObject({ action: "confirm_scene_selection", width: golden.source!.width, height: golden.source!.height });
+            expect((await protocolFixtureState(request)).requests.some((item) => item.path.endsWith("/images/edits"))).toBe(false);
+            const retry = await request.post(`/api/agent/runs/${created.runId}/retry`, { data: { conversationId: created.conversationId } });
+            expect(retry.status()).toBe(409);
+            await page.reload({ waitUntil: "domcontentloaded" });
+            await page.getByRole("button", { name: "选择修改位置", exact: true }).click();
+            const image = page.getByRole("img", { name: "选择修改位置的原图", exact: true });
+            await expect(image).toBeVisible();
+            await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).complete && (element as HTMLImageElement).naturalWidth > 0 && (element as HTMLImageElement).naturalHeight > 0)).toBe(true);
+            // The original may load from cache while the dialog is still scaling in.
+            await expect.poll(() => image.evaluate((element) => Math.round(element.getBoundingClientRect().width) === (element as HTMLImageElement).offsetWidth)).toBe(true);
+            const box = await image.boundingBox();
+            if (!box) throw new Error("Real selection image has no geometry");
+            await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.8);
+            await page.mouse.up();
+            const panel = page.getByTestId("creative-scene-selection");
+            if (refined) {
+                const button = (name: string) => panel.getByRole("button", { name, exact: true });
+                await expect(panel.getByRole("checkbox", { name: /单色改色/ })).toBeDisabled();
+                await button("保护画笔").click();
+                await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+                await expect(panel.locator("canvas")).toBeVisible();
+                expect(await image.boundingBox()).toEqual(box);
+                await button("撤销").click();
+                await expect(panel.locator("canvas")).toHaveCount(0);
+                await button("重做").click();
+                await button("查看原图").click();
+                await expect(panel.locator("canvas")).toHaveCount(0);
+                await button("显示选区").click();
+                await expect(panel.locator("canvas")).toBeVisible();
+                await button("放大").click();
+                await expect.poll(async () => (await image.boundingBox())?.width).toBeGreaterThan(box.width);
+                await button("缩小").click();
+                await expect(image).toHaveAttribute("src", /[?&]download=original/);
+                await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(golden.source!.width);
+                const texture = panel.getByRole("checkbox", { name: /细纹换材质/ });
+                await texture.check();
+                await panel.getByRole("checkbox", { name: /单色改色/ }).check();
+                await expect(texture).not.toBeChecked();
+            }
+            const resumeResponse = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/agent/runs/${created.runId}/resume`);
+            await page.getByRole("button", { name: "确认修改位置", exact: true }).click();
+            const resumed = await resumeResponse;
+            expect(resumed.ok(), await resumed.text()).toBe(true);
+            if (refined) {
+                const data = resumed.request().postDataJSON();
+                expect(data.sceneSelection.brush).toMatchObject({ version: 1, colorOnly: true, strokes: [{ mode: "protect" }] });
+                data.sceneSelection.brush.strokes[0].radius++;
+                expect((await request.post(resumed.url(), { data })).status()).toBe(409);
+            }
+            await waitForRun(request, created.runId, "completed");
+            pausedRunForCleanup = undefined;
+            await expectProductResult(page);
+            const edits = (await protocolFixtureState(request)).requests.filter((item) => item.method === "POST" && item.path.endsWith("/images/edits"));
+            expect(edits).toMatchObject([{ hasMask: true }]);
+        });
+
     test(`${golden.caseId}:修改场景直接整图生成且不要求选区`, async ({ page, request }) => {
         await page.goto("/create", { waitUntil: "domcontentloaded" });
         await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true", { timeout: 45_000 });
@@ -501,8 +647,13 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
     });
 }
 
-for (const upstream of ["nano-banana-2", "gpt-image-2.6-sunburst"]) {
-    test(`${upstream === "nano-banana-2" ? "nano" : "sunburst"}-full-image:完整商品参考通过真实HTTP直接生成且不带蒙版`, async ({ page, request }) => {
+for (const [name, upstream] of [
+    ["nano", "nano-banana-2"],
+    ["sunburst", "gpt-image-2.6-sunburst"],
+    ["flash", "gemini-3.1-flash-image"],
+    ["banana3", "gemini-nano-banana-3"],
+] as const) {
+    test(`${name}-full-image:完整商品参考通过真实HTTP直接生成且不带蒙版`, async ({ page, request }) => {
         const settings = e2eSettingsPatch();
         for (const channel of settings.systemChannels) {
             channel.models = [...channel.models, upstream];
@@ -884,6 +1035,10 @@ test("style-preset:个人风格保存、改名、优先级和取消", async ({ p
     await button.click();
     const modal = page.getByRole("dialog");
     await expect(modal.getByText(/环境材质偏好/)).not.toContainText("中性日光");
+    await modal.getByText("应用到本轮").click();
+    await editor.fill("仅借图片2的留白，使用自然中性光");
+    await button.click();
+    await expect(modal.getByText(/环境材质偏好/)).not.toContainText("色调偏好");
     await modal.getByLabel("预设名称").fill("测试风格");
     await modal.getByText("保存预设").click();
     await expect(modal.getByText("保存修改")).toBeVisible();

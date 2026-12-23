@@ -56,23 +56,15 @@ export function parseExplicitEcommerceReferenceBindings(userRequest: string, ali
     return parseExplicitReferenceRequest(userRequest, aliases).bindings;
 }
 
-function parseExplicitReferenceRequest(userRequest: string, aliases: readonly EcommerceReferenceAlias[]) {
-    // Attachment chips may precede a second, explicit set of references in the sentence.
-    const body = userRequest.replace(/^(?:\s*@?图片\d+\s+)+/, "").replace(/图([一二三四五六七八九])(?![十百])/g, (_, digit: string) => `图片${"一二三四五六七八九".indexOf(digit) + 1}`);
-    if (aliases.length && aliases.every(({ alias }) => body.includes(alias))) userRequest = body;
-    // A leading attachment chip labels the only input. Lighting or composition
-    // mentioned in the edit itself is not a second reference purpose.
-    if (
-        aliases.length === 1 &&
-        /^\s*@?图片\d+\s+/.test(userRequest) &&
-        userRequest.trimStart().replace(/^@/, "").split(/\s/)[0] === aliases[0].alias &&
-        !/图片\s*\d+|参考|参照|借鉴|样图|示例|不要|不得|禁止|别改|不改动/.test(body) &&
-        /改为|改成|换成|替换|改色|调整|去掉|移除|删除|擦除|添加|增加|修正|修复|打开|关闭|翻转|移动|换色|放入|放到|放在|置于|换背景|remove|replace|change|recolor/i.test(body)
-    ) {
-        return { bindings: [{ ...aliases[0], purposes: ["edit_target"], source: "explicit" } satisfies EcommerceReferenceBinding], excludedTargetIds: [], recognized: true };
-    }
+function referenceBody(userRequest: string) {
+    return userRequest.replace(/^(?:\s*@?图片\d+\s+)+/, "").replace(/图([一二三四五六七八九])(?![十百])/g, (_, digit: string) => `图片${"一二三四五六七八九".indexOf(digit) + 1}`);
+}
+
+export function parseProductTransfer(userRequest: string, aliases: readonly EcommerceReferenceAlias[]) {
     if (aliases.length === 2) {
-        const sentence = body.replace(/第([一二12])张图(?:片)?/g, (_, n) => `图片${n === "一" || n === "1" ? 1 : 2}`).replace(/图([12])(?!\d)/g, "图片$1");
+        const sentence = referenceBody(userRequest)
+            .replace(/第([一二12])张图(?:片)?/g, (_, n) => `图片${n === "一" || n === "1" ? 1 : 2}`)
+            .replace(/图([12])(?!\d)/g, "图片$1");
         const move = sentence.match(/^\s*(?:请)?(?:把|将)\s*@?(图片\d+)\s*(?:中|里)?的?(白底图|[^图，,。；;\n]+?)(?:套|放|移|融)(?:入|到|进)\s*@?(图片\d+)\s*(?:的)?(?:场景|房间|环境|空间)/);
         if (
             move &&
@@ -87,10 +79,29 @@ function parseExplicitReferenceRequest(userRequest: string, aliases: readonly Ec
                     { ...scene, purposes: ["edit_target"], source: "explicit" },
                     { ...product, purposes: ["product_identity"], source: "explicit" },
                 ];
-                return { bindings, excludedTargetIds: [], recognized: true };
+                return bindings;
             }
         }
     }
+}
+
+function parseExplicitReferenceRequest(userRequest: string, aliases: readonly EcommerceReferenceAlias[]) {
+    // Attachment chips may precede a second, explicit set of references in the sentence.
+    const body = referenceBody(userRequest);
+    if (aliases.length && aliases.every(({ alias }) => body.includes(alias))) userRequest = body;
+    // A leading attachment chip labels the only input. Lighting or composition
+    // mentioned in the edit itself is not a second reference purpose.
+    if (
+        aliases.length === 1 &&
+        /^\s*@?图片\d+\s+/.test(userRequest) &&
+        userRequest.trimStart().replace(/^@/, "").split(/\s/)[0] === aliases[0].alias &&
+        !/图片\s*\d+|参考|参照|借鉴|样图|示例|不要|不得|禁止|别改|不改动/.test(body) &&
+        /改为|改成|换成|替换|改色|调整|去掉|移除|删除|擦除|添加|增加|修正|修复|打开|关闭|翻转|移动|换色|放入|放到|放在|置于|换背景|remove|replace|change|recolor/i.test(body)
+    ) {
+        return { bindings: [{ ...aliases[0], purposes: ["edit_target"], source: "explicit" } satisfies EcommerceReferenceBinding], excludedTargetIds: [], recognized: true };
+    }
+    const bindings = parseProductTransfer(userRequest, aliases);
+    if (bindings) return { bindings, excludedTargetIds: [], recognized: true };
     const strict = parseStrictReferenceRequest(userRequest, aliases);
     return strict.recognized ? strict : parseLooseReferenceRequest(userRequest, aliases);
 }
@@ -158,7 +169,7 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
         const context = before + mention[0] + after;
         // A later protection clause for the already explicit target adds no new
         // reference purpose and must not erase that target's binding.
-        if (bindings.get(assetId)?.purposes.includes("edit_target") && isProductAttributeProtection(before, after)) continue;
+        if (bindings.get(assetId)?.purposes.includes("edit_target") && (isProductAttributeProtection(before, after) || /^(?:请\s*)?(?:保持|保留|维持)\s*$/.test(before.trimStart()))) continue;
         const excluded = /(?:不要|别|禁止|不得)\s*(?:修改|改变|变更|编辑)\s*$/.test(before) && !/^\s*(?:的)?(?:商品|产品|主体|颜色|材质|结构|比例|轮廓|细节)/.test(after);
         if (excluded) {
             excludedTargetIds.push(assetId);
@@ -170,9 +181,12 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
         }
 
         const purposes: EcommerceReferencePurpose[] = [];
+        const namedBase = /^(?:请\s*)?以\s*$/.test(before.trimStart()) && /^\s*为\s*底图\s*$/.test(after);
         const targetCue =
-            /(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘|指定|需要保留|把|将)\s*(?:这张图|该图)?\s*$/.test(before) || /^(?:这张图|该图)?\s*(?:进行)?(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘)|^为主体(?:生成|编辑)|^作为主体/.test(after);
-        const referenceCue = /(?:参考|参照|借鉴|示例|样图)\s*$/.test(before) || (!targetCue && /^(?:的|为|作为|用作)?[^，,。；;\n]*(?:参考|参考图|参考样式|风格|光线|灯光|构图|氛围|样图)/.test(after));
+            namedBase ||
+            /(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘|指定|需要保留|把|将)\s*(?:这张图|该图)?\s*$/.test(before) ||
+            /^(?:这张图|该图)?\s*(?:进行)?(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘)|^为主体(?:生成|编辑)|^作为主体/.test(after);
+        const referenceCue = /(?:参考|参照|借鉴|只借|仅借|示例|样图)\s*$/.test(before) || (!targetCue && /^(?:的|为|作为|用作)?[^，,。；;\n]*(?:参考|参考图|参考样式|风格|光线|灯光|构图|氛围|样图)/.test(after));
         // Image aliases name the source; they do not authorize a visual facet.
         // A target's desired lighting/style is an edit, not a reference use.
         if (referenceCue) purposes.push(...referencePurposes(before + after));

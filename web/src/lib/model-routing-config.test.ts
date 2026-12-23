@@ -17,6 +17,14 @@ import {
 const channel = (id: string, models: string[], enabled = true): SystemModelChannel => ({ id, name: id, baseUrl: `https://${id}.example.com/v1`, apiKey: "test-secret", apiFormat: "openai", models, enabled });
 
 describe("model routing config", () => {
+    it("preserves the manual image family across channel sync and clears it in automatic mode", () => {
+        const channels = [channel("one", ["gpt-image-2"])];
+        const [model] = deriveLogicalModelsConfig(channels);
+        const [synced] = synchronizeLogicalModelsWithChannels([{ ...model, imageFamily: "banana" }], channels);
+        expect(synced.imageFamily).toBe("banana");
+        expect(normalizeLogicalModelsConfig([{ ...synced, imageFamily: undefined }], channels)[0]).not.toHaveProperty("imageFamily");
+    });
+
     it("removes missing, unsupported, and duplicate bindings", () => {
         const channels = [channel("one", ["models/GPT-TEST"]), channel("two", ["gpt-test-2"], false)];
         const models: LogicalModel[] = [

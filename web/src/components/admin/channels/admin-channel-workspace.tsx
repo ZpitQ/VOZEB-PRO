@@ -155,6 +155,7 @@ export function AdminChannelWorkspace({ settings, fetchingModelId, saving, onCha
                         label: <TabLabel icon={<GitBranch className="size-4" />} text="电商流程" />,
                         children: (
                             <AdminEcommerceModelRoleManager
+                                channels={settings.systemChannels}
                                 logicalModels={settings.logicalModels}
                                 roles={settings.ecommerceModelRoles || EMPTY_ECOMMERCE_MODEL_ROLES}
                                 enabled={settings.ecommerceGenerationEnabled === true}

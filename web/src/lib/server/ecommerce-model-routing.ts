@@ -1,3 +1,4 @@
+import { ecommerceReferenceSupport, resolveImageStrategy, type ImageStrategy } from "@/lib/ecommerce-image-family";
 import type { AuthSettings, LogicalModelCapability } from "@/lib/auth/store";
 
 import type { EcommerceLogicalModelRole } from "./agent-run-surface-policy";
@@ -16,6 +17,7 @@ export type EcommerceRoleRouteSnapshot = {
     channelId: string;
     upstreamModel: string;
     apiFormat: "openai" | "gemini";
+    imageStrategy?: ImageStrategy;
     imageEdit?: ImageEditProtocol;
 };
 
@@ -35,7 +37,13 @@ export function resolveEcommerceRoleCandidates(settings: EcommerceModelRoutingSe
             const key = `${candidate.logicalModelId}\u0000${candidate.channelId}\u0000${candidate.upstreamModel}`;
             if (seen.has(key)) return [];
             seen.add(key);
-            return [withRole(candidate, role, capability)];
+            const route = withRole(candidate, role, capability);
+            if (capability === "image") {
+                const model = settings.logicalModels.find((item) => item.id === candidate.logicalModelId);
+                if (ecommerceReferenceSupport(model, candidate.channel, candidate.upstreamModel) === false) return [];
+                route.snapshot.imageStrategy = resolveImageStrategy(model, candidate.upstreamModel, route.snapshot.apiFormat);
+            }
+            return [route];
         }),
     );
 }
@@ -46,8 +54,12 @@ export function routeEcommerceRole(settings: EcommerceModelRoutingSettings, role
         if (snapshot.logicalRole !== role || snapshot.capability !== capability) return null;
         const resolved = resolveLogicalModelSnapshot(settings, capability, snapshot);
         if (!resolved) return null;
+        const model = settings.logicalModels.find((item) => item.id === resolved.logicalModelId);
+        if (capability === "image" && ecommerceReferenceSupport(model, resolved.channel, resolved.upstreamModel) === false) return null;
         const candidate = withRole(resolved, role, capability);
         if (candidate.snapshot.apiFormat !== snapshot.apiFormat || (snapshot.imageEdit && (!candidate.snapshot.imageEdit || !sameImageEditProtocol(snapshot.imageEdit, candidate.snapshot.imageEdit)))) return null;
+        // Resume the saved wording, not a later administrator override. Route and edit protocol must still match.
+        if (snapshot.imageStrategy) candidate.snapshot.imageStrategy = snapshot.imageStrategy;
         return candidate;
     }
     return resolveEcommerceRoleCandidates(settings, role, capability)[0] || null;

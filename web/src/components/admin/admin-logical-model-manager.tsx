@@ -4,6 +4,7 @@ import { App, Button, Checkbox, Drawer, Empty, Input, InputNumber, Select, Space
 import { AlertTriangle, GitBranch, Pencil, RefreshCw, Route, Search } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 
+import { EcommerceFamilyPreview } from "./ecommerce-family-preview";
 import { LabeledControl, SectionTitle } from "@/components/admin/admin-settings-controls";
 import type { LogicalModel, LogicalModelBinding, LogicalModelCapability, LogicalModelCapabilityProfile, SystemDefaultModels, SystemModelChannel } from "@/lib/auth/store";
 import { capabilityLabel, isLogicalModelResolvable, normalizeDefaultModelsConfig, resolveLogicalModelConfig, synchronizeLogicalModelsWithChannels } from "@/lib/model-routing-config";
@@ -209,6 +210,25 @@ export function AdminLogicalModelManager({ channels, logicalModels, defaultModel
                                 </LabeledControl>
                             </div>
                         </div>
+                        {draft.capability === "image" ? (
+                            <div className="mt-4">
+                                <LabeledControl label="生图模型家族">
+                                    <Select<"auto" | NonNullable<LogicalModel["imageFamily"]>>
+                                        aria-label="生图模型家族"
+                                        className="w-full"
+                                        value={draft.imageFamily ?? "auto"}
+                                        options={[
+                                            { value: "auto", label: "自动识别（推荐）" },
+                                            { value: "gpt", label: "GPT Image" },
+                                            { value: "banana", label: "Nano Banana" },
+                                        ]}
+                                        onChange={(value) => setDraft({ ...draft, imageFamily: value === "auto" ? undefined : value })}
+                                    />
+                                </LabeledControl>
+                                <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">手动指定适用于全部绑定，只影响电商提示词，不改变接口、模型或价格。</p>
+                                <EcommerceFamilyPreview model={draft} channels={channels} />
+                            </div>
+                        ) : null}
                         <div className="mt-5">
                             <h3 className="text-sm font-semibold text-stone-950 dark:text-stone-100">同名渠道绑定</h3>
                             <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">渠道与上游模型由目录自动同步；这里调整路由优先级、启停和能力档案。</p>

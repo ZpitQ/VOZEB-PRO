@@ -1,3 +1,4 @@
+import { sceneBrushAlpha, validSceneBrush, type SceneBrush, type SceneCoverage } from "../image-processing/scene-brush";
 import { isFullImageEcommerceExecution } from "./ecommerce-image-compiler";
 import { imageProcessingFailureIdentity, imageProcessingPauseMessage, type ClosedImageProcessingFailure } from "./image-processing-failure";
 import { repairAgentImageProcessingPause } from "./agent-run-image-processing-projection";
@@ -49,7 +50,7 @@ import type {
     SceneProtectionEvidence,
     SceneProtectionSnapshot,
 } from "@/lib/image-processing/contracts";
-import { validPixelRectangle } from "@/lib/image-processing/protection-masks";
+import { sceneCoverage, validPixelRectangle } from "@/lib/image-processing/protection-masks";
 import { imageMimeType, orientedDimensions } from "@/lib/image-processing/generated-image";
 import { imageProcessingResourceConfig } from "@/lib/image-processing/resource-config";
 import { decideImageProcessingAdmission, estimateImageProcessingMemory, type EncodedImageProcessingInput, type ImageProcessingResourceFacts } from "@/lib/image-processing/resource-model";
@@ -133,6 +134,8 @@ export type ImageProcessingMediaReference = {
 export type StoredImageProcessingArtifact = Omit<ImageProcessingArtifact, "path"> & { storageKey: string };
 export type ImageProcessingManifest = Omit<ImageProcessingResult, "metrics" | "artifacts"> & { artifacts: StoredImageProcessingArtifact[] };
 export type SceneSelectionReceipt = {
+    brush?: SceneBrush;
+    coverage?: SceneCoverage;
     version: "scene-selection-receipt.v1";
     parentTaskId: string;
     baseline: { assetId: string; assetVersion: string; sha256: string; bytes: number; width: number; height: number };
@@ -2244,7 +2247,7 @@ export function assertResultModeEvidence(options: ImageProcessingResultOptions, 
             BigInt(2) * (cross < BigInt(0) ? -cross : cross) >= BigInt(size.width) + BigInt(size.height) ||
             nativeDigest !== native.sha256 ||
             compositeDigest !== artifact.sha256 ||
-            outsidePixels !== size.width * size.height - region.width * region.height ||
+            outsidePixels !== size.width * size.height - (options.protection.coverage?.allowedPixels ?? region.width * region.height) ||
             compositeOutsideChangedPixels !== 0 ||
             !Number.isSafeInteger(mappedOutsideChangedPixels) ||
             mappedOutsideChangedPixels < 0 ||
@@ -2468,6 +2471,7 @@ function assertProtectionCompletion(stage: ImageProcessingStageState, input: Com
             protection.maskSize.height !== size.height ||
             protection.maskDigest !== mask.sha256 ||
             protection.confirmation !== undefined ||
+            !isDeepStrictEqual(protection.coverage, options.coverage) ||
             JSON.stringify(rectangleIdentity(protection.targetRegion)) !== JSON.stringify(rectangleIdentity(options.region)) ||
             JSON.stringify(protection.semantics) !== JSON.stringify(options.semantics) ||
             protection.selectionSource !== options.selectionSource
@@ -2612,6 +2616,13 @@ function sceneProtectionIdentity(protection: SceneProtectionSnapshot) {
         [protection.maskSize.width, protection.maskSize.height],
         protection.maskDigest,
         rectangleIdentity(protection.targetRegion),
+        ...(protection.coverage
+            ? [
+                  protection.coverage.digest,
+                  protection.coverage.allowedPixels,
+                  ...(protection.coverage.colorOnly ? ["colorOnly"] : protection.coverage.textureOnly ? [protection.coverage.textureOnly === true ? "textureOnly" : protection.coverage.textureOnly] : []),
+              ]
+            : []),
         protection.semantics,
         protection.selectionSource,
         protection.confirmation && [protection.confirmation.actorUserId, protection.confirmation.confirmedAt],
@@ -3372,6 +3383,9 @@ export function ecommerceSceneSelectionReceiptState(run: AgentRun) {
         source.width !== receipt.baseline.width ||
         source.height !== receipt.baseline.height ||
         !validPixelRectangle(receipt.region, receipt.baseline) ||
+        (receipt.brush !== undefined
+            ? !validSceneBrush(receipt.brush, receipt.baseline) || !receipt.coverage?.allowedPixels || !isDeepStrictEqual(sceneCoverage(sceneBrushAlpha(receipt.region, receipt.brush), receipt.brush), receipt.coverage)
+            : receipt.coverage !== undefined) ||
         receipt.region.width * receipt.region.height === receipt.baseline.width * receipt.baseline.height ||
         !isDeepStrictEqual(receipt.semantics, plan.delta.requestedChanges) ||
         plan.canvas?.mode !== "exact" ||
@@ -3384,7 +3398,13 @@ export function ecommerceSceneSelectionReceiptState(run: AgentRun) {
 
 export function ecommerceSceneProtectionOptions(state: NonNullable<ReturnType<typeof ecommerceSceneSelectionReceiptState>>): Extract<ImageProcessingProtectionOptions, { mode: "scene_selection" }> {
     const { receipt, task } = state;
-    const options: Extract<ImageProcessingProtectionOptions, { mode: "scene_selection" }> = { mode: "scene_selection", region: receipt.region, semantics: receipt.semantics, selectionSource: "user_selection" };
+    const options: Extract<ImageProcessingProtectionOptions, { mode: "scene_selection" }> = {
+        mode: "scene_selection",
+        region: receipt.region,
+        ...(receipt.brush ? { brush: receipt.brush, coverage: receipt.coverage } : {}),
+        semantics: receipt.semantics,
+        selectionSource: "user_selection",
+    };
     if (resolveResultSize(task.quality, "1:1") === resolveResultSize("4k", "1:1")) options.freezeEnhancementBaseline = true;
     return options;
 }
@@ -3393,7 +3413,7 @@ export function compileConfirmedSceneExecution(state: NonNullable<ReturnType<typ
     const { snapshot, plan, task } = state;
     const route = snapshot.modelRouteSnapshots?.image_generation;
     const profile = route && resolveEcommerceImageProviderProfile(route);
-    if (!profile) throw new ImageProcessingInputError("已保存的场景模型不支持电商编译器", 409);
+    if (!profile) throw new ImageProcessingInputError("原任务的图片模型绑定无效，请检查渠道配置", 409);
     const execution = compileEcommerceImageRequest(plan, profile);
     if (execution.state !== "ready" || execution.compilerVersion !== snapshot.compilerVersion || !isDeepStrictEqual(execution, task.ecommerceExecution)) throw new ImageProcessingInputError("已保存的场景计划与执行快照不一致", 409);
     return execution;
@@ -3471,6 +3491,7 @@ export async function readCompletedEcommerceSceneProtection(run: AgentRun, compl
         !isDeepStrictEqual(scene.maskSize, scene.sourceSize) ||
         scene.maskDigest !== mask.sha256 ||
         !isDeepStrictEqual(scene.targetRegion, receipt.region) ||
+        !isDeepStrictEqual(scene.coverage, receipt.coverage) ||
         !isDeepStrictEqual(scene.semantics, receipt.semantics) ||
         scene.selectionSource !== "user_selection" ||
         scene.maskSemantics !== "alpha_zero_edit" ||
@@ -3543,7 +3564,7 @@ export async function readCompletedEcommerceGlobalScene(run: AgentRun, image: Im
     )
         throw new ImageProcessingInputError("全局场景结果缺少原计划或已完成参考检查点", 409);
     const profile = resolveEcommerceImageProviderProfile(route);
-    if (!profile) throw new ImageProcessingInputError("已保存的场景模型不支持电商编译器", 409);
+    if (!profile) throw new ImageProcessingInputError("原任务的图片模型绑定无效，请检查渠道配置", 409);
     const execution = compileEcommerceImageRequest(plan, profile);
     const tasks = run.tasks.filter((task) => task.childTasks?.some((child) => child.id === image.id));
     const task = tasks[0];
@@ -3625,7 +3646,7 @@ async function readCompletedEcommerceLocalProductProtection(run: AgentRun, conte
     const scenes = analysis.references.filter((item) => item.assetId === reference.asset.id);
     if (anchors.length !== 1 || anchors[0].role !== "product" || scenes.length !== 1 || scenes[0].role !== "scene") throw new ImageProcessingInputError("局部商品原分析与商品锚或场景角色不符", 409);
     const profile = resolveEcommerceImageProviderProfile(route);
-    if (!profile) throw new ImageProcessingInputError("已保存的商品模型不支持电商编译器", 409);
+    if (!profile) throw new ImageProcessingInputError("原任务的图片模型绑定无效，请检查渠道配置", 409);
     const execution = compileEcommerceImageRequest(plan, profile);
     if (
         execution.state !== "ready" ||
@@ -3779,7 +3800,7 @@ export async function readCompletedEcommerceProductProtection(run: AgentRun, con
         throw new ImageProcessingInputError("商品保护缺少原计划、分析或已冻结参考", 409);
     const analysis = toLegacyEcommerceVisualAnalysis(rawAnalysis, plan.source.currentSceneBaselineId);
     const profile = resolveEcommerceImageProviderProfile(route);
-    if (!profile) throw new ImageProcessingInputError("已保存的商品模型不支持电商编译器", 409);
+    if (!profile) throw new ImageProcessingInputError("原任务的图片模型绑定无效，请检查渠道配置", 409);
     const execution = compileEcommerceImageRequest(plan, profile);
     if (execution.state !== "ready" || execution.compilerVersion !== snapshot.compilerVersion) throw new ImageProcessingInputError("商品计划与原编译器快照不一致", 409);
     const anchors = analysis.references.filter((item) => item.assetId === reference.asset.id);
@@ -4017,13 +4038,23 @@ function assertGenerationInputArtifacts(artifacts: StoredImageProcessingArtifact
     return { reference, mask: generationMask };
 }
 
+// Only these fixed stage codes may be logged; storage errors can include private paths.
+export class GenerationInputError extends ImageProcessingInputError {
+    constructor(
+        readonly stage: "parent" | "source" | "checkpoint" | "execution" | "recompile" | "canvas" | "reference" | "artifact" | "changed" | "registration" | "identity",
+        message: string,
+    ) {
+        super(message, 409);
+    }
+}
+
 export async function readEcommerceGenerationInput(image: ImageTask, quality: string | undefined, requestSize: string | undefined) {
     const primaryInput = image.ecommerceExecution?.generationInput;
-    if (!image.ecommerceExecution || !image.runId) throw new ImageProcessingInputError("生成输入副本缺少冻结执行身份", 409);
+    if (!image.ecommerceExecution || !image.runId) throw new GenerationInputError("identity", "生成输入副本缺少冻结执行身份");
     const storedRun = await getStoredGenerationTask<AgentRun>("agent", image.runId);
     const original = await getStoredGenerationTask<ImageTask>("image", image.id);
     if (!storedRun || storedRun.userId !== image.userId || storedRun.status !== "running" || storedRun.cancellation || !original || image.references.length !== original.references.length)
-        throw new ImageProcessingInputError("生成输入副本与当前图片任务或父任务不一致", 409);
+        throw new GenerationInputError("parent", "生成输入副本与当前图片任务或父任务不一致");
     const run = ecommerceRunForImage(storedRun, image);
     // The runtime verifies source hashes before replacing only these transport fields.
     const sourceImage = {
@@ -4036,7 +4067,7 @@ export async function readEcommerceGenerationInput(image: ImageTask, quality: st
             remoteUrl: original.references[index].remoteUrl,
         })),
     };
-    if (imageTaskResultSourceIdentityDigest(original) !== imageTaskResultSourceIdentityDigest(sourceImage)) throw new ImageProcessingInputError("生成输入副本与当前图片任务或父任务不一致", 409);
+    if (imageTaskResultSourceIdentityDigest(original) !== imageTaskResultSourceIdentityDigest(sourceImage)) throw new GenerationInputError("source", "生成输入副本来源身份不一致");
     const fullImage = isFullImageEcommerceExecution(image.ecommerceExecution);
     const snapshot = run.ecommerceSnapshot;
     const plan = snapshot?.plan;
@@ -4065,19 +4096,20 @@ export async function readEcommerceGenerationInput(image: ImageTask, quality: st
                 snapshot.processing?.protection ||
                 snapshot.processing?.waitingFor))
     )
-        throw new ImageProcessingInputError("生成输入副本缺少原整图计划或已完成参考检查点", 409);
+        throw new GenerationInputError("checkpoint", "生成输入副本缺少原整图计划或已完成参考检查点");
     const frozen = primaryInput || run.ecommerceSnapshot?.processing?.generationReferences?.[0]?.generationInput;
     const bounds = parseImageDimensions(requestSize || "");
     const task = run.tasks.find((item) => item.id === parentTaskId);
     assertGenerationImageExecution(image, original, run, parentTaskId);
+    if (!task || !isDeepStrictEqual(execution, image.ecommerceExecution)) throw new GenerationInputError("recompile", "生成输入副本重编译结果不一致");
     if (
-        !task ||
-        !isDeepStrictEqual(task.ecommerceExecution, image.ecommerceExecution) ||
-        !isDeepStrictEqual(execution, image.ecommerceExecution) ||
         (completed && (!isDeepStrictEqual(task.productProtectionRegions, completed.regions) || !isDeepStrictEqual(image.mask, completed.regions.editableBackground.mask?.reference))) ||
         !bounds ||
         (fullImage && !isDeepStrictEqual(bounds, parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, quality, requestSize || "", execution.modelSnapshot.upstreamModel) || ""))) ||
-        (frozen && (quality !== normalizeQuality(frozen.quality) || !isDeepStrictEqual(bounds, frozen.bounds))) ||
+        (frozen && (quality !== normalizeQuality(frozen.quality) || !isDeepStrictEqual(bounds, frozen.bounds)))
+    )
+        throw new GenerationInputError("canvas", "生成输入副本保护或画布不一致");
+    if (
         image.references.length !== execution.referenceRoles.length ||
         !image.references.every((reference, index) => {
             const role = execution.referenceRoles[index];
@@ -4090,7 +4122,7 @@ export async function readEcommerceGenerationInput(image: ImageTask, quality: st
             );
         })
     )
-        throw new ImageProcessingInputError("生成输入副本与原计划、参考或实际请求不一致", 409);
+        throw new GenerationInputError("reference", "生成输入副本与原计划、参考或实际请求不一致");
     const reference = (original: ImageTask["references"][number], artifact: StoredImageProcessingArtifact) => ({
         ...original,
         dataUrl: "",
@@ -4113,7 +4145,7 @@ export async function readEcommerceGenerationInput(image: ImageTask, quality: st
             registration.taskId !== jobId ||
             isLocalMediaRegistrationExpired(registration, Date.now())
         )
-            throw new ImageProcessingInputError("生成输入副本登记已失效或归属不符", 409);
+            throw new GenerationInputError("registration", "生成输入副本登记已失效或归属不符");
         await readImageProcessingMediaFacts(registration, artifact);
     };
     const references = [...image.references];
@@ -4188,7 +4220,7 @@ export async function readEcommerceGenerationInput(image: ImageTask, quality: st
             source.height !== asset.asset.height ||
             enqueueInputsIdentity(prepared) !== enqueueInputsIdentity({ sources: saved.payload.sources, facts: saved.payload.resource.facts })
         )
-            throw new ImageProcessingInputError("生成参考缺少与原任务匹配的完成工件", 409);
+            throw new GenerationInputError("artifact", "生成参考缺少与原任务匹配的完成工件");
         assertSameStage(saved.payload, { ...saved.payload, ...input, inputDigest: prepared.inputDigest, inputs: prepared.inputs });
         const artifact = manifest.artifacts[0];
         assertGenerationReferenceArtifact(artifact, generation, source);
@@ -4203,7 +4235,7 @@ export async function readEcommerceGenerationInput(image: ImageTask, quality: st
     const currentRun = storedCurrentRun && ecommerceRunForImage(storedCurrentRun, image);
     const currentImage = await getStoredGenerationTask<ImageTask>("image", image.id);
     if (!currentRun || generationReferencePlanDigest(currentRun) !== generationReferencePlanDigest(run) || !currentImage || imageTaskResultSourceIdentityDigest(currentImage) !== imageTaskResultSourceIdentityDigest(original))
-        throw new ImageProcessingInputError("生成输入读取期间原任务或计划已变化", 409);
+        throw new GenerationInputError("changed", "生成输入读取期间原任务或计划已变化");
     assertGenerationImageExecution(image, currentImage, currentRun, parentTaskId);
     return { references, mask, referenceBytes, maskBytes };
 }
@@ -4236,7 +4268,7 @@ function assertGenerationImageExecution(image: ImageTask, current: ImageTask, ru
         fence.analysisRequestId !== checkpoint.analysisStage.requestId ||
         image.clientRequestId !== `${run.clientRequestId}:${task.id}:${task.attempts}:${fence.copy}`
     )
-        throw new ImageProcessingInputError("生成输入副本的当前图片执行身份已失效", 409);
+        throw new GenerationInputError("execution", "生成输入副本的当前图片执行身份已失效");
 }
 
 export async function readCompletedEcommerceSceneProtectionTask(run: AgentRun, input: Extract<ImageProcessingFrozenInput, { operation: "build_protection" }>, context?: SceneProtectionReadContext): Promise<ImageProcessingTask | undefined> {
@@ -4333,7 +4365,17 @@ function protectionOptionsIdentity(options: ImageProcessingProtectionOptions) {
             ...(options.sourceFraming ? [options.sourceFraming] : []),
             ...(options.generationInput ? [[options.generationInput.bounds.width, options.generationInput.bounds.height, options.generationInput.quality]] : []),
         ];
-    if (options.mode === "scene_selection") return [options.mode, rectangleIdentity(options.region), options.semantics, options.selectionSource, Boolean(options.freezeEnhancementBaseline)];
+    if (options.mode === "scene_selection")
+        return [
+            options.mode,
+            rectangleIdentity(options.region),
+            options.semantics,
+            options.selectionSource,
+            Boolean(options.freezeEnhancementBaseline),
+            ...(options.coverage
+                ? [options.coverage.digest, options.coverage.allowedPixels, ...(options.coverage.colorOnly ? ["colorOnly"] : options.coverage.textureOnly ? [options.coverage.textureOnly === true ? "textureOnly" : options.coverage.textureOnly] : [])]
+                : []),
+        ];
     const baseline = options.freezeEnhancementBaseline;
     return [options.mode, rectangleIdentity(options.targetRegion), options.protectedRectangles.map(rectangleIdentity), baseline ? [baseline.productAnchorId, baseline.productCore.map(rectangleIdentity)] : null];
 }

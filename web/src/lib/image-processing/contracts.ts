@@ -1,3 +1,4 @@
+import type { SceneBrush, SceneCoverage } from "./scene-brush.ts";
 export type ImageProcessingInput = {
     path: string;
     assetId: string;
@@ -18,7 +19,7 @@ export type ImageProcessingGenerationInput = { bounds: ImageProcessingSize; qual
 export type ImageProcessingProtectionOptions =
     | { transparentBackground: boolean; sourceFraming?: "visible_extent"; generationInput?: ImageProcessingGenerationInput; freezeEnhancementBaseline?: true }
     | { mode: "local_edit"; targetRegion: ImageProcessingRectangle; protectedRectangles: ImageProcessingRectangle[]; freezeEnhancementBaseline?: { productAnchorId: string; productCore: ImageProcessingRectangle[] } }
-    | { mode: "scene_selection"; region: ImageProcessingRectangle; semantics: string[]; selectionSource: "user_selection"; freezeEnhancementBaseline?: true };
+    | { mode: "scene_selection"; brush?: SceneBrush; coverage?: SceneCoverage; region: ImageProcessingRectangle; semantics: string[]; selectionSource: "user_selection"; freezeEnhancementBaseline?: true };
 export type ImageProcessingResultOptions =
     | { mode: "ordinary"; results: ImageProcessingResultInput[]; targetSize?: ImageProcessingSize; transparentBackground: boolean }
     | { mode: "layers"; results: ImageProcessingResultInput[]; sourceInputIndex: number }
@@ -42,6 +43,7 @@ export type SceneProtectionSnapshot = {
     maskSize: ImageProcessingSize;
     maskDigest: string;
     targetRegion: ImageProcessingRectangle;
+    coverage?: SceneCoverage;
     semantics: string[];
     selectionSource: "user_selection";
     confirmation?: { actorUserId: string; confirmedAt: number };

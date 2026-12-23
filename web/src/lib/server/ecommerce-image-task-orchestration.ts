@@ -1,3 +1,4 @@
+import { assertCapabilityConstraints } from "./capability-constraints";
 import type { ImageTask, ImageTaskConfig, ImageTaskReference } from "./image-task-store";
 import { isFullImageEcommerceExecution, resolveEcommerceImageProviderProfile, type EcommerceCompiledImageRequest } from "./ecommerce-image-compiler";
 import { routeEcommerceRole } from "./ecommerce-model-routing";
@@ -14,8 +15,9 @@ export class EcommerceImageTaskPreparationError extends Error {
     constructor(
         message: string,
         readonly status: 400 | 409 = 400,
+        options?: ErrorOptions,
     ) {
-        super(message);
+        super(message, options);
         this.name = "EcommerceImageTaskPreparationError";
     }
 }
@@ -39,6 +41,12 @@ export function assertEcommerceImageExecutionSnapshot(settings: EcommerceSetting
             : compilerVersionForProfile(exactProfile.compilerFamily, Boolean(execution.protection), Boolean(execution.photography), Boolean(execution.referenceMapping))) !== execution.compilerVersion
     ) {
         throw new EcommerceImageTaskPreparationError("电商生图执行快照已失效，请重新发起任务", 409);
+    }
+    try {
+        assertCapabilityConstraints(exactRoute.capabilityProfile, { capability: "image", referenceCount: execution.referenceRoles.length, aspectRatio: frozenConfig?.size, resolution: frozenConfig?.quality });
+    } catch (cause) {
+        if (!(cause instanceof Error)) throw cause;
+        throw new EcommerceImageTaskPreparationError(cause.message, 409, { cause });
     }
 }
 

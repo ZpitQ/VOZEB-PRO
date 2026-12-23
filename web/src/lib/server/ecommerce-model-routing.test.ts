@@ -5,6 +5,33 @@ import type { AuthSettings } from "@/lib/auth/store";
 import { resolveEcommerceRoleCandidates, routeEcommerceRole, type EcommerceModelRoutingSettings } from "./ecommerce-model-routing";
 
 describe("ecommerce model routing", () => {
+    it("freezes the chosen family across administrator changes without switching the binding", () => {
+        const settings = routingSettings();
+        const model = settings.logicalModels.find((item) => item.id === "flare")!;
+        model.imageFamily = "banana";
+        const original = routeEcommerceRole(settings, "image_generation")!.snapshot;
+        expect(original.imageStrategy).toMatchObject({ family: "banana", source: "manual" });
+        delete model.imageFamily;
+        expect(routeEcommerceRole(settings, "image_generation")!.snapshot.imageStrategy).toMatchObject({ family: "gpt", source: "upstream" });
+        expect(routeEcommerceRole(settings, "image_generation", original)?.snapshot).toEqual(original);
+    });
+
+    it("does not apply a new manual override to a pre-family route", () => {
+        const settings = routingSettings();
+        const saved = routeEcommerceRole(settings, "image_generation")!.snapshot;
+        delete saved.imageStrategy;
+        settings.logicalModels.find((item) => item.id === "flare")!.imageFamily = "banana";
+        expect(routeEcommerceRole(settings, "image_generation", saved)?.snapshot).toStrictEqual(saved);
+    });
+
+    it("skips a binding that explicitly disallows references and rechecks it on resume", () => {
+        const settings = routingSettings();
+        const saved = routeEcommerceRole(settings, "image_generation")!.snapshot;
+        settings.logicalModels.find((item) => item.id === "flare")!.bindings[0].capabilityProfile = { supportsReferenceImage: false };
+        expect(routeEcommerceRole(settings, "image_generation")?.logicalModelId).toBe("sunburst");
+        expect(routeEcommerceRole(settings, "image_generation", saved)).toBeNull();
+    });
+
     it("keeps each logical role in its administrator-defined model order", () => {
         const settings = routingSettings();
 

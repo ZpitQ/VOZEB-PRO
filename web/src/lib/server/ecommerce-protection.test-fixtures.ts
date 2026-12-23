@@ -1,7 +1,8 @@
+import { sceneBrushAlpha, type SceneBrush } from "../image-processing/scene-brush";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { buildWhiteBackgroundProductMaskPixels, EcommerceProductSegmentationError } from "../image-processing/core";
-import { buildLocalEditMask, buildSceneSelectionMask } from "../image-processing/protection-masks";
+import { sceneCoverage, buildLocalEditMask, buildSceneSelectionMask } from "../image-processing/protection-masks";
 import { decodeScenePixels } from "../image-processing/scene-protection";
 import type { EcommerceEditPlan } from "./ecommerce-edit-plan";
 import type { EcommerceResolvedLocalEditTarget } from "./ecommerce-edit-planner";
@@ -95,14 +96,15 @@ function normalize(bounds: ProductProtectionRectangle, width: number, height: nu
     return { x: bounds.x / width, y: bounds.y / height, width: bounds.width / width, height: bounds.height / height };
 }
 
-export async function buildSceneEditProtection(source: Buffer, sourceAssetId: string, region: ProductProtectionRectangle, semantics: string[], selectionSource: "user_selection" | "analysis_hint"): Promise<SceneEditProtection> {
+export async function buildSceneEditProtection(source: Buffer, sourceAssetId: string, region: ProductProtectionRectangle, semantics: string[], selectionSource: "user_selection" | "analysis_hint", brush?: SceneBrush): Promise<SceneEditProtection> {
     if (selectionSource !== "user_selection") throw new Error("局部场景编辑需要用户确认允许区域，自动矩形不是可信语义蒙版");
     const { info } = await decodeScenePixels(source);
     const sourceSize = { width: info.width, height: info.height };
     if (!sourceAssetId?.trim() || !validRectangle(region, sourceSize)) throw new Error("允许编辑区域越界或尺寸无效");
     if (region.width * region.height === sourceSize.width * sourceSize.height) throw new Error("整图选区必须使用全局编辑范围");
     if (!semantics.length || semantics.some((value) => typeof value !== "string" || !value.trim())) throw new Error("允许编辑区域缺少语义");
-    const bytes = await buildSceneSelectionMask(sourceSize, region, semantics, selectionSource);
+    const coverage = brush && sceneCoverage(sceneBrushAlpha(region, brush), brush);
+    const bytes = await buildSceneSelectionMask(sourceSize, region, semantics, selectionSource, brush, coverage);
     return {
         version: "scene-edit-protection.v1",
         sourceAssetId,
@@ -110,6 +112,7 @@ export async function buildSceneEditProtection(source: Buffer, sourceAssetId: st
         sourceDigest: digest(source),
         maskSize: { ...sourceSize },
         maskDigest: digest(bytes),
+        ...(coverage ? { coverage } : {}),
         targetRegion: { ...region },
         semantics: [...semantics],
         selectionSource,

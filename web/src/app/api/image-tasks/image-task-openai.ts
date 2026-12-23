@@ -1,6 +1,6 @@
 import { imageChannelEvidence } from "@/lib/generation-log-snapshot";
 import { SYSTEM_PROXY_JSON_BODY_MAX_BYTES } from "@/lib/server/system-proxy-request-limits";
-import { readEcommerceGenerationInput } from "@/lib/server/image-processing-service";
+import { GenerationInputError, readEcommerceGenerationInput } from "@/lib/server/image-processing-service";
 import { isFullImageEcommerceExecution } from "@/lib/server/ecommerce-image-compiler";
 import { after, NextResponse } from "next/server";
 
@@ -424,6 +424,7 @@ export function buildResponsesImageBodies(task: ImageTask, origin: string) {
 async function generationInputForJsonEdit(task: ImageTask, quality: string | undefined, requestSize: string | undefined) {
     if (!isNativeSub2ApiImageEdit(task.config) || !task.ecommerceExecution || (!task.productProtection && !isFullImageEcommerceExecution(task.ecommerceExecution))) return undefined;
     return readEcommerceGenerationInput(task, quality, requestSize).catch((cause: unknown) => {
+        console.warn("Ecommerce generation input rejected", { imageId: task.id, stage: cause instanceof GenerationInputError ? cause.stage : "other" });
         const error = new GenerationSubmissionSafeFailure("生成输入副本读取失败，请重新发起任务");
         error.cause = cause;
         throw error;

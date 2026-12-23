@@ -1,3 +1,4 @@
+import { ECOMMERCE_IMAGE_SKILL } from "./agent-skills/ecommerce-image";
 import { describe, expect, it } from "vitest";
 
 import type { EcommerceEditPlan } from "./ecommerce-edit-plan";
@@ -6,6 +7,57 @@ import type { EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
 import { resolveImageEditProtocol } from "./image-edit-protocol";
 
 describe("ecommerce image compiler", () => {
+    it.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("distinguishes source and delivery backgrounds: %s", (model) => {
+        const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
+        const edit: EcommerceEditPlan = {
+            ...plan(),
+            planVersion: "ecommerce-edit.v7",
+            strategy: "full_image",
+            baseline: { productFacts: plan().baseline.productFacts, sceneFacts: null },
+            protection: { scope: "global", protectedObjectIds: [], preserveOutsideMask: false, allowLightingChange: true },
+            referenceUses: [
+                { assetId: "product", alias: "图片1", purposes: ["edit_target", "product_identity"], usedCueIds: [] },
+                { assetId: "scene", alias: "图片2", purposes: ["lighting", "composition"], usedCueIds: ["light", "space"] },
+            ],
+        };
+        edit.delta.requestedChanges = ["把白底边柜放入现代客厅，使用中性光。陈列密度偏好为少量点缀"];
+        const prompt = compileEcommerceImageRequest(edit, profile).prompt;
+        expect(prompt).toContain("支撑面");
+        expect(prompt).toContain("不复制其中商品");
+        expect(prompt).toContain("白平衡优先于参考图与风格预设");
+        expect(prompt).not.toContain("不添加陈设");
+        expect(prompt).not.toContain("靠垫");
+        edit.delta.requestedChanges = ["图片1是白底边柜。请把它放入客厅，图片2的白底仅供参考，不要白底。使用中性光"];
+        edit.referenceUses![1].purposes = ["lighting"];
+        const lighting = compileEcommerceImageRequest(edit, profile).prompt;
+        expect(lighting).toContain("重建接触阴影");
+        expect(lighting).toContain("清空辅助图中的可移动物件");
+        edit.referenceUses![1].purposes = ["composition"];
+        const framing = compileEcommerceImageRequest(edit, profile).prompt;
+        expect(framing).toContain("不沿用辅助图两侧摆件或窗景");
+        expect(framing).not.toContain("光向、光比和阴影关系");
+        expect(lighting).toContain("商品本身的暖木色");
+        expect(lighting).not.toContain("主体占比与留白，不复制");
+        edit.delta.requestedChanges = ["把客厅边柜放到纯白底"];
+        expect(compileEcommerceImageRequest(edit, profile).prompt).toContain("不添加陈设");
+    });
+    it.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("sends visual direction rather than internal skill routing to %s", (model) => {
+        const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
+        const edit = plan();
+        edit.selectedSkills = [{ ...ECOMMERCE_IMAGE_SKILL, workspaces: ["image"], keywords: [], plannerSummary: "电商生图" }];
+        edit.canvas = { mode: "ratio", size: { width: 2, height: 3 }, source: "user_text", allowReframe: true };
+        const prompt = compileEcommerceImageRequest(edit, profile).prompt;
+        expect(prompt).not.toMatch(/Codex CLI|device-mockup|VOZEB PRO|（ratio）/);
+        expect(prompt).toContain("商业摄影");
+        edit.selectedSkills[0].instructions = "使用蓝色剪纸风格";
+        expect(compileEcommerceImageRequest(edit, profile).prompt).toContain("使用蓝色剪纸风格");
+    });
+    it("keeps the frozen route byte shape when rebuilding a pre-family GPT execution", () => {
+        const route = snapshot("gpt-image-2.6-sunburst", "openai");
+        const execution = compileEcommerceImageRequest(sceneEditPlan(), resolveEcommerceImageProviderProfile(route)!);
+        expect(execution.modelSnapshot).toStrictEqual(route);
+    });
+
     it.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("grounds new environments without restaging local edits: %s", (model) => {
         const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
         expect(compileEcommerceImageRequest(plan(), profile).prompt).toContain("支撑面");
@@ -30,10 +82,10 @@ describe("ecommerce image compiler", () => {
             { assetId: "product", userAlias: "图片2", providerIndex: 0, purposes: ["edit_target", "product_identity"] },
             { assetId: "scene", userAlias: "图片1", providerIndex: 1, purposes: ["lighting"] },
         ]);
-        expect(compiled.prompt).toContain(model === "nano-banana-2" ? "scene；用途=lighting" : "scene=lighting cues=light");
+        expect(compiled.prompt).toContain(model === "nano-banana-2" ? "参考图2（图片1）仅提供光线" : "scene=lighting cues=light");
         expect(compiled.prompt).not.toMatch(/场景参考仅决定|用途=(?:style|composition)|scene=(?:style|composition)/);
         if (model !== "nano-banana-2") expect(compiled.prompt).toMatch(/辅助参考只能.*绑定用途.*已选线索.*其他视觉属性不得导入/);
-        expect(compiled.prompt).toContain("outline、brand_text、color、material、scale、view");
+        expect(compiled.prompt).toContain(model === "nano-banana-2" ? "轮廓、品牌文字、颜色、材质、比例、视角" : "outline、brand_text、color、material、scale、view");
         expect(compiled.prompt).toContain("place in a modern room");
         expect(compiled.photography).toBeUndefined();
         expect(edit).toEqual(original);
@@ -84,6 +136,7 @@ describe("ecommerce image compiler", () => {
             protection: { scope: "local" as const, protectedObjectIds: ["cabinet"], preserveOutsideMask: true, allowLightingChange: false },
         };
         const maskedProfile = resolveEcommerceImageProviderProfile(snapshot("gpt-image-2.5-flare", "openai"))!;
+        expect(compileEcommerceImageRequest(localScenePlan, maskedProfile).prompt).toContain("杆件中心线");
         expect(compileEcommerceImageRequest(localScenePlan, maskedProfile)).toMatchObject({ state: "ready", compilerVersion: "ecommerce-openai-image-2.5.v2", mask: { mode: "independent", required: true } });
         expect(compileEcommerceImageRequest(localScenePlan, { ...maskedProfile, supportsIndependentMask: false })).toMatchObject({ state: "needs_review", reason: "independent_mask_unsupported" });
     });
@@ -178,8 +231,18 @@ describe("ecommerce image compiler", () => {
         expect(compiled.prompt).toContain("保持房间布局");
     });
 
-    it("does not guess a provider profile for an unknown generation model", () => {
-        expect(resolveEcommerceImageProviderProfile(snapshot("future-image-model", "openai"))).toBeNull();
+    it.each([
+        ["gemini-3.1-flash-image", "openai", "banana"],
+        ["gemini-nano-banana-3", "openai", "banana"],
+        ["models/Nano_Banana_Pro", "openai", "banana"],
+        ["gpt-image-3", "gemini", "gpt"],
+        ["future-image-model", "openai", "gpt"],
+        ["unknown", "gemini", "banana"],
+    ] as const)("compiles %s without rewriting its wire identity", (model, format, family) => {
+        const profile = resolveEcommerceImageProviderProfile(snapshot(model, format))!;
+        const execution = compileEcommerceImageRequest(sceneEditPlan(), profile);
+        expect(execution).toMatchObject({ state: "ready", modelSnapshot: { upstreamModel: model, apiFormat: format } });
+        expect(execution.compilerVersion).toContain(family === "banana" ? "nano-banana" : "openai-image");
     });
 });
 

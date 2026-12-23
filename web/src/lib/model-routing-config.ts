@@ -67,10 +67,12 @@ export function synchronizeLogicalModelsWithChannels(existingModels: LogicalMode
                 };
             })
             .sort((left, right) => left.priority - right.priority || left.id.localeCompare(right.id));
+        const capability = catalogModel.authoritative || !existing ? catalogModel.capability : normalizeCapability(existing.capability);
         return {
             id,
             name: text(existing?.name, 120) || catalogModel.upstreamModel,
-            capability: catalogModel.authoritative || !existing ? catalogModel.capability : normalizeCapability(existing.capability),
+            capability,
+            ...(capability === "image" && (existing?.imageFamily === "gpt" || existing?.imageFamily === "banana") ? { imageFamily: existing.imageFamily } : {}),
             enabled: existing?.enabled !== false,
             bindings,
         };

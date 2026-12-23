@@ -3,12 +3,14 @@
 import { Button, Select, Switch, Tag, Tooltip } from "antd";
 import { ArrowDown, ArrowUp, GitBranch, Plus, Trash2 } from "lucide-react";
 
+import { EcommerceFamilyPreview } from "./ecommerce-family-preview";
 import { SectionTitle } from "@/components/admin/admin-settings-controls";
-import type { EcommerceLogicalModelRole, EcommerceModelRoles, LogicalModel } from "@/lib/auth/store";
+import type { EcommerceLogicalModelRole, EcommerceModelRoles, LogicalModel, SystemModelChannel } from "@/lib/auth/store";
 import { ECOMMERCE_MODEL_ROLE_DEFINITIONS } from "@/lib/ecommerce-model-role-config";
 import { addEcommerceRoleModel, availableEcommerceRoleModels, moveEcommerceRoleModel, removeEcommerceRoleModel } from "./ecommerce-model-role-settings";
 
 type Props = {
+    channels: SystemModelChannel[];
     logicalModels: LogicalModel[];
     roles: EcommerceModelRoles;
     enabled: boolean;
@@ -18,7 +20,7 @@ type Props = {
     onChange: (roles: EcommerceModelRoles) => void;
 };
 
-export function AdminEcommerceModelRoleManager({ logicalModels, roles, enabled, onEnabledChange, visualQualityEnabled = false, onVisualQualityEnabledChange, onChange }: Props) {
+export function AdminEcommerceModelRoleManager({ channels, logicalModels, roles, enabled, onEnabledChange, visualQualityEnabled = false, onVisualQualityEnabledChange, onChange }: Props) {
     const configured = ECOMMERCE_MODEL_ROLE_DEFINITIONS.filter(({ role }) => roles[role].length).length;
     const updateRole = (role: EcommerceLogicalModelRole, modelIds: string[]) => onChange({ ...roles, [role]: modelIds });
 
@@ -65,7 +67,10 @@ export function AdminEcommerceModelRoleManager({ logicalModels, roles, enabled, 
                                     return (
                                         <div key={modelId} className="flex min-w-0 items-center gap-2 border-b border-stone-100 pb-2 last:border-b-0 dark:border-stone-900">
                                             <span className="w-6 shrink-0 text-center text-xs font-semibold text-stone-500">{index + 1}</span>
-                                            <span className="min-w-0 flex-1 truncate text-sm">{model?.name || modelId}</span>
+                                            <div className="min-w-0 flex-1 text-sm">
+                                                <div className="truncate">{model?.name || modelId}</div>
+                                                {role === "image_generation" && model ? <EcommerceFamilyPreview model={model} channels={channels} /> : null}
+                                            </div>
                                             {!model?.enabled ? <Tag color="warning">不可用</Tag> : null}
                                             <Tooltip title="上移优先级">
                                                 <Button

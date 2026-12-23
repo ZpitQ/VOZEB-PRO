@@ -116,7 +116,10 @@ export async function executeImageProcessing(request: ImageProcessingRequest, sa
         const options = request.options;
         let mask: Buffer;
         try {
-            mask = options.mode === "local_edit" ? await buildLocalEditMask(sourceSize, options.targetRegion, options.protectedRectangles) : await buildSceneSelectionMask(sourceSize, options.region, options.semantics, options.selectionSource);
+            mask =
+                options.mode === "local_edit"
+                    ? await buildLocalEditMask(sourceSize, options.targetRegion, options.protectedRectangles)
+                    : await buildSceneSelectionMask(sourceSize, options.region, options.semantics, options.selectionSource, options.brush, options.coverage);
         } catch (error) {
             if (error instanceof EcommerceProductSegmentationError) throw new ImageProcessingRejection("segmentation_rejected", error.message, { cause: error });
             throw error;
@@ -133,6 +136,7 @@ export async function executeImageProcessing(request: ImageProcessingRequest, sa
                       maskSize: { ...sourceSize },
                       maskDigest: artifact.sha256,
                       targetRegion: { ...options.region },
+                      ...(options.coverage ? { coverage: options.coverage } : {}),
                       semantics: [...options.semantics],
                       selectionSource: options.selectionSource,
                       maskSemantics: "alpha_zero_edit" as const,

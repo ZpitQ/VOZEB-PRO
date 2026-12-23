@@ -1,3 +1,4 @@
+import type { SceneBrush } from "@/lib/image-processing/scene-brush";
 import {
     isCreativeProjectHandoff,
     type CreativeAsset,
@@ -47,7 +48,7 @@ export type CreativeAgentRun = {
         >;
         message?: string;
     };
-    ecommerceSceneSelection?: { action: "regenerate_full_image" };
+    ecommerceSceneSelection?: { action: "regenerate_full_image" } | { action: "confirm_scene_selection"; baselineAssetId: string; url: string; width: number; height: number };
     referenceWaitMs?: number;
     ecommerceReferenceReview?: CreativeReferenceReview | null;
     canCheckStatus?: boolean;
@@ -138,10 +139,17 @@ export function createCreativeAgentRun(input: CreativeRunRequest) {
     return request<{ run: CreativeAgentRun; conversation?: CreativeConversation; created: boolean }>("/api/agent/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
 }
 
-export function controlCreativeAgentRun(runId: string, action: "cancel" | "pause" | "resume" | "retry", expectedConversationId?: string, referenceRecovery?: CreativeReferenceRecovery) {
+export type CreativeSceneSelection = { brush?: SceneBrush; baselineAssetId: string; region: { x: number; y: number; width: number; height: number } };
+
+export function controlCreativeAgentRun(runId: string, action: "cancel" | "pause" | "resume" | "retry", expectedConversationId?: string, referenceRecovery?: CreativeReferenceRecovery | CreativeSceneSelection) {
     return request<{ run: CreativeAgentRun }>(`/api/agent/runs/${encodeURIComponent(runId)}/${action}`, {
         method: "POST",
-        ...(expectedConversationId ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId: expectedConversationId, ...(referenceRecovery ? { referenceRecovery } : {}) }) } : {}),
+        ...(expectedConversationId
+            ? {
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ conversationId: expectedConversationId, ...(referenceRecovery ? ("region" in referenceRecovery ? { sceneSelection: referenceRecovery } : { referenceRecovery }) : {}) }),
+              }
+            : {}),
     });
 }
 

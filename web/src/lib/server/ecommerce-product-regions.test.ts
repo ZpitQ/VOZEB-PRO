@@ -1,3 +1,4 @@
+import { buildSceneSelectionMask } from "@/lib/image-processing/protection-masks";
 import { buildSceneEditProtection } from "./ecommerce-protection.test-fixtures";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
@@ -13,6 +14,103 @@ describe("local scene protection", () => {
         sharp({ create: { width, height, channels: 4, background: color } })
             .png()
             .toBuffer();
+    it("transfers color without copying a shifted handle or losing the original grain", async () => {
+        const surface = async (color: string, handle: number) =>
+            sharp(await png(color))
+                .composite([
+                    { input: await png("#0000ff", 1, 1), left: handle, top: 1 },
+                    { input: await png("#909090", 1, 1), left: 4, top: 2 },
+                ])
+                .png()
+                .toBuffer();
+        const source = await surface("#aaaaaa", 1);
+        const protection = await buildSceneEditProtection(source, "scene", { x: 1, y: 1, width: 4, height: 2 }, ["recolor"], "user_selection", {
+            version: 1,
+            colorOnly: true,
+            strokes: [{ mode: "protect", radius: 1, points: [[1, 1]] }],
+        });
+        const { bytes } = await compositeSceneEdit(source, await surface("#882233", 3), protection);
+        const raw = await sharp(bytes).ensureAlpha().raw().toBuffer();
+        expect(raw.readUInt32BE(28)).toBe(0x0000ffff);
+        expect(raw.readUInt32BE(36)).toBe(0x882233ff);
+        expect(raw.readUInt32BE(64)).toBe(0x6e0819ff);
+    });
+    it.each([
+        [true, 0x882233ff],
+        ["weave-v2", 0x902a3bff],
+    ] as const)("removes displaced hardware and preserves the confirmed fabric algorithm %s", async (textureOnly, expected) => {
+        const source = await sharp(await png("#aaaaaa", 12))
+            .composite([{ input: await png("#0000ff", 1, 1), left: 1, top: 1 }])
+            .png()
+            .toBuffer();
+        const candidate = await sharp(await png("#882233", 12))
+            .composite([
+                { input: await png("#0000ff", 1, 1), left: 4, top: 1 },
+                { input: await png("#902a3b", 4, 2), left: 6, top: 1 },
+            ])
+            .png()
+            .toBuffer();
+        const protection = await buildSceneEditProtection(source, "scene", { x: 1, y: 1, width: 10, height: 2 }, ["recolor"], "user_selection", {
+            version: 1,
+            textureOnly,
+            strokes: [{ mode: "protect", radius: 1, points: [[1, 1]] }],
+        });
+        const { bytes } = await compositeSceneEdit(source, candidate, protection);
+        const raw = await sharp(bytes).ensureAlpha().raw().toBuffer();
+        expect(raw.readUInt32BE(52)).toBe(0x0000ffff);
+        expect(raw.readUInt32BE(64)).toBe(expected);
+        expect(raw.readUInt32BE(72)).toBe(0x902a3bff);
+    });
+    it("excludes a low-chroma backdrop even when its channel deltas overlap the shaded fabric", async () => {
+        const source = await png("#eeeeee", 12);
+        const candidate = await sharp(await png("#963c14", 12))
+            .composite([
+                { input: await png("#b47864", 1, 1), left: 4, top: 1 },
+                { input: await png("#d27850", 4, 2), left: 6, top: 1 },
+            ])
+            .png()
+            .toBuffer();
+        const protection = await buildSceneEditProtection(source, "scene", { x: 1, y: 1, width: 10, height: 2 }, ["recolor"], "user_selection", {
+            version: 1,
+            textureOnly: "weave-v3",
+            strokes: [{ mode: "protect", radius: 1, points: [[1, 1]] }],
+        });
+        const { bytes } = await compositeSceneEdit(source, candidate, protection);
+        const raw = await sharp(bytes).ensureAlpha().raw().toBuffer();
+        expect(raw.readUInt32BE(64)).toBe(0xd27850ff);
+        expect(raw.readUInt32BE(52)).toBe(0xeeeeeeff);
+    });
+    it.each([
+        { points: [[7, 1]], reason: "无效的修边笔迹" },
+        { points: [[3, 2]], reason: "请保留可编辑的区域" },
+        { points: [[2, 1]], reason: "修边范围与确认记录不一致" },
+    ] satisfies { points: [number, number][]; reason: string }[])("rejects invalid refined masks: $reason", async ({ points, reason }) => {
+        await expect(buildSceneSelectionMask({ width: 6, height: 4 }, region, ["recolor"], "user_selection", { version: 1, strokes: [{ mode: "protect", radius: 1, points }] }, { allowedPixels: 3, digest: "wrong" })).rejects.toThrow(reason);
+    });
+    it("restores excluded pixels inside a rectangle while allowing painted-back pixels", async () => {
+        const source = await png("#123456");
+        const target = { x: 1, y: 1, width: 4, height: 2 };
+        const protection = await buildSceneEditProtection(source, "scene", target, ["recolor"], "user_selection", {
+            version: 1,
+            strokes: [
+                {
+                    mode: "protect",
+                    radius: 1,
+                    points: [
+                        [1, 1],
+                        [5, 1],
+                    ],
+                },
+                { mode: "restore", radius: 1, points: [[4, 1]] },
+            ],
+        });
+        const { bytes, evidence } = await compositeSceneEdit(source, await png("#abcdef"), protection);
+        const raw = await sharp(bytes).ensureAlpha().raw().toBuffer();
+        expect(raw.readUInt32BE(32)).toBe(0x123456ff);
+        expect(raw.readUInt32BE(40)).toBe(0xabcdefff);
+        expect(raw.readUInt32BE(16)).toBe(0x123456ff);
+        expect(evidence).toMatchObject({ outsidePixels: 18, compositeOutsideChangedPixels: 0 });
+    });
     it("copies every outside pixel at its original coordinate and records exact differences", async () => {
         const source = await png("#123456");
         const generated = await png("#abcdef");

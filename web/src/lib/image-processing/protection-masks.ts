@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { sceneBrushAlpha, validSceneBrush, type SceneBrush, type SceneCoverage } from "./scene-brush.ts";
 import sharp from "sharp";
 
 import type { ImageProcessingRectangle, ImageProcessingSize } from "./contracts.ts";
@@ -26,13 +28,26 @@ export async function buildLocalEditMask(size: ImageProcessingSize, target: Imag
         .toBuffer();
 }
 
-export async function buildSceneSelectionMask(size: ImageProcessingSize, region: ImageProcessingRectangle, semantics: string[], selectionSource: "user_selection" | "analysis_hint") {
+export function sceneCoverage(alpha: Uint8Array, brush?: SceneBrush): SceneCoverage {
+    let allowedPixels = 0;
+    for (const a of alpha) if (a === 0) allowedPixels++;
+
+    return { ...(brush?.colorOnly ? { colorOnly: true as const } : {}), ...(brush?.textureOnly ? { textureOnly: brush.textureOnly } : {}), allowedPixels, digest: createHash("sha256").update(alpha).digest("hex") };
+}
+export async function buildSceneSelectionMask(size: ImageProcessingSize, region: ImageProcessingRectangle, semantics: string[], selectionSource: "user_selection" | "analysis_hint", brush?: SceneBrush, coverage?: SceneCoverage) {
     if (selectionSource !== "user_selection") throw new ImageProcessingRejection("selection_rejected", "局部场景编辑需要用户确认允许区域，自动矩形不是可信语义蒙版");
     if (!validPixelRectangle(region, size)) throw new ImageProcessingRejection("selection_rejected", "允许编辑区域越界或尺寸无效");
     if (region.width * region.height === size.width * size.height) throw new ImageProcessingRejection("selection_rejected", "整图选区必须使用全局编辑范围");
     if (!semantics.length || semantics.some((value) => typeof value !== "string" || !value.trim())) throw new ImageProcessingRejection("selection_rejected", "允许编辑区域缺少语义");
     const pixels = Buffer.alloc(size.width * size.height * 4, 255);
-    for (let y = region.y; y < region.y + region.height; y++) for (let x = region.x; x < region.x + region.width; x++) pixels[(y * size.width + x) * 4 + 3] = 0;
+    if (brush !== undefined && !validSceneBrush(brush, size)) throw new ImageProcessingRejection("selection_rejected", "无效的修边笔迹");
+    const alpha = brush && sceneBrushAlpha(region, brush);
+    const actual = alpha && sceneCoverage(alpha, brush);
+    if (actual?.allowedPixels === 0) throw new ImageProcessingRejection("selection_rejected", "请保留可编辑的区域");
+    if (actual?.textureOnly !== coverage?.textureOnly || actual?.colorOnly !== coverage?.colorOnly || actual?.digest !== coverage?.digest || actual?.allowedPixels !== coverage?.allowedPixels)
+        throw new ImageProcessingRejection("selection_rejected", "修边范围与确认记录不一致");
+    let index = 0;
+    for (let y = region.y; y < region.y + region.height; y++) for (let x = region.x; x < region.x + region.width; x++) pixels[(y * size.width + x) * 4 + 3] = alpha ? alpha[index++] : 0;
     return sharp(pixels, { raw: { ...size, channels: 4 } })
         .png()
         .toBuffer();

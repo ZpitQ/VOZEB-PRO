@@ -128,7 +128,7 @@ export type EcommerceGenerationSnapshot = {
         qualityStartedAt?: number;
         qualityCompletedAt?: number;
     };
-    fallback?: { reason: string };
+    fallback?: { reason: string; confirmSelection?: true };
     createdAt: number;
 };
 
