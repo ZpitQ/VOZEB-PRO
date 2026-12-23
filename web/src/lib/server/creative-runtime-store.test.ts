@@ -811,6 +811,17 @@ describe("creative runtime file provider", () => {
         expect(await listCreativeConversations("user", { surface: "chat", source: "agent", limit: 1 })).toEqual([agent]);
     });
 
+    it.each(["canvas", "drama"])("keeps retired %s conversations hidden and unchanged when saving a chat", async (surface) => {
+        const retired = { id: "retired", userId: "user", surface, source: surface, projectId: "historical-project", title: "Archived", status: "active", contextSummary: "", contextSummaryThroughSequence: 0, createdAt: 1, updatedAt: 1, lastMessageAt: 1 };
+        mocks.files.set("creative-runtime.json", { conversations: [retired] });
+
+        const chat = await createCreativeConversation("user", { surface: "chat", title: "New chat" });
+
+        expect(await listCreativeConversations("user")).toEqual([chat]);
+        expect(await getCreativeConversation("user", retired.id)).toBeNull();
+        expect(mocks.files.get("creative-runtime.json")).toMatchObject({ conversations: [chat, retired] });
+    });
+
     it("filters conversations by source before applying pagination", async () => {
         const first = await createCreativeConversation("user", { surface: "chat", source: "agent", title: "第一条" });
         await createCreativeConversation("user", { surface: "chat", source: "image-workbench", title: "其他来源" });

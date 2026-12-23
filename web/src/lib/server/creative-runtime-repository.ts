@@ -490,12 +490,16 @@ export function normalizeRuntimeDb(value: RuntimeFileDatabase): RuntimeFileDatab
         version: 1,
         nextEventId: Math.max(1, Number(value?.nextEventId) || 1),
         conversations: Array.isArray(value?.conversations)
-            ? value.conversations.map((item) => ({
-                  ...item,
-                  source: normalizeCreativeConversationSource(item.source) || "agent",
-                  contextSummary: typeof item.contextSummary === "string" ? item.contextSummary.trim() : "",
-                  contextSummaryThroughSequence: Math.max(0, Number(item.contextSummaryThroughSequence) || 0),
-              }))
+            ? value.conversations.map((item) =>
+                  item.surface !== "chat"
+                      ? item
+                      : {
+                            ...item,
+                            source: normalizeCreativeConversationSource(item.source) || "agent",
+                            contextSummary: typeof item.contextSummary === "string" ? item.contextSummary.trim() : "",
+                            contextSummaryThroughSequence: Math.max(0, Number(item.contextSummaryThroughSequence) || 0),
+                        },
+              )
             : [],
         messages: Array.isArray(value?.messages) ? value.messages : [],
         assets: Array.isArray(value?.assets) ? value.assets : [],
