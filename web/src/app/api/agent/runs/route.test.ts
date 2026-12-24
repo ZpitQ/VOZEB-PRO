@@ -69,10 +69,8 @@ describe("POST /api/agent/runs", () => {
         expect(mocks.createAgentRun).toHaveBeenCalledWith("user", {
             ...validInput(),
             conversationId: undefined,
-            projectId: undefined,
             skillIds: [],
             modelIds: [],
-            snapshot: undefined,
         });
         expect(mocks.after).toHaveBeenCalledWith(expect.any(Function));
     });
@@ -84,12 +82,16 @@ describe("GET /api/agent/runs", () => {
         mocks.getCurrentUser.mockResolvedValue({ id: "user" });
         mocks.listAgentRuns.mockResolvedValue([]);
     });
-
+    it.each(["surface=canvas", "surface=drama", "projectId=retired"])("does not broaden a retired filter to all runs: %s", async (query) => {
+        const response = await GET(new Request(`http://localhost/api/agent/runs?${query}`));
+        expect(response.status).toBe(400);
+        expect(mocks.listAgentRuns).not.toHaveBeenCalled();
+    });
     it("passes entity filters to the store instead of filtering a fixed in-memory page", async () => {
-        const response = await GET(new Request("http://localhost/api/agent/runs?conversationId=conversation-one&projectId=project-one&surface=canvas"));
+        const response = await GET(new Request("http://localhost/api/agent/runs?conversationId=conversation-one"));
 
         expect(response.status).toBe(200);
-        expect(mocks.listAgentRuns).toHaveBeenCalledWith({ userId: "user", conversationId: "conversation-one", projectId: "project-one", surface: "canvas", statuses: undefined, limit: 50 });
+        expect(mocks.listAgentRuns).toHaveBeenCalledWith({ userId: "user", conversationId: "conversation-one", surface: "chat", statuses: undefined, limit: 50 });
     });
 
     it("queries the latest active run directly for workspace recovery", async () => {
@@ -97,7 +99,7 @@ describe("GET /api/agent/runs", () => {
         const response = await GET(new Request("http://localhost/api/agent/runs?surface=chat&status=active&limit=1"));
 
         expect(response.status).toBe(200);
-        expect(mocks.listAgentRuns).toHaveBeenCalledWith({ userId: "user", conversationId: "", projectId: "", surface: "chat", statuses: ["planning", "running", "paused"], limit: 1 });
+        expect(mocks.listAgentRuns).toHaveBeenCalledWith({ userId: "user", conversationId: "", surface: "chat", statuses: ["planning", "running", "paused"], limit: 1 });
         expect(mocks.after).not.toHaveBeenCalled();
         expect(mocks.runGenerationTaskRecoveryBatch).not.toHaveBeenCalled();
     });

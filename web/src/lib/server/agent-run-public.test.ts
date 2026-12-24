@@ -103,7 +103,6 @@ describe("publicAgentRun", () => {
             assistantMessageId: "assistant",
             prompt: "@图片1 用户原始需求",
             publicPrompt: "图片1 用户原始需求",
-            snapshot: { private: true },
             referencedAssetIds: ["asset-one"],
             selectedSkillIds: ["skill-one"],
             requestedModelIds: ["video-pro"],
@@ -191,24 +190,8 @@ describe("publicAgentRun", () => {
         expect(serialized).not.toContain("candidate-failure-secret");
     });
 
-    it("removes review details and internal Canvas planning nodes from SSE events", () => {
+    it("removes review details from SSE events", () => {
         expect(publicAgentRunEvent({ id: "1", runId: "run", type: "run.review.needs_revision", data: { review: { summary: "secret" } }, createdAt: 1 }).data).toBeUndefined();
-        const event = publicAgentRunEvent({
-            id: "2",
-            runId: "run",
-            type: "canvas.ops",
-            data: {
-                reply: "开始生成",
-                ops: [
-                    { type: "add_node", id: "brief-run", nodeType: "brief", metadata: { agentBrief: { objective: "secret" } } },
-                    { type: "connect_nodes", fromNodeId: "brief-run", toNodeId: "task-run-0" },
-                    { type: "add_node", id: "task-run-0", nodeType: "task", metadata: { prompt: "internal-secret", model: "image-pro" } },
-                ],
-            },
-            createdAt: 1,
-        });
-
-        expect(event.data).toEqual({ reply: "开始生成", ops: [{ type: "add_node", id: "task-run-0", nodeType: "task", metadata: { model: "image-pro" } }] });
     });
 
     it("removes internal planning payloads from public SSE events", () => {

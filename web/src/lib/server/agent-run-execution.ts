@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { AgentImageProcessingFactChangedError, AgentImageProcessingProjectionError, observeAgentImageProcessingFact, type AgentImageProcessingObservation } from "./agent-run-image-processing-projection";
 import { getAuthSettings, refundUserPoints, type LogicalModelCapability } from "@/lib/auth/store";
 import { withCreativeFoundation, type CreativeReview } from "@/lib/creative-agent-contract";
-import { isCreativeAutoValue, type CreativeAsset, type CreativeGenerationMode, type CreativeGenerationPreferences, type CreativeSurface } from "@/lib/creative-runtime-contract";
+import { isCreativeAutoValue, type CreativeAsset, type CreativeGenerationMode, type CreativeGenerationPreferences } from "@/lib/creative-runtime-contract";
 import { creativeAssetReferenceAliases } from "@/lib/creative-asset-references";
 import { fetchInternalApi } from "@/lib/server/internal-origin";
 import { resolveLogicalModel, resolveLogicalModelCandidates } from "@/lib/server/logical-model-router";
@@ -10,12 +10,10 @@ import { assertCapabilityConstraints } from "@/lib/server/capability-constraints
 import { reviewCreativeOutputs } from "@/lib/server/creative-review-service";
 import { requestStructuredText, type TextPlanningCandidate } from "@/lib/server/text-planning-runtime";
 import { registerAgentTaskAssets } from "@/lib/server/agent-run-assets";
-import { buildAgentProjectHandoff } from "@/lib/server/agent-run-project-handoff";
 import { getAgentRun, reconcileAgentRunImageProcessingFacts, updateAgentRunById, updateAgentRunTaskById, type AgentRun, type AgentRunChildTask, type AgentRunReference, type AgentRunTask } from "@/lib/server/agent-run-store";
 import { resolveEcommerceRoleCandidates, routeEcommerceRole, type EcommerceRoleCandidate } from "@/lib/server/ecommerce-model-routing";
 import { publicEcommerceProgress } from "@/lib/server/ecommerce-generation-service";
 import { assetAccessUrl, creativeAssetContext, resolveTaskReferences } from "@/lib/server/agent-run-surface-policy";
-import { selectedCanvasNodeIds } from "@/lib/server/agent-run-canvas-snapshot";
 import { agentChildTaskTerminal, agentTaskCopies, resolveAgentTaskCount, resolveAgentVideoSeconds, validateAgentTaskResult, type AgentPlan } from "@/lib/server/agent-run-validation";
 import { agentRunCompletionReply, agentRunFailureMessage, resultSummary } from "@/lib/server/agent-run-messages";
 import { getCreativeAssetsByIds } from "@/lib/server/creative-runtime-store";
@@ -30,7 +28,7 @@ import { attachEcommerceTraceToGenerationLogs } from "@/lib/server/generation-lo
 import { getImageTask, updateImageTask } from "@/lib/server/image-task-store";
 import { videoFrameAssetIds, type VideoReferenceRole } from "@/lib/video-reference-contract";
 import type { AgentFunctionCallResult } from "./agent-function-call";
-import { agentSurfaceImageSize, canvasReferenceContext, canvasReferenceSupportsTask, canvasSnapshotNodes, isMediaReferenceType, resolveAgentTaskRatio, resolveCanvasTaskTargetNodeId, selectedCanvasReferenceNodes } from "./agent-run-task-input";
+import { resolveAgentTaskRatio } from "./agent-run-task-input";
 import { hasSystemAiCharge, readSystemAiBilling, systemAiBillingHeaders } from "./system-ai-billing";
 import { acceptsMediaReference, mergeTaskReferences, taskImageUrls, taskReferences, taskResultItems, textConstraintInstruction } from "./agent-run-execution-helpers";
 import { checkEcommerceResultWithFallback, checkEcommerceTechnicalResult, ecommerceQualityGate, ecommerceResultDeliveryGate, unavailableEcommerceQualityCheck } from "./ecommerce-quality-check";
@@ -39,7 +37,6 @@ import { ecommerceCheckpointMessage, hasUnresolvedEcommerceCheckpoint } from "./
 import { readCompletedImageTaskResult } from "./image-task-result-processing";
 import { ecommerceRunForTask } from "./ecommerce-generation-snapshot";
 
-export { planToOps, taskResultOps } from "./agent-run-canvas-ops";
 export { acceptsMediaReference, mergeTaskReferences, requestedTextLimit, reviewCorrection, taskImageUrls, taskReferences, taskResultItems, textConstraintInstruction } from "./agent-run-execution-helpers";
 
 class AgentChildTaskTerminalError extends Error {
@@ -121,19 +118,6 @@ export const agentPlanTool = {
                 properties: { summary: { type: "string" }, colors: { type: "array", items: { type: "string" } }, visualKeywords: { type: "array", items: { type: "string" } } },
                 additionalProperties: false,
             },
-            projectHandoff: {
-                type: "object",
-                properties: {
-                    surface: { type: "string", enum: ["canvas", "drama"] },
-                    title: { type: "string" },
-                    summary: { type: "string" },
-                    style: { type: "string" },
-                    ratio: { type: "string", enum: ["9:16", "16:9"] },
-                    assetIds: { type: "array", items: { type: "string" } },
-                },
-                required: ["surface", "title"],
-                additionalProperties: false,
-            },
             deliverables: {
                 type: "array",
                 minItems: 0,
@@ -142,7 +126,6 @@ export const agentPlanTool = {
                     properties: {
                         title: { type: "string" },
                         id: { type: "string" },
-                        targetNodeId: { type: "string" },
                         type: { type: "string", enum: ["text", "image", "video", "audio"] },
                         model: { type: "string" },
                         prompt: { type: "string" },
@@ -197,9 +180,7 @@ export function normalizeTasks(
     plan: AgentPlan,
     skills: Awaited<ReturnType<typeof getAuthSettings>>["agentSkills"],
     settings: Awaited<ReturnType<typeof getAuthSettings>>,
-    snapshot: unknown,
     requestPrompt: string,
-    surface: CreativeSurface,
     referencedAssets: CreativeAsset[],
     requestedImageSize?: string,
     generationPreferences?: CreativeGenerationPreferences,
@@ -210,16 +191,11 @@ export function normalizeTasks(
         .filter(Boolean)
         .join("\n\n");
     const globalDefaults = settings.generationDefaults;
-    const nodes = canvasSnapshotNodes(snapshot);
-    const selectedNodeIds = new Set(selectedCanvasNodeIds(snapshot).filter((id) => nodes.has(id)));
-    const selectedCanvasReferences = surface === "canvas" ? selectedCanvasReferenceNodes(snapshot) : [];
     const assets = new Map(referencedAssets.map((asset) => [asset.id, asset]));
     const referenceAliases = creativeAssetReferenceAliases(
         referencedAssets,
         referencedAssets.map((asset) => asset.id),
     );
-    const configuredImageSize = agentSurfaceImageSize(surface, snapshot);
-    const configuredSizeExplicit = surface === "canvas" && Boolean(configuredImageSize);
     const tasks: AgentRunTask[] = plan.deliverables.map((item, index) => {
         const optimizedPrompt = item.prompt.trim();
         const preferredSize = item.type === "image" ? generationPreferences?.image?.size : item.type === "video" ? generationPreferences?.video?.size : undefined;
@@ -227,47 +203,35 @@ export function normalizeTasks(
         const smartQuality = isCreativeAutoValue(preferredQuality) || isCreativeAutoValue(item.quality);
         const concretePreferredQuality = preferredQuality && !isCreativeAutoValue(preferredQuality) ? preferredQuality : undefined;
         const concretePlannedQuality = item.quality && !isCreativeAutoValue(item.quality) ? item.quality.trim() : undefined;
-        const targetNodeId = surface === "canvas" ? resolveCanvasTaskTargetNodeId(item.targetNodeId, item.type, selectedNodeIds, nodes) : undefined;
-        const target = targetNodeId ? nodes.get(targetNodeId) : undefined;
-        const canvasReferences = selectedCanvasReferences.filter((reference) => canvasReferenceSupportsTask(reference.type, item.type));
         const frameIds = item.type === "video" ? videoFrameAssetIds(generationPreferences?.video) : [];
         const frameIdSet = new Set(frameIds);
         const explicitFrameAssets = resolveTaskReferences(frameIds, assets, item.type);
-        const plannedAssets = target ? [] : resolveTaskReferences(item.assetIds, assets, item.type).filter((asset) => !frameIdSet.has(asset.id));
+        const plannedAssets = resolveTaskReferences(item.assetIds, assets, item.type).filter((asset) => !frameIdSet.has(asset.id));
         const selectedAssets = [...explicitFrameAssets, ...plannedAssets];
         const frameRoles = new Map<string, VideoReferenceRole>([
             ...(generationPreferences?.video?.firstFrameAssetId ? ([[generationPreferences.video.firstFrameAssetId, "first_frame"]] as const) : []),
             ...(generationPreferences?.video?.lastFrameAssetId ? ([[generationPreferences.video.lastFrameAssetId, "last_frame"]] as const) : []),
         ]);
-        const references = [
-            ...(canvasReferences.length
-                ? canvasReferences.map((reference) => ({ nodeId: reference.nodeId, url: reference.url, type: reference.type }))
-                : target?.url && isMediaReferenceType(target.type)
-                  ? [{ nodeId: targetNodeId, url: target.url, type: target.type }]
-                  : []),
-            ...selectedAssets.flatMap((asset) => {
-                const url = assetAccessUrl(asset);
-                const role = frameRoles.get(asset.id);
-                return url && asset.type !== "text"
-                    ? [
-                          {
-                              assetId: asset.id,
-                              url,
-                              type: asset.type,
-                              ...(role ? { role } : {}),
-                              ...(Number.isFinite(asset.width) ? { width: asset.width } : {}),
-                              ...(Number.isFinite(asset.height) ? { height: asset.height } : {}),
-                          },
-                      ]
-                    : [];
-            }),
-        ] satisfies AgentRunReference[];
+        const references = selectedAssets.flatMap((asset): AgentRunReference[] => {
+            const url = assetAccessUrl(asset);
+            const role = frameRoles.get(asset.id);
+            return url && asset.type !== "text"
+                ? [
+                      {
+                          assetId: asset.id,
+                          url,
+                          type: asset.type,
+                          ...(role ? { role } : {}),
+                          ...(Number.isFinite(asset.width) ? { width: asset.width } : {}),
+                          ...(Number.isFinite(asset.height) ? { height: asset.height } : {}),
+                      },
+                  ]
+                : [];
+        });
         const primaryReference = references[0];
         const referenceContext = selectedAssets.map((asset) => creativeAssetContext(asset, referenceAliases.get(asset.id))).join("\n");
-        const selectedCanvasContext = canvasReferenceContext(canvasReferences);
         return {
             id: item.id?.trim() || `task-${index}`,
-            targetNodeId: target ? targetNodeId : undefined,
             referenceAssetId: selectedAssets[0]?.id,
             referenceUrl: primaryReference?.url,
             referenceType: primaryReference?.type,
@@ -276,23 +240,22 @@ export function normalizeTasks(
             type: item.type,
             model: resolvePlannedModel(settings, item.type, item.model),
             optimizedPrompt,
-            prompt: `${withCreativeFoundation(optimizedPrompt, plan.foundation)}${skillInstructions ? `\n\n执行以下已选 Skill 约束：\n${skillInstructions}` : ""}${textConstraintInstruction(requestPrompt, item.type)}${target ? `\n\n基于画布已有节点进行局部修改：${target.summary}` : ""}${selectedCanvasContext ? `\n\n使用本轮画布引用：\n${selectedCanvasContext}` : ""}${referenceContext ? `\n\n使用已引用创作资产：${referenceContext}` : ""}`,
+            prompt: `${withCreativeFoundation(optimizedPrompt, plan.foundation)}${skillInstructions ? `\n\n执行以下已选 Skill 约束：\n${skillInstructions}` : ""}${textConstraintInstruction(requestPrompt, item.type)}${referenceContext ? `\n\n使用已引用创作资产：${referenceContext}` : ""}`,
             count: resolveAgentTaskCount(
                 item.type,
                 item.type === "image" ? generationPreferences?.image?.count || item.count : item.type === "video" ? generationPreferences?.video?.count || item.count : item.count,
                 item.type === "video" ? defaults.videoCount || defaults.count : defaults.count,
-                item.type === "image" ? globalDefaults.canvasImageCount : undefined,
             ),
             ratio: resolveAgentTaskRatio({
                 type: item.type,
                 requestPrompt,
                 requestedImageSize,
-                configuredImageSize: preferredSize !== undefined ? preferredSize : configuredImageSize,
-                configuredSizeExplicit: preferredSize !== undefined ? true : configuredSizeExplicit,
+                configuredImageSize: preferredSize,
+                configuredSizeExplicit: preferredSize !== undefined,
                 plannedRatio: item.ratio,
                 defaultSize: textDefault(defaults.size),
                 globalSize: ["image", "video"].includes(item.type) ? globalDefaults.imageSize : undefined,
-                reference: target || canvasReferences.find((reference) => reference.type === "image") || (selectedAssets[0]?.type === "image" ? selectedAssets[0] : undefined),
+                reference: selectedAssets[0]?.type === "image" ? selectedAssets[0] : undefined,
             }),
             quality:
                 concretePreferredQuality ||
@@ -509,14 +472,8 @@ export async function executeTasks(runId: string, origin: string, cookie: string
                         executionId,
                     );
                 }
-                let completedRun = (await getAgentRun(runId)) || run;
-                const projectHandoff = await buildAgentProjectHandoff(completedRun);
-                if (projectHandoff && !completedRun.projectHandoffEmitted) {
-                    const emitted = await updateAgentRunById(runId, { projectHandoffEmitted: true }, { type: "project.handoff", data: projectHandoff }, ["running"], executionId);
-                    if (!emitted) return;
-                    completedRun = emitted;
-                }
-                const reply = `${agentRunCompletionReply(completedRun)}${projectHandoff ? `\n\n已创建${projectHandoff.surface === "canvas" ? "画布" : "短剧"}项目「${projectHandoff.title}」，可以从当前对话直接打开。` : ""}`;
+                const completedRun = (await getAgentRun(runId)) || run;
+                const reply = agentRunCompletionReply(completedRun);
                 const backgroundReview = !shouldBlockOnReview(completedRun) && !completedRun.reviewed;
                 await updateAgentRunById(
                     runId,
@@ -526,7 +483,7 @@ export async function executeTasks(runId: string, origin: string, cookie: string
                         ...(backgroundReview ? { reviewStatus: "review_pending" as const, reviewAttempts: completedRun.reviewAttempts || 0 } : {}),
                         timings: { ...(completedRun.timings || { requestAcceptedAt: completedRun.createdAt }), allResultsReadyAt: completedRun.timings?.allResultsReadyAt || Date.now(), runCompletedAt: Date.now() },
                     },
-                    { type: "run.completed", data: { completed: completedRun.tasks.length, assetIds: completedRun.assetIds, projectHandoff, reply } },
+                    { type: "run.completed", data: { completed: completedRun.tasks.length, assetIds: completedRun.assetIds, reply } },
                     ["running"],
                     executionId,
                 );
@@ -569,7 +526,7 @@ export async function executeTasks(runId: string, origin: string, cookie: string
 
 function shouldBlockOnReview(run: AgentRun) {
     if (run.ecommerceSnapshot?.qualityPolicy) return false;
-    return run.tasks.length > 1 || run.surface === "drama" || /严格检查|高质量模式|完整复盘/u.test(run.prompt);
+    return run.tasks.length > 1 || /严格检查|高质量模式|完整复盘/u.test(run.prompt);
 }
 
 export async function processAgentRunReview(run: AgentRun, origin: string, cookie: string, lease?: GenerationTaskLease) {
@@ -1048,8 +1005,6 @@ export function taskPath(type: AgentRunTask["type"]) {
 }
 
 export async function dispatchTask(task: AgentRunTask, origin: string, cookie: string, settings: Awaited<ReturnType<typeof getAuthSettings>>, run: AgentRun, executionId: string, attempt: number) {
-    const directTextContent = run.surface === "canvas" ? directCanvasTextContent(task) : null;
-    if (directTextContent) return { result: { content: directTextContent }, sourceTaskIds: [`direct-${run.id}-${task.id}`] };
     const ecommerceResolved = task.ecommerceExecution ? routeEcommerceRole(settings, "image_generation", task.ecommerceExecution.modelSnapshot) : null;
     if (task.ecommerceExecution && !ecommerceResolved) throw new Error("电商生图执行快照已失效，请重新发起任务");
     const model = task.ecommerceExecution?.modelSnapshot.logicalModelId || resolvePlannedModel(settings, task.type, task.model);
@@ -1076,8 +1031,8 @@ export async function dispatchTask(task: AgentRunTask, origin: string, cookie: s
     };
     const path = task.type === "image" ? "/api/image-tasks" : task.type === "video" ? "/api/video-generation-tasks" : task.type === "audio" ? "/api/audio-tasks" : "/api/text-tasks";
     const references = taskReferences(task);
-    const source = run.surface === "canvas" ? "canvas" : run.surface === "drama" ? "drama" : "agent";
-    const context = { conversationId: run.conversationId, runId: run.id, surface: run.surface, projectId: run.projectId, parentTaskId: task.id, attemptNo: attempt, clientRequestId: `${run.clientRequestId}:${task.id}:${attempt}` };
+    const source = "agent";
+    const context = { conversationId: run.conversationId, runId: run.id, surface: run.surface, parentTaskId: task.id, attemptNo: attempt, clientRequestId: `${run.clientRequestId}:${task.id}:${attempt}` };
     const body =
         task.type === "image"
             ? {
@@ -1231,25 +1186,12 @@ export async function linkAgentChildTask(run: AgentRun, task: AgentRunTask, task
         conversationId: run.conversationId,
         runId: run.id,
         surface: run.surface,
-        projectId: run.projectId,
         parentTaskId: run.id,
         attemptNo: attempt,
     });
     const current = await getAgentRun(run.id);
     if (current) await reconcileAgentRunImageProcessingFacts(current);
     return linked;
-}
-
-export function directCanvasTextContent(task: AgentRunTask) {
-    if (task.type !== "text") return null;
-    const prompt = task.prompt.split(/\n\n(?:严格输出要求|基于画布已有节点|请保持与以下已完成产物一致)：/u)[0]?.trim() || "";
-    if (!/(?:文字|文本|内容|文案|标题).{0,16}(?:节点|卡片|便签)|(?:节点|卡片|便签).{0,16}(?:文字|文本|内容|文案|标题)|画布/u.test(prompt)) return null;
-    const quoted = prompt.match(/(?:内容|文字|文本|文案|标题)[^“"「『'`]{0,18}(?:写(?:着|成)?|写为|为|是|设置为|设为|改为|改成|填(?:写)?为)[:：\s]*[“"「『'`]([^”"」』'`]{1,500})[”"」』'`]/u);
-    if (quoted?.[1]?.trim()) return quoted[1].trim();
-    const displayed = prompt.match(/(?:写着|写有|显示|展示)[:：\s]*[“"「『'`]([^”"」』'`]{1,500})[”"」』'`]/u);
-    if (displayed?.[1]?.trim()) return displayed[1].trim();
-    const plain = prompt.match(/(?:内容|文字|文本|文案|标题)[^，。；;\n]{0,18}(?:写(?:成)?|写为|为|是|设置为|设为|改为|改成|填(?:写)?为)[:：\s]*([^，。；;\n]{1,160})/u);
-    return plain?.[1]?.trim() || null;
 }
 
 async function pollAgentCopy(task: AgentRunTask, origin: string, path: string, imageId: string, cookie: string, runId: string, executionId: string, recoverNeedsReview: boolean) {

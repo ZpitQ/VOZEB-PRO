@@ -71,7 +71,6 @@ function taskSummary(record: StoredGenerationTaskRecord, user?: { accountId: str
         surface: record.surface,
         conversationId: record.conversationId,
         runId: record.runId,
-        projectId: record.projectId,
         parentTaskId: record.parentTaskId,
         attemptNo: record.attemptNo,
         model,

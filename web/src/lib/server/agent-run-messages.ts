@@ -1,21 +1,20 @@
 import type { AgentRun, AgentRunTask } from "./agent-run-store";
 
-export function agentTaskCompletionMessage(task: AgentRunTask, surface: AgentRun["surface"] = "canvas") {
+export function agentTaskCompletionMessage(task: AgentRunTask) {
     if (task.type === "text") {
         const summary = resultSummary(task.result);
         return summary ? `「${task.title}」已完成：\n${sliceUnicode(summary, 1600)}` : `「${task.title}」已完成。`;
     }
-    return surface === "canvas" ? `「${task.title}」已生成并返回画布。` : `「${task.title}」已生成。`;
+    return `「${task.title}」已生成。`;
 }
 
 export function agentRunCompletionReply(run: AgentRun) {
     const completed = run.tasks.filter((task) => task.status === "completed");
-    if (!completed.length && run.projectHandoff) return "项目资料已整理完成。";
     if (wantsTextOnly(run.prompt) && completed.length === 1 && completed[0].type === "text") {
         return enforceRequestedLength(conciseTextResult(resultSummary(completed[0].result)), run.prompt) || `「${completed[0].title}」已完成。`;
     }
     const visibleTasks = run.surface === "chat" ? completed.filter((task) => task.type === "text") : completed;
-    const details = visibleTasks.map((task) => agentTaskCompletionMessage(task, run.surface)).join("\n\n");
+    const details = visibleTasks.map((task) => agentTaskCompletionMessage(task)).join("\n\n");
     return `已完成 ${completed.length} 个创作任务。${details ? `\n\n${details}` : ""}`;
 }
 

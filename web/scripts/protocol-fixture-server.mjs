@@ -299,20 +299,7 @@ function selectedToolName(payload) {
     const explicit = tool?.name || tool?.function?.name || "";
     if (explicit) return explicit;
     const source = JSON.stringify(payload);
-    return (
-        [
-            "create_agent_plan",
-            "plan_workbench_action",
-            "review_creative_outputs",
-            "analyze_ecommerce_references",
-            "plan_ecommerce_edit",
-            "check_ecommerce_results",
-            "analyze_drama_content",
-            "design_drama_visuals",
-            "decompose_ecommerce_image",
-            "make_plan",
-        ].find((name) => source.includes(name)) || ""
-    );
+    return ["create_agent_plan", "plan_workbench_action", "review_creative_outputs", "analyze_ecommerce_references", "plan_ecommerce_edit", "check_ecommerce_results", "decompose_ecommerce_image", "make_plan"].find((name) => source.includes(name)) || "";
 }
 
 async function toolArguments(name, payload) {
@@ -456,13 +443,13 @@ async function toolArguments(name, payload) {
         }
         return {
             intent: "generation",
-            objective: "验证 Canvas Agent 稳定生成链路",
+            objective: "验证统一创作 Agent 稳定生成链路",
             audience: "协议测试用户",
             reply: "已收到，我会生成一张横版协议测试图片。",
             decisions: [{ label: "模型", value: "mock-image", reason: "使用本地协议测试模型" }],
             foundation: {
                 complexity: "simple",
-                brief: { objective: "验证 Canvas Agent 稳定生成链路" },
+                brief: { objective: "验证统一创作 Agent 稳定生成链路" },
                 direction: { summary: "清晰的蓝色横版测试画面" },
             },
             deliverables: [{ id: "fixture-image", title: "协议测试图片", type: "image", model: "mock-image", prompt: "生成一张蓝色横版协议测试图片", count: 1, ratio: "16:9", quality: "high", dependencies: [] }],
@@ -482,59 +469,6 @@ async function toolArguments(name, payload) {
         };
     }
     if (name === "review_creative_outputs") return { mode: "visual", status: "passed", score: 100, summary: "协议测试产物通过", issues: [], retryTaskIds: [] };
-    if (name === "analyze_drama_content") {
-        const sourceText = dramaSourceText(payload) || "主角推门说：测试开始。";
-        return {
-            episode: { outline: "主角进入测试场景并完成一句对白。", hook: "门突然打开。", nextPreview: "下一幕继续。", sourceRange: "全文" },
-            characters: [{ name: "主角", description: "协议测试角色" }],
-            scenes: [{ name: "测试房间", description: "明亮整洁的房间" }],
-            props: [],
-            clues: [],
-            shots: [
-                {
-                    title: "进入房间",
-                    description: sourceText,
-                    sourceText,
-                    shotBoundary: "角色进入形成新镜头",
-                    dialogue: "测试开始。",
-                    narration: "",
-                    utterances: [{ type: "dialogue", speaker: "主角", text: "测试开始。" }],
-                    duration: 5,
-                    characterNames: ["主角"],
-                    sceneName: "测试房间",
-                    propNames: [],
-                    clueNames: [],
-                },
-            ],
-        };
-    }
-    if (name === "design_drama_visuals") {
-        return {
-            shots: [
-                {
-                    shotId: firstShotId(payload) || "shot-1",
-                    imagePrompt: "主角推门进入明亮房间",
-                    videoPrompt: "镜头缓慢推进，主角推门进入",
-                    cameraMotion: "缓慢推进",
-                    startFramePrompt: "关闭的房门",
-                    endFramePrompt: "主角站在房间中央",
-                    negativePrompt: "模糊，畸形",
-                    continuity: {
-                        shotSize: "中景",
-                        cameraAngle: "平视",
-                        composition: "主体居中",
-                        characterBlocking: "主角从左向右进入",
-                        gazeDirection: "看向前方",
-                        actionStart: "推门",
-                        actionEnd: "站定",
-                        screenDirection: "左到右",
-                        axisRule: "保持180度轴线",
-                        continuityNotes: "保持角色服装和场景一致",
-                    },
-                },
-            ],
-        };
-    }
     return {};
 }
 
@@ -842,15 +776,6 @@ function plannerRequestText(payload) {
     const userMessage = messages.findLast((message) => message?.role === "user");
     const content = userMessage?.content ?? (typeof payload.input === "string" ? payload.input : "");
     return typeof content === "string" ? content : JSON.stringify(content);
-}
-
-function dramaSourceText(payload) {
-    try {
-        const value = JSON.parse(plannerRequestText(payload));
-        return typeof value?.script === "string" ? value.script.trim() : "";
-    } catch {
-        return "";
-    }
 }
 
 function plannerGenerationMode(payload) {

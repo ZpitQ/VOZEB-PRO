@@ -104,8 +104,6 @@ test("custom Gemini 4K requests preserve native pixels across image task sources
     const cases = [
         { source: "image-workbench", size: "16:9" },
         { source: "agent", size: "16:9" },
-        { source: "canvas", size: "16:9" },
-        { source: "drama", size: "16:9" },
         { source: "image-workbench", size: "auto" },
         { source: "image-workbench", size: "16:9", reference: true },
     ];

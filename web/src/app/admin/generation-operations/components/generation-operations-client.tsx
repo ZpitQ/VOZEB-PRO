@@ -61,9 +61,7 @@ export function GenerationOperationsClient() {
                     ? `/api/agent/runs/${encodeURIComponent(task.id)}/tasks/${encodeURIComponent(task.retryTaskId || "")}/retry`
                     : task.type === "agent"
                       ? `/api/agent/runs/${encodeURIComponent(task.id)}/cancel`
-                      : task.type === "render"
-                        ? `/api/drama/render/${encodeURIComponent(task.id)}`
-                        : `/api/${task.type}-tasks/${encodeURIComponent(task.id)}`;
+                      : `/api/${task.type}-tasks/${encodeURIComponent(task.id)}`;
             const response = await fetch(url, action === "retry" || task.type === "agent" ? { method: "POST" } : { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "cancelled" }) });
             const payload = (await response.json().catch(() => ({}))) as { msg?: string; error?: string };
             if (!response.ok) throw new Error(payload.msg || payload.error || "任务操作失败");
@@ -141,7 +139,6 @@ export function GenerationOperationsClient() {
                         <div className="mt-1 text-xs text-zinc-500">
                             {surfaceLabel(task.surface)}
                             {task.channelId ? ` · 渠道 ${task.channelId}` : ""}
-                            {task.projectId ? ` · 项目 ${task.projectId.slice(0, 8)}` : ""}
                         </div>
                         <AgentPlannerAuditSummary task={task} />
                     </div>
@@ -249,7 +246,7 @@ export function GenerationOperationsClient() {
                                 value={search}
                                 allowClear
                                 aria-label="搜索生成任务"
-                                placeholder="任务、用户 ID、模型、会话或项目"
+                                placeholder="任务、用户 ID、模型、会话"
                                 enterButton="查询"
                                 onChange={(event) => setSearch(event.target.value)}
                                 onSearch={(value) => {
@@ -264,7 +261,7 @@ export function GenerationOperationsClient() {
                                     value={type || undefined}
                                     allowClear
                                     placeholder="任务类型"
-                                    options={["agent", "text", "image", "video", "audio", "render"].map((value) => ({ value, label: taskTypeLabel(value) }))}
+                                    options={["agent", "text", "image", "video", "audio"].map((value) => ({ value, label: taskTypeLabel(value) }))}
                                     onChange={(value) => {
                                         setPage(1);
                                         setType(value || "");
@@ -292,11 +289,7 @@ export function GenerationOperationsClient() {
                                     value={surface || undefined}
                                     allowClear
                                     placeholder="创作入口"
-                                    options={[
-                                        { value: "chat", label: "创作对话" },
-                                        { value: "canvas", label: "Canvas" },
-                                        { value: "drama", label: "短剧" },
-                                    ]}
+                                    options={[{ value: "chat", label: "创作对话" }]}
                                     onChange={(value) => {
                                         setPage(1);
                                         setSurface(value || "");
@@ -472,13 +465,13 @@ function ReviewTag() {
 }
 
 function taskTypeLabel(value: string) {
-    return ({ agent: "Agent", text: "文本", image: "图片", video: "视频", audio: "音频", render: "合成" } as Record<string, string>)[value] || value;
+    return ({ agent: "Agent", text: "文本", image: "图片", video: "视频", audio: "音频" } as Record<string, string>)[value] || value;
 }
 function statusLabel(value: string) {
     return ({ pending: "排队", running: "执行中", paused: "已暂停", success: "成功", error: "失败", cancelled: "已取消" } as Record<string, string>)[value] || value;
 }
 function surfaceLabel(value?: string) {
-    return value === "canvas" ? "Canvas" : value === "drama" ? "短剧" : value === "chat" ? "创作对话" : "专业工作台";
+    return value === "chat" ? "创作对话" : "专业工作台";
 }
 function formatDuration(ms: number) {
     if (!ms) return "0 秒";

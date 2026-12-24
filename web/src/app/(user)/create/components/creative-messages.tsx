@@ -2,8 +2,7 @@
 import type { CreativeSceneSelection } from "@/services/api/creative";
 
 import { App, Button, Dropdown, Image, Popover, Tooltip } from "antd";
-import { AlertTriangle, Check, Clapperboard, Clock3, Copy, Download, ExternalLink, FileAudio2, Film, Info, Link2, MoreHorizontal, PanelsTopLeft, PencilLine, RotateCw } from "lucide-react";
-import Link from "next/link";
+import { AlertTriangle, Check, Clock3, Copy, Download, FileAudio2, Film, Info, Link2, MoreHorizontal, PencilLine, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { downloadAgentMedia, type AgentMediaDownload } from "@/components/agent/agent-media-download";
@@ -14,13 +13,12 @@ import { agentMediaPreviewPopupStyles, AgentMediaPreview, getAgentMediaPreviewCo
 import { SiteLogo } from "@/components/layout/site-logo";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { useCreativeAgentModels } from "@/hooks/use-creative-agent-options";
-import { isCreativeProjectHandoff, type CreativeAsset, type CreativeMessage, type CreativeProjectHandoff, type CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
+import { type CreativeAsset, type CreativeMessage, type CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { imagePreviewUrl } from "@/lib/media-image-url";
 import { cn } from "@/lib/utils";
 import { userAvatarFallback } from "@/lib/user-avatar";
 import { DEFAULT_SITE_TITLE } from "@/lib/site-brand";
-import type { MaterializedCreativeProject } from "@/services/creative-project-handoff";
 import { getCreativeAgentRun, type CreativeAgentRun } from "@/services/api/creative";
 import { usePublicSessionStore } from "@/stores/use-public-session-store";
 
@@ -36,11 +34,7 @@ export function CreativeMessages({
     messages,
     assets,
     loading,
-    projectLinks,
-    projectErrors,
     runDetails,
-    materializingProjectId,
-    onMaterializeProject,
     onRetryMessage,
     onAdjustRequest,
     onRegenerateFullImage,
@@ -59,11 +53,7 @@ export function CreativeMessages({
     messages: CreativeMessage[];
     assets: CreativeAsset[];
     loading: boolean;
-    projectLinks: Record<string, MaterializedCreativeProject>;
-    projectErrors: Record<string, string>;
     runDetails: Record<string, CreativeAgentRun>;
-    materializingProjectId?: string;
-    onMaterializeProject: (handoff: CreativeProjectHandoff) => Promise<MaterializedCreativeProject>;
     onRetryMessage: (message: CreativeMessage, run?: CreativeAgentRun) => Promise<boolean | void>;
     onAdjustRequest?: (message: CreativeMessage, run?: CreativeAgentRun) => void;
     onRegenerateFullImage?: (runId: string) => Promise<void>;
@@ -148,10 +138,6 @@ export function CreativeMessages({
                             outputAssets={outputAssets}
                             run={mediaRound.run}
                             modelNames={modelNames}
-                            projectLinks={projectLinks}
-                            projectErrors={projectErrors}
-                            materializingProjectId={materializingProjectId}
-                            onMaterializeProject={onMaterializeProject}
                             onRetryMessage={onRetryMessage}
                             onAdjustRequest={onAdjustRequest}
                             onRegenerateFullImage={onRegenerateFullImage}
@@ -168,7 +154,6 @@ export function CreativeMessages({
                 if (mediaRounds.assistantMessageIds.has(item.id)) return null;
                 const referencedAssets = item.role === "user" ? messageAssetIds(item).flatMap((id) => assetById.get(id) || []) : [];
                 const itemAssets = [...referencedAssets, ...(assetsByMessage.get(item.id) || []), ...(item.runId ? assetsByMessage.get(item.runId) || [] : [])].filter((asset, index, list) => list.findIndex((current) => current.id === asset.id) === index);
-                const handoff = isCreativeProjectHandoff(item.metadata.projectHandoff) ? item.metadata.projectHandoff : null;
                 const displayContent = item.status === "failed" ? friendlyAgentError(item.content) : formatAgentMessageText(item.content);
                 const textAssetContent = itemAssets
                     .filter((asset) => asset.type === "text" && asset.status === "ready" && asset.textContent?.trim())
@@ -201,15 +186,6 @@ export function CreativeMessages({
                             )}
                             {item.role === "user" ? <CreativeUserMessageMeta message={item} /> : null}
                             {item.role !== "user" && itemAssets.length ? <CreativeAssetResults assets={itemAssets} messageText={displayContent} selectedAssetIds={selectedAssetIds} onToggleAsset={onToggleAsset} /> : null}
-                            {handoff ? (
-                                <ProjectHandoffAction
-                                    handoff={handoff}
-                                    project={projectLinks[handoff.id]}
-                                    error={projectErrors[handoff.id]}
-                                    loading={materializingProjectId === handoff.id}
-                                    onMaterialize={() => void onMaterializeProject(handoff).catch(() => undefined)}
-                                />
-                            ) : null}
                             {item.role === "assistant" && failedRound ? <RetryAction onRetry={() => onRetryMessage(failedRound.assistant, failedRound.run)} detail={failedTasks.length ? `${failedTasks.length} 项生成失败` : undefined} /> : null}
                             {item.role !== "user" && !running ? <AgentMessageActions text={textAssetContent || (downloads.length ? "" : displayContent)} downloads={downloads.length ? [] : downloads} /> : null}
                         </div>
@@ -229,10 +205,6 @@ function CreativeMediaRound({
     outputAssets,
     run,
     modelNames,
-    projectLinks,
-    projectErrors,
-    materializingProjectId,
-    onMaterializeProject,
     onRetryMessage,
     onAdjustRequest,
     onRegenerateFullImage,
@@ -250,10 +222,6 @@ function CreativeMediaRound({
     outputAssets: CreativeAsset[];
     run?: CreativeAgentRun;
     modelNames: ReadonlyMap<string, string>;
-    projectLinks: Record<string, MaterializedCreativeProject>;
-    projectErrors: Record<string, string>;
-    materializingProjectId?: string;
-    onMaterializeProject: (handoff: CreativeProjectHandoff) => Promise<MaterializedCreativeProject>;
     onRetryMessage: (message: CreativeMessage, run?: CreativeAgentRun) => Promise<boolean | void>;
     onAdjustRequest?: (message: CreativeMessage, run?: CreativeAgentRun) => void;
     onRegenerateFullImage?: (runId: string) => Promise<void>;
@@ -267,7 +235,6 @@ function CreativeMediaRound({
 }) {
     const siteLogoUrl = usePublicSessionStore((state) => state.payload?.settings?.site?.logoUrl || "/logo.svg");
     const displayContent = assistantMessage.status === "failed" ? friendlyAgentError(assistantMessage.content) : formatAgentMessageText(assistantMessage.content);
-    const handoff = isCreativeProjectHandoff(assistantMessage.metadata.projectHandoff) ? assistantMessage.metadata.projectHandoff : null;
     const failedTasks = run?.tasks.filter((task) => task.status === "failed") || [];
     const mediaOutputs = outputAssets.filter((asset) => asset.type !== "text" && assetUrl(asset));
     const videoOutputs = mediaOutputs.filter((asset) => asset.type === "video");
@@ -389,15 +356,6 @@ function CreativeMediaRound({
                                 <CreativeRoundActions outputAssets={outputAssets} run={run} selectedAssetIds={selectedAssetIds} onToggleAsset={onToggleAsset} />
                             ) : null}
                         </div>
-                        {handoff ? (
-                            <ProjectHandoffAction
-                                handoff={handoff}
-                                project={projectLinks[handoff.id]}
-                                error={projectErrors[handoff.id]}
-                                loading={materializingProjectId === handoff.id}
-                                onMaterialize={() => void onMaterializeProject(handoff).catch(() => undefined)}
-                            />
-                        ) : null}
                         {!isFailedMediaRound && failedTasks.length ? <RetryAction onRetry={() => onRetryMessage(assistantMessage, run)} detail={`${failedTasks.length} 项生成失败`} /> : null}
                     </div>
                 </div>
@@ -808,34 +766,6 @@ async function runRetry(retry: () => Promise<boolean | void>, setRetrying: (valu
 
 function creativeRoundFailed(message: CreativeMessage, run?: CreativeAgentRun) {
     return message.status === "failed" || run?.status === "failed" || run?.tasks.some((task) => task.status === "failed") === true;
-}
-
-function ProjectHandoffAction({ handoff, project, error, loading, onMaterialize }: { handoff: CreativeProjectHandoff; project?: MaterializedCreativeProject; error?: string; loading: boolean; onMaterialize: () => void }) {
-    const Icon = handoff.surface === "canvas" ? PanelsTopLeft : Clapperboard;
-    const label = handoff.surface === "canvas" ? "画布项目" : "短剧项目";
-    return (
-        <div className="mt-4 flex min-h-14 items-center gap-3 rounded-md border border-stone-200 bg-stone-50 px-3 py-2.5 dark:border-stone-700 dark:bg-stone-900">
-            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-white text-stone-700 dark:bg-stone-800 dark:text-stone-200">
-                <Icon className="size-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{handoff.title}</span>
-                <span className={cn("mt-0.5 block text-xs text-stone-500 dark:text-stone-400", error && "text-red-600 dark:text-red-300")}>{error || `${handoff.assets.length} 份资产已交接到${label}`}</span>
-            </span>
-            {project ? (
-                <Link
-                    href={project.href}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-stone-300 bg-white px-3 text-sm font-medium text-stone-800 transition hover:border-stone-400 hover:bg-stone-100 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100 dark:hover:border-stone-500 dark:hover:bg-stone-700"
-                >
-                    打开 <ExternalLink className="size-3.5" />
-                </Link>
-            ) : (
-                <Button className="!h-9 !shrink-0" loading={loading} onClick={onMaterialize}>
-                    {error ? "重试" : "创建项目"}
-                </Button>
-            )}
-        </div>
-    );
 }
 
 function CreativeAssetResults({

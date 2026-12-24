@@ -37,8 +37,6 @@ description: VOZEB PRO 环境变量、模型渠道、服务器媒体与支付配
 | `VOZEB_PRO_GENERATION_WORKER_HEARTBEAT_MS`   | 否               | Worker 心跳间隔，默认 15000ms                                                         |
 | `VOZEB_PRO_GENERATION_WORKER_STALE_MS`       | 否               | 就绪检查判定 Worker 失联的窗口，默认 90000ms                                          |
 | `VOZEB_PRO_APP_URL`                          | 文档站可选       | 独立文档站使用的主应用地址，使文档 favicon 跟随后台站点图标                           |
-| `FFMPEG_PATH`                                | 否               | 本机 FFmpeg 不在 PATH 时填写；Docker 已内置 FFmpeg                                    |
-| `FFPROBE_PATH`                               | 否               | 可选的 FFprobe 路径；默认使用 `FFMPEG_PATH` 同目录二进制或系统 PATH                   |
 | `VOZEB_PRO_CONTENT_MODERATION_PROVIDER`      | 否               | 作品审核信号 Provider：`manual`、`keywords` 或 `http`，默认人工审核                   |
 | `VOZEB_PRO_CONTENT_MODERATION_KEYWORDS`      | keywords 可选    | 逗号或换行分隔的风险关键词，只生成后台复核信号                                        |
 | `VOZEB_PRO_CONTENT_MODERATION_URL`           | http 必填        | 外部内容审核 HTTP 地址；服务端以 3 秒超时发送公开草稿字段                             |
@@ -134,7 +132,7 @@ ALL_PROXY=http://proxy-host:7890
 
 未知上游选择“自定义协议”，粘贴官方文档 URL、完整 cURL、请求 JSON 和成功响应 JSON。系统先做确定性解析，在默认文本模型可用时生成受固定 Schema 约束的补充草稿；草稿应用到具体模型后仍需管理员复核。渠道启用后，管理员在用户端文本、图片、视频或音频工作台发起真实业务请求验证返回与扣费。当前草稿保存在具体渠道中，不提供跨渠道的全局版本发布或回滚。
 
-默认文本模型同时用于工作台 Agent、Canvas 规划和创作复盘。渠道 API Key 通过服务端保存，普通用户只看到逻辑模型名称。
+默认文本模型同时用于工作台 Agent 和创作复盘。渠道 API Key 通过服务端保存，普通用户只看到逻辑模型名称。
 
 ### GCP Agent Platform
 
@@ -196,7 +194,7 @@ curl -fsS -X POST \
   https://vozeb-pro.example.com/api/maintenance/data-lifecycle/run
 ```
 
-接口每次只执行一个配置批次。临时媒体删除前会重新统计创作会话、素材库、Canvas、短剧、生成记录和发布作品等全站引用；仍有引用的对象保留并在结果中报告。该维护能力不会自动删除创作对话、长期媒体、审计、积分、订单或支付记录，也不能替代部署地区适用的法定保留、用户删除请求和诉讼保全制度。
+接口每次只执行一个配置批次。临时媒体删除前会重新统计创作会话、素材库、生成记录和发布作品等全站引用；仍有引用的对象保留并在结果中报告。该维护能力不会自动删除创作对话、长期媒体、审计、积分、订单或支付记录，也不能替代部署地区适用的法定保留、用户删除请求和诉讼保全制度。
 
 ## SMTP 与注册
 

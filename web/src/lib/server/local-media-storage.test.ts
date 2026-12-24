@@ -63,9 +63,9 @@ describe("local media storage", () => {
         const registry = await import("./local-media-registry");
         const mediaPath = storage.createDatedMediaPath("permanent", "image", ".png");
         await write(storage.REFERENCE_MEDIA_ROOT, mediaPath, "image");
-        await registry.registerLocalMediaAsset({ storageKey: mediaPath, scope: "reference", storageClass: "permanent", type: "image", ownerUserId: "user-one", source: "drama-render", mimeType: "image/png", bytes: 5 });
+        await registry.registerLocalMediaAsset({ storageKey: mediaPath, scope: "reference", storageClass: "permanent", type: "image", ownerUserId: "user-one", source: "image-task", mimeType: "image/png", bytes: 5 });
 
-        expect((await storage.listLocalMediaAssets({ source: "drama", pageSize: 10 })).items.map((item) => item.storageKey)).toEqual([mediaPath]);
+        expect((await storage.listLocalMediaAssets({ source: "image-workbench", pageSize: 10 })).items.map((item) => item.storageKey)).toEqual([mediaPath]);
         expect((await storage.listLocalMediaAssets({ source: "agent", pageSize: 10 })).items).toEqual([]);
         await storage.deleteLocalMediaAssetsByStorageKeys([mediaPath], "reference");
     });

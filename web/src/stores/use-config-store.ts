@@ -109,7 +109,6 @@ export type AiConfig = {
     quality: string;
     size: string;
     count: string;
-    canvasImageCount: string;
     modelPointCosts: Record<string, number>;
     generationPointMultipliers: GenerationPointMultipliers;
     generationConcurrency: GenerationConcurrencySettings;
@@ -128,7 +127,6 @@ type GenerationConcurrencySettings = {
     video: number;
     audio: number;
     text: number;
-    render: number;
 };
 
 export type PublicSystemSettings = {
@@ -136,7 +134,6 @@ export type PublicSystemSettings = {
     generationPointMultipliers?: GenerationPointMultipliers;
     generationConcurrency?: GenerationConcurrencySettings;
     generationDefaults?: {
-        canvasImageCount?: number;
         imageSize?: string;
         imageQuality?: string;
         imageCount?: number;
@@ -189,14 +186,13 @@ export const defaultConfig: AiConfig = {
     quality: "auto",
     size: "1:1",
     count: "1",
-    canvasImageCount: "1",
     modelPointCosts: {},
     generationPointMultipliers: {
         imageQuality: { auto: 1, low: 1, medium: 1, high: 1 },
         videoQuality: { "480": 1, "720": 1, "1080": 1 },
         videoSeconds: { "-1": 1, "5": 1, "10": 1 },
     },
-    generationConcurrency: { agent: 2, image: 4, video: 1, audio: 2, text: 4, render: 1 },
+    generationConcurrency: { agent: 2, image: 4, video: 1, audio: 2, text: 4 },
 };
 
 type ConfigStore = {
@@ -291,7 +287,6 @@ export function applyPublicSystemSettings(config: AiConfig, settings?: PublicSys
         modelPointCosts: materializeLogicalModelPointCosts(settings?.modelPointCosts, logicalModels),
         generationPointMultipliers: normalizeGenerationPointMultipliers(settings?.generationPointMultipliers),
         generationConcurrency: normalizeGenerationConcurrency(settings?.generationConcurrency),
-        canvasImageCount: normalizeCanvasImageCount(settings?.generationDefaults?.canvasImageCount),
         size: settings?.generationDefaults?.imageSize || defaultConfig.size,
         quality: settings?.generationDefaults?.imageQuality || defaultConfig.quality,
         count: String(settings?.generationDefaults?.imageCount || defaultConfig.count),
@@ -349,12 +344,7 @@ function normalizeGenerationConcurrency(settings?: Partial<GenerationConcurrency
         video: positiveInteger(settings?.video, defaultConfig.generationConcurrency.video),
         audio: positiveInteger(settings?.audio, defaultConfig.generationConcurrency.audio),
         text: positiveInteger(settings?.text, defaultConfig.generationConcurrency.text),
-        render: positiveInteger(settings?.render, defaultConfig.generationConcurrency.render),
     };
-}
-
-function normalizeCanvasImageCount(value: unknown) {
-    return String(positiveInteger(value, Number(defaultConfig.canvasImageCount) || 1));
 }
 
 function positiveInteger(value: unknown, fallback: number) {

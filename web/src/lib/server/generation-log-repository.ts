@@ -33,8 +33,6 @@ export function sourceLabel(source: string) {
     if (source === "agent") return "Agent 工作台";
     if (source === "image-workbench") return "图片生成";
     if (source === "video-workbench") return "视频生成";
-    if (source === "canvas") return "画布";
-    if (source === "drama") return "短剧";
     return "未知入口";
 }
 
@@ -47,7 +45,7 @@ export function isGenerationKind(value?: string): value is GenerationLogKind {
 }
 
 export function isGenerationSource(value?: string): value is GenerationLogSource {
-    return value === "agent" || value === "image-workbench" || value === "video-workbench" || value === "canvas" || value === "drama" || value === "unknown";
+    return value === "agent" || value === "image-workbench" || value === "video-workbench" || value === "unknown";
 }
 
 export function isGenerationStatus(value?: string): value is GenerationLogStatus {

@@ -11,17 +11,14 @@ import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-st
 import type { ReferenceImage } from "@/types/image";
 import { publicImageResultEnhancement, type PublicImageResultEnhancement } from "@/lib/image-enhancement-contract";
 
-type GenerationLogSource = "agent" | "image-workbench" | "video-workbench" | "canvas" | "drama" | "unknown";
+type GenerationLogSource = "agent" | "image-workbench" | "video-workbench" | "unknown";
 type RequestOptions = {
     signal?: AbortSignal;
     logSource?: GenerationLogSource;
     logTitle?: string;
     conversationId?: string;
     runId?: string;
-    surface?: "chat" | "canvas" | "drama";
-    projectId?: string;
-    episodeId?: string;
-    shotId?: string;
+    surface?: "chat";
     estimatedPoints?: number;
     parentTaskId?: string;
     attemptNo?: number;
@@ -30,7 +27,6 @@ type RequestOptions = {
     generationSlotId?: string;
     outputBackground?: "opaque" | "transparent";
     outputMode?: "layers";
-    layerBatch?: { grant: string; slotId: string };
 };
 
 export type ImageGenerationTask = {
@@ -107,7 +103,6 @@ export async function createImageGenerationTask(config: AiConfig, prompt: string
             prompt,
             references: taskReferences,
             mask: taskMask,
-            layerBatch: options?.layerBatch,
             source: options?.logSource || "image-workbench",
             title: options?.logTitle || "",
             context: taskContext(options),
@@ -147,9 +142,6 @@ function taskContext(options?: RequestOptions) {
         conversationId: options.conversationId,
         runId: options.runId,
         surface: options.surface,
-        projectId: options.projectId,
-        episodeId: options.episodeId,
-        shotId: options.shotId,
         estimatedPoints: options.estimatedPoints,
         parentTaskId: options.parentTaskId,
         attemptNo: options.attemptNo,

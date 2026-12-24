@@ -1,6 +1,6 @@
 # Web 应用
 
-该目录包含 VOZEB PRO 主应用，包括用户创作工作台、Canvas、短剧项目、管理后台、Route Handler、身份认证、服务端存储和生成任务 Worker。
+该目录包含 VOZEB PRO 主应用，包括用户创作工作台、管理后台、Route Handler、身份认证、服务端存储和生成任务 Worker。
 
 ## 本地开发
 
@@ -20,4 +20,4 @@ pnpm start:standalone
 
 ## 服务端数据
 
-PostgreSQL 或 JSON Provider 保存用户会话、Canvas、短剧、素材、工作台记录、生成任务和 Agent 事件。图片、视频与音频写入 `VOZEB_PRO_DATA_DIR`；Docker 部署必须持久化该目录，并与数据库一起备份。
+PostgreSQL 或 JSON Provider 保存用户会话、素材、工作台记录、生成任务和 Agent 事件。图片、视频与音频写入 `VOZEB_PRO_DATA_DIR`；Docker 部署必须持久化该目录，并与数据库一起备份。

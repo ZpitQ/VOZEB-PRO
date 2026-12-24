@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { expect, test, type APIRequestContext, type Page, type Response } from "@playwright/test";
+import { expect, test, type Page, type Response } from "@playwright/test";
 
 import { ADMIN_SECTION_KEYS } from "../src/components/admin/admin-sections";
 import { expectNoHorizontalOverflow, expectVisibleControlsWithinViewport } from "./responsive-helpers";
@@ -28,9 +27,8 @@ async function mockReleaseFiles(page: Page) {
     await page.route("https://raw.githubusercontent.com/csyqlz/VOZEB-PRO/main/CHANGELOG.md", (route) => route.fulfill({ contentType: "text/plain", body: readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8") }));
 }
 
-test("all authenticated pages reach their real routes and stay usable", async ({ page, request }, testInfo) => {
+test("all authenticated pages reach their real routes and stay usable", async ({ page }, testInfo) => {
     test.setTimeout(360_000);
-    const fixtures = await createPageFixtures(request, testInfo.project.use.viewport?.width || 1280);
     const routes: RouteCase[] = [
         { path: "/", readyHeading: "一个入口 完成所有 AI 创作" },
         { path: "/gallery", readyHeading: "灵感发现" },
@@ -39,10 +37,6 @@ test("all authenticated pages reach their real routes and stay usable", async ({
         { path: "/create" },
         { path: "/image", expectedPath: /\/create$/ },
         { path: "/video", expectedPath: /\/create$/ },
-        { path: "/canvas", readyHeading: "我的画布" },
-        { path: `/canvas/${fixtures.canvasId}` },
-        { path: "/drama", readyHeading: "短剧项目" },
-        { path: `/drama/${fixtures.dramaId}` },
         { path: "/works", readyHeading: "作品管理" },
         { path: "/assets", readyHeading: "我的素材" },
         { path: "/my-prompts", readyHeading: "我的提示词" },
@@ -108,30 +102,6 @@ test("signed-out, legal, installation and invalid public detail routes fail safe
         await context.close();
     }
 });
-
-async function createPageFixtures(request: APIRequestContext, viewportWidth: number) {
-    const suffix = randomUUID().slice(0, 8);
-    const nodeX = 120;
-    const nodeWidth = 280;
-    const viewportX = Math.round((viewportWidth - nodeWidth) / 2 - nodeX);
-    const canvas = await request.post("/api/canvas/projects", {
-        data: {
-            title: `全页面回归画布 ${suffix}`,
-            project: {
-                viewport: { x: viewportX, y: 120, k: 1 },
-                nodes: [{ id: `text-${suffix}`, type: "text", title: "页面回归节点", position: { x: nodeX, y: 120 }, width: nodeWidth, height: 180, metadata: { content: "服务端画布记录" } }],
-                connections: [],
-            },
-        },
-    });
-    expect(canvas.ok(), await canvas.text()).toBe(true);
-    const canvasPayload = (await canvas.json()) as { data: { project: { id: string } } };
-
-    const drama = await request.post("/api/drama/projects", { data: { title: `全页面回归短剧 ${suffix}`, summary: "验证服务端项目读取与移动布局", ratio: "9:16" } });
-    expect(drama.ok(), await drama.text()).toBe(true);
-    const dramaPayload = (await drama.json()) as { data: { project: { id: string } } };
-    return { canvasId: canvasPayload.data.project.id, dramaId: dramaPayload.data.project.id };
-}
 
 async function setTheme(page: Page, theme: "light" | "dark") {
     if (page.url() === "about:blank") await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -207,5 +177,11 @@ function withoutExpectedResourceErrors(consoleErrors: string[], expectedLimitati
         if (!remaining) return true;
         remainingByStatus.set(status, remaining - 1);
         return false;
+    });
+}
+
+for (const route of ["/canvas", "/drama", "/canvas/retired", "/drama/retired", "/api/canvas/projects", "/api/drama/projects"]) {
+    test(`retired route ${route} is not served`, async ({ request }) => {
+        expect((await request.get(route, { maxRedirects: 0 })).status()).toBe(404);
     });
 }

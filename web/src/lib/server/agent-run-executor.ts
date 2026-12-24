@@ -21,12 +21,9 @@ import {
     directModelAllocations,
     executeTasks,
     normalizeTasks,
-    planToOps,
     refundFunctionCall,
     requestFunctionCall,
 } from "./agent-run-execution";
-import { isExplicitProjectHandoffRequest, normalizeAgentProjectHandoff } from "./agent-run-project-handoff";
-import { normalizeCanvasPlanForSelection } from "./agent-run-task-input";
 import { GenerationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
 import { rankTextPlanningCandidates } from "@/lib/server/text-planning-runtime";
 import { filterAgentPlannerModels } from "@/lib/server/agent-run-planning-profile";
@@ -214,7 +211,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         const ecommerceImageRequest = isEcommerceImageRequest(claimed, requestedModelCapabilities, hasExplicitImageReference);
         const availableModels = claimed.surface === "chat" && requestedModels.length ? requestedModels : plannerModels;
         const skillOptions = plannerAgentSkills(settings, claimed);
-        const skills = selectAgentSkills(settings, claimed.surface, claimed.selectedSkillIds);
+        const skills = selectAgentSkills(settings, claimed.selectedSkillIds);
         if (!(await canContinue(run.id, executionId))) return;
         // Uploaded references carry the sentinel sourceRunId "upload"; only
         // assets linked to a real Agent Run are historical generated results.
@@ -731,14 +728,9 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         }
         if (directModelSelection) {
             const plan = directAgentPlan(requestedModels, claimed.prompt, claimed.referencedAssetIds, claimed.generationPreferences);
-            const tasks = withDirectAgentExecutionContext(
-                normalizeTasks(plan, skills, settings, claimed.snapshot, claimed.prompt, claimed.surface, explicitAssets, claimed.requestedImageSize, directGenerationPreferences(claimed.generationPreferences)),
-                claimed.surface,
-                claimed.snapshot,
-                conversationContext,
-            );
+            const tasks = withDirectAgentExecutionContext(normalizeTasks(plan, skills, settings, claimed.prompt, explicitAssets, claimed.requestedImageSize, directGenerationPreferences(claimed.generationPreferences)), conversationContext);
             await updateAgentRunById(run.id, {}, { type: "skills.selected", data: { skills: skills.map((skill) => ({ id: skill.id, name: skill.name })) } }, ["running"], executionId);
-            const event = claimed.surface === "canvas" ? { type: "canvas.ops", data: { ops: planToOps(plan, tasks, run.id, claimed.snapshot), reply: plan.reply } } : { type: "run.planned", data: { reply: plan.reply, tasks: tasks.map(taskPlanSummary) } };
+            const event = { type: "run.planned", data: { reply: plan.reply, tasks: tasks.map(taskPlanSummary) } };
             await updateAgentRunById(
                 run.id,
                 { tasks, foundation: plan.foundation, reviewed: false, plannerAudit: buildAgentRunPlannerAudit({ mode: "direct", skills }), timings: { ...(claimed.timings || { requestAcceptedAt: claimed.createdAt }), planningCompletedAt: Date.now() } },
@@ -761,7 +753,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         const planningInput = [
             {
                 role: "system",
-                content: agentPlannerSystemPrompt(claimed.surface, fallbackExample, settings.site.title),
+                content: agentPlannerSystemPrompt(fallbackExample, settings.site.title),
             },
             {
                 role: "user",
@@ -817,7 +809,6 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     executionId,
                 );
                 plan = await parseAgentPlanCall(planCall, () => refundFunctionCall(claimed.userId, model, planCall), undefined, {
-                    allowProjectHandoff: claimed.surface === "chat" && isExplicitProjectHandoffRequest(claimed.prompt),
                     requiredGenerationMode: claimed.generationPreferences?.mode,
                 });
                 validateAgentPlanRequestedModels(plan, claimed.requestedModelIds || []);
@@ -831,7 +822,6 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             }
         }
         if (!plan) throw latestPlanningError instanceof Error ? latestPlanningError : new Error("没有可用的文本模型渠道");
-        if (claimed.surface === "canvas") plan = normalizeCanvasPlanForSelection(plan, claimed.snapshot, claimed.prompt);
         const plannerAudit = buildAgentRunPlannerAudit({
             mode: "model",
             logicalModelId: model,
@@ -858,7 +848,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     executionId: undefined,
                     timings: { ...(claimed.timings || { requestAcceptedAt: claimed.createdAt }), planningCompletedAt: Date.now(), allResultsReadyAt: Date.now(), runCompletedAt: Date.now() },
                 },
-                { type: "run.completed", data: { completed: 0, reply: plan.reply?.trim() || conversationFallbackReply(claimed.surface) } },
+                { type: "run.completed", data: { completed: 0, reply: plan.reply?.trim() || conversationFallbackReply() } },
                 ["running"],
                 executionId,
             );
@@ -869,13 +859,12 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             planningPersisted = true;
             return;
         }
-        const tasks = normalizeTasks(plan, skills, settings, claimed.snapshot, claimed.prompt, claimed.surface, referencedAssets, claimed.requestedImageSize, claimed.generationPreferences);
-        const projectHandoff = normalizeAgentProjectHandoff(plan, claimed.surface, referencedAssets, claimed.prompt);
-        const reply = agentPlanReply({ ...plan, projectHandoff }, tasks, claimed.surface);
-        const event = claimed.surface === "canvas" ? { type: "canvas.ops", data: { ops: planToOps(plan, tasks, run.id, claimed.snapshot), reply } } : { type: "run.planned", data: { reply, tasks: tasks.map(taskPlanSummary), projectHandoff } };
+        const tasks = normalizeTasks(plan, skills, settings, claimed.prompt, referencedAssets, claimed.requestedImageSize, claimed.generationPreferences);
+        const reply = agentPlanReply(tasks);
+        const event = { type: "run.planned", data: { reply, tasks: tasks.map(taskPlanSummary) } };
         const planned = await updateAgentRunById(
             run.id,
-            { tasks, foundation: plan.foundation, projectHandoff, reviewed: tasks.length ? claimed.reviewed : true, plannerAudit, timings: { ...(claimed.timings || { requestAcceptedAt: claimed.createdAt }), planningCompletedAt: Date.now() } },
+            { tasks, foundation: plan.foundation, reviewed: tasks.length ? claimed.reviewed : true, plannerAudit, timings: { ...(claimed.timings || { requestAcceptedAt: claimed.createdAt }), planningCompletedAt: Date.now() } },
             event,
             ["running"],
             executionId,

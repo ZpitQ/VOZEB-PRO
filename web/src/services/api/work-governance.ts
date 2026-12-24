@@ -28,7 +28,7 @@ export type WorkGovernanceCase = {
 
 export type PublicGalleryItem = {
     slug: string;
-    sourceType: "media" | "canvas" | "drama";
+    sourceType: "media";
     viewCount: number;
     likeCount: number;
     isFeatured: boolean;

@@ -131,7 +131,7 @@ describe("create Agent home layout", () => {
         expect(inspiration).toContain("<PublicWorkCardTitle");
         expect(inspiration).not.toContain("href={`/share/");
         expect(overview).toContain('aria-label="引用到 Agent"');
-        expect(overview.indexOf('aria-labelledby="create-assets-heading"')).toBeLessThan(overview.indexOf('aria-labelledby="create-projects-heading"'));
+        expect(overview).toContain('aria-labelledby="create-assets-heading"');
         expect(overview).toContain('recentAssets.filter((asset) => asset.kind === "image")');
         expect(overview).toContain("recentImages.slice(0, recentAssetVisibilityClasses.length)");
         expect(overview).toContain("grid-cols-2");
@@ -140,8 +140,6 @@ describe("create Agent home layout", () => {
         expect(overview).not.toContain("grid-flow-col");
         expect(overview).not.toContain("overflow-x-auto");
         expect(overview).not.toContain("lg:grid-cols-5");
-        expect(overview).toContain('"group grid h-32');
-        expect(overview).toContain("sm:h-44");
         expect(overview).toContain('title="引用到 Agent"');
         expect(overview).not.toMatch(/>\s*引用\s*</);
         expect(overview).not.toContain("absolute bottom-2 right-2");

@@ -1,12 +1,10 @@
 import type { SceneBrush } from "@/lib/image-processing/scene-brush";
 import {
-    isCreativeProjectHandoff,
     type CreativeAsset,
     type CreativeConversation,
     type CreativeConversationSource,
     type CreativeGenerationPreferences,
     type CreativeMessage,
-    type CreativeProjectHandoff,
     type CreativeRunRequest,
     type CreativeReferenceReview,
     type CreativeReferenceRecovery,
@@ -21,7 +19,6 @@ export type CreativeAgentRun = {
     assistantMessageId: string;
     status: "planning" | "running" | "paused" | "completed" | "failed" | "cancelled";
     surface?: CreativeRunRequest["surface"];
-    projectId?: string;
     prompt?: string;
     referencedAssetIds?: string[];
     selectedSkillIds?: string[];
@@ -87,9 +84,8 @@ export type CreativeAgentRunSnapshot = Pick<CreativeAgentRun, "id" | "status"> &
 
 type ApiResponse<T> = { code: number; data: T; msg: string };
 
-export function listCreativeConversationPage(input: { surface?: CreativeConversation["surface"]; source?: CreativeConversationSource; projectId?: string; offset?: number; limit?: number } = {}) {
+export function listCreativeConversationPage(input: { surface?: CreativeConversation["surface"]; source?: CreativeConversationSource; offset?: number; limit?: number } = {}) {
     const query = new URLSearchParams({ surface: input.surface || "chat", source: input.source || "agent", status: "active", limit: String(input.limit || 50), offset: String(input.offset || 0) });
-    if (input.projectId) query.set("projectId", input.projectId);
     return request<{ conversations: CreativeConversation[]; hasMore: boolean }>(`/api/creative/conversations?${query}`);
 }
 
@@ -111,7 +107,7 @@ export function listCreativeAssets(conversationId: string) {
     return request<{ assets: CreativeAsset[] }>(`/api/creative/conversations/${encodeURIComponent(conversationId)}/assets`).then((data) => data.assets);
 }
 
-export function createCreativeConversation(input: { surface: "chat" | "canvas" | "drama"; source?: CreativeConversation["source"]; projectId?: string; title?: string }) {
+export function createCreativeConversation(input: { surface: "chat"; source?: CreativeConversation["source"]; title?: string }) {
     return request<{ conversation: CreativeConversation }>("/api/creative/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -157,11 +153,10 @@ export function getCreativeAgentRun(runId: string) {
     return request<{ run: CreativeAgentRun }>(`/api/agent/runs/${encodeURIComponent(runId)}`).then((data) => data.run);
 }
 
-export function listCreativeAgentRuns(surface: CreativeRunRequest["surface"] = "chat", input: { activeOnly?: boolean; limit?: number; projectId?: string; conversationId?: string } = {}) {
+export function listCreativeAgentRuns(surface: CreativeRunRequest["surface"] = "chat", input: { activeOnly?: boolean; limit?: number; conversationId?: string } = {}) {
     const query = new URLSearchParams({ surface });
     if (input.activeOnly) query.set("status", "active");
     if (input.limit) query.set("limit", String(input.limit));
-    if (input.projectId) query.set("projectId", input.projectId);
     if (input.conversationId) query.set("conversationId", input.conversationId);
     return request<{ runs: CreativeAgentRun[] }>(`/api/agent/runs?${query}`).then((data) => data.runs);
 }
@@ -200,7 +195,6 @@ type CreativeRunHandlers = {
     onProgress: (text: string) => void;
     onTerminal: (status: "completed" | "failed" | "cancelled", text?: string) => void;
     onConnectionError: (message: string) => void;
-    onProjectHandoff?: (handoff: CreativeProjectHandoff) => void;
     onStatus?: (status: CreativeAgentRun["status"]) => void;
     onSnapshot?: (snapshot: CreativeAgentRunSnapshot) => void;
     onTaskCompleted?: (progress?: CreativeTaskProgress) => void;
@@ -306,9 +300,6 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
         void refreshUserPointsIfSystem("system");
         handlers.onProgress(text(data?.message) || `「${text(data?.title) || "创作任务"}」已完成`);
         handlers.onTaskCompleted?.();
-    });
-    listen("project.handoff", ({ data }) => {
-        if (isCreativeProjectHandoff(data?.projectHandoff || data)) handlers.onProjectHandoff?.((data?.projectHandoff || data) as CreativeProjectHandoff);
     });
     listen("run.review.retry", () => handlers.onProgress("正在优化生成结果"));
     listen("run.review.passed", () => {

@@ -1,8 +1,7 @@
 "use client";
 
-import type { CSSProperties } from "react";
-import { useEffect, useRef, useState } from "react";
-import { ChevronRight, CreditCard, Crown, Gift, Keyboard, LogOut, ShieldCheck, UserCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronRight, CreditCard, Crown, Gift, LogOut, ShieldCheck, UserCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { MenuProps } from "antd";
@@ -14,46 +13,28 @@ import { AnnouncementNotificationCenter } from "@/components/layout/announcement
 import { CreditSymbol, formatCreditAmount } from "@/constant/credits";
 import { cn } from "@/lib/utils";
 import { userAvatarFallback } from "@/lib/user-avatar";
-import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore, type LocalUser } from "@/stores/use-user-store";
 import { resetClientSessionState } from "@/lib/client-session-reset";
 
 type UserStatusActionsProps = {
-    variant?: "default" | "canvas";
-    onOpenShortcuts?: () => void;
     initialUser?: LocalUser;
 };
 
-export function UserStatusActions({ variant = "default", onOpenShortcuts, initialUser }: UserStatusActionsProps) {
+export function UserStatusActions({ initialUser }: UserStatusActionsProps) {
     const router = useRouter();
     const { message } = App.useApp();
     const [pointsOpen, setPointsOpen] = useState(false);
     const [accountOpen, setAccountOpen] = useState(false);
     const [isCompactViewport, setIsCompactViewport] = useState(false);
     const [plansOpen, setPlansOpen] = useState(false);
-    const rootRef = useRef<HTMLDivElement>(null);
     const storeUser = useUserStore((state) => state.user);
     const user = storeUser || initialUser || null;
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
-    const canvasTheme = canvasThemes[theme];
     const defaultControlClass =
         "inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-[#e6e9ed] bg-white text-sm font-medium text-[#59616c] transition hover:border-[#d9dde3] hover:bg-[#f3f5f7] hover:text-[#20242a] dark:border-[#2c3138] dark:bg-[#181b20] dark:text-[#b7bec8] dark:hover:border-[#3b424c] dark:hover:bg-[#22262c] dark:hover:text-white";
-    const canvasControlClass =
-        "inline-flex h-9 shrink-0 items-center justify-center rounded-xl border px-2.5 text-sm font-medium shadow-sm transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35 [&_svg]:size-4";
-    const canvasIconClass = cn(canvasControlClass, "w-9 px-0");
-    const canvasControlStyle: CSSProperties | undefined =
-        variant === "canvas"
-            ? {
-                  background: canvasTheme.toolbar.panel,
-                  borderColor: canvasTheme.toolbar.border,
-                  boxShadow: theme === "dark" ? "0 10px 30px rgba(0,0,0,.28)" : "0 10px 24px rgba(28,25,23,.08)",
-                  color: canvasTheme.toolbar.item,
-              }
-            : undefined;
-    const naturalIconClass = variant === "canvas" ? canvasIconClass : cn(defaultControlClass, "w-8 px-0 [&_svg]:size-4");
-    const iconStyle: CSSProperties | undefined = variant === "canvas" ? canvasControlStyle : undefined;
+    const naturalIconClass = cn(defaultControlClass, "w-8 px-0 [&_svg]:size-4");
     const avatarUrl = user?.avatarUrl?.trim();
     const avatarFallback = userAvatarFallback(user?.displayName || user?.username || "用户");
     const accountName = user?.displayName || user?.username || "用户";
@@ -157,7 +138,6 @@ export function UserStatusActions({ variant = "default", onOpenShortcuts, initia
     useEffect(() => {
         if (user?.role === "admin") router.prefetch("/admin");
         if (user) {
-            router.prefetch("/canvas");
             router.prefetch("/profile");
         }
     }, [router, user]);
@@ -187,41 +167,20 @@ export function UserStatusActions({ variant = "default", onOpenShortcuts, initia
         void handleMenuClick(info);
     };
 
-    useEffect(() => {
-        if (variant !== "canvas" || (!pointsOpen && !accountOpen)) return;
-        const closeCanvasPopups = (event: PointerEvent) => {
-            const target = event.target;
-            if (!(target instanceof Node)) return;
-            if (rootRef.current?.contains(target)) return;
-            if (target instanceof Element && target.closest(".user-points-popover, .ant-dropdown, .ant-dropdown-menu, .ant-dropdown-menu-submenu, .ant-dropdown-menu-submenu-popup")) {
-                return;
-            }
-            setPointsOpen(false);
-            setAccountOpen(false);
-        };
-        document.addEventListener("pointerdown", closeCanvasPopups, true);
-        return () => document.removeEventListener("pointerdown", closeCanvasPopups, true);
-    }, [variant, pointsOpen, accountOpen]);
-
     const handleAccountOpenChange = (open: boolean) => {
         setAccountOpen(open);
         if (open) setPointsOpen(false);
     };
 
     const pointsButton = user ? (
-        <button
-            type="button"
-            className={cn(variant === "canvas" ? canvasControlClass : defaultControlClass, "gap-1 px-2 text-xs font-semibold sm:gap-1.5 sm:px-2.5", variant === "canvas" ? "canvas-points-action" : "app-points-action shrink-0")}
-            style={iconStyle}
-            title="积分余额"
-        >
+        <button type="button" className={cn(defaultControlClass, "gap-1 px-2 text-xs font-semibold sm:gap-1.5 sm:px-2.5", "app-points-action shrink-0")} title="积分余额">
             <CreditSymbol className="text-sm" />
             {formatCreditAmount(user.pointsBalance)}
         </button>
     ) : null;
 
     return (
-        <div ref={rootRef} className={cn("user-status-actions inline-flex max-w-full items-center gap-1.5 sm:gap-2", variant === "canvas" ? "canvas-user-status-actions shrink-0" : "app-user-status-actions min-w-0")}>
+        <div className={cn("user-status-actions inline-flex max-w-full items-center gap-1.5 sm:gap-2", "app-user-status-actions min-w-0")}>
             {user ? (
                 <Popover
                     rootClassName="user-points-popover"
@@ -248,33 +207,19 @@ export function UserStatusActions({ variant = "default", onOpenShortcuts, initia
             ) : null}
             <AnnouncementNotificationCenter
                 compact={isCompactViewport}
-                buttonClassName={cn(naturalIconClass, variant === "canvas" ? "canvas-notification-action" : "app-notification-action")}
-                buttonStyle={iconStyle}
+                buttonClassName={cn(naturalIconClass, "app-notification-action")}
                 onOpen={() => {
                     setPointsOpen(false);
                     setAccountOpen(false);
                 }}
             />
-            <AnimatedThemeToggler
-                theme={theme}
-                onThemeChange={setTheme}
-                className={cn(naturalIconClass, variant === "canvas" && "canvas-theme-action")}
-                style={iconStyle}
-                aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-                title={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-            />
+            <AnimatedThemeToggler theme={theme} onThemeChange={setTheme} className={naturalIconClass} aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"} title={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"} />
             {user ? (
                 <>
                     <Dropdown rootClassName="account-menu-dropdown" open={accountOpen} onOpenChange={handleAccountOpenChange} menu={{ items: accountItems, onClick: handleAccountMenuClick }} trigger={["click"]} placement="bottomRight">
                         <button
                             type="button"
-                            className={cn(
-                                variant === "canvas" ? canvasControlClass : defaultControlClass,
-                                variant === "canvas"
-                                    ? "canvas-account-action size-9 rounded-full border-0 bg-transparent p-0 hover:bg-transparent"
-                                    : "app-account-action size-8 rounded-full border-0 bg-transparent p-0 hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent",
-                            )}
-                            style={iconStyle}
+                            className={cn(defaultControlClass, "app-account-action size-8 rounded-full border-0 bg-transparent p-0 hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent")}
                             aria-label="账户菜单"
                             title={user.displayName || user.username}
                         >
@@ -292,16 +237,11 @@ export function UserStatusActions({ variant = "default", onOpenShortcuts, initia
                     </Dropdown>
                 </>
             ) : (
-                <Link href="/login" className={cn(variant === "canvas" ? canvasControlClass : defaultControlClass, "gap-2 px-2.5", variant === "canvas" && "canvas-account-action")} style={iconStyle}>
+                <Link href="/login" className={cn(defaultControlClass, "gap-2 px-2.5")}>
                     <UserCircle className="size-4" />
                     <span className="hidden sm:inline">登录</span>
                 </Link>
             )}
-            {onOpenShortcuts ? (
-                <button type="button" className={cn(naturalIconClass, variant === "canvas" && "canvas-shortcuts-action")} style={iconStyle} onClick={onOpenShortcuts} aria-label="快捷键" title="快捷键">
-                    <Keyboard className="size-4" />
-                </button>
-            ) : null}
             <BillingPlansModal
                 open={plansOpen}
                 onClose={() => setPlansOpen(false)}

@@ -1,4 +1,3 @@
-import type { CanvasProject } from "@/lib/canvas-project-contract";
 import { localMediaStorageKeyFromValue } from "@/lib/server/local-media-references";
 
 const REMOVED = Symbol("removed-media-reference");
@@ -23,21 +22,6 @@ export function cleanUserMediaReferences<T>(value: T, storageKeys: string[], ref
     const matcher = createMatcher(storageKeys, referenceIds);
     const cleaned = visit(value, matcher, false);
     return cleaned === REMOVED ? { value: undefined as T, changed: true } : { value: cleaned.value as T, changed: cleaned.changed };
-}
-
-export function cleanCanvasProjectMediaReferences(project: CanvasProject, storageKeys: string[]): MediaReferenceCleanupResult<CanvasProject> & { removedNodeIds: string[] } {
-    const matcher = createMatcher(storageKeys);
-    const nodes = Array.isArray(project.nodes) ? project.nodes : [];
-    const connections = Array.isArray(project.connections) ? project.connections : [];
-    const removedNodeIds = nodes.filter((node) => MEDIA_NODE_TYPES.has(node.type) && containsReference(node, matcher)).map((node) => node.id);
-    const removedNodeIdSet = new Set(removedNodeIds);
-    const nextProject = {
-        ...project,
-        nodes: nodes.filter((node) => !removedNodeIdSet.has(node.id)),
-        connections: connections.filter((connection) => !removedNodeIdSet.has(connection.fromNodeId) && !removedNodeIdSet.has(connection.toNodeId)),
-    };
-    const cleaned = cleanUserMediaReferences(nextProject, storageKeys, removedNodeIds);
-    return { ...cleaned, changed: cleaned.changed || removedNodeIds.length > 0, removedNodeIds };
 }
 
 function visit(value: unknown, matcher: ReferenceMatcher, dropDirectMediaObject: boolean): { value: unknown; changed: boolean } | typeof REMOVED {

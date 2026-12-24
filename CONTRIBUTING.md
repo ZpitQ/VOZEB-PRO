@@ -12,7 +12,7 @@
 
 ## 本地开发
 
-环境要求：Node.js 22、pnpm 10+、PostgreSQL 16；短剧合成和本地转码需要 FFmpeg。
+环境要求：Node.js 22、pnpm 10+、PostgreSQL 16。
 
 ```bash
 cp .env.example web/.env.local
@@ -35,7 +35,7 @@ pnpm run dev
 - 业务规则、任务编排和 Provider 适配放在 `web/src/lib/server/`。
 - 数据库访问沿用 `web/src/lib/server/database/` 的参数化 Repository。
 - 浏览器 API 请求放在 `web/src/services/api/`，跨页面状态放在 `web/src/stores/`。
-- 图片、视频、Agent、Canvas、短剧、计费、媒体和存储改动必须保持现有失败、退款、重试和用户隔离语义。
+- 图片、视频、Agent、计费、媒体和存储改动必须保持现有失败、退款、重试和用户隔离语义。
 
 完整规则见 [AGENTS.md](AGENTS.md)，目录职责见[项目结构与流程](docs/content/docs/overview/project-structure.mdx)。
 

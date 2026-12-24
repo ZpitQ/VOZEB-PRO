@@ -18,7 +18,7 @@ describe("reference asset upload boundary", () => {
         vi.clearAllMocks();
         mocks.getCurrentUser.mockResolvedValue({ id: "user-one" });
         mocks.writePersistent.mockResolvedValue({ token: "permanent/asset.mp4", bytes: 4, mimeType: "video/mp4", storage: "local" });
-        mocks.createSignedUrl.mockReturnValue("https://drama.example/api/reference-assets/permanent/asset.mp4?expires=1&signature=test");
+        mocks.createSignedUrl.mockReturnValue("https://video.example/api/reference-assets/permanent/asset.mp4?expires=1&signature=test");
     });
 
     it("always applies the 20MB user upload limit even when persistent is requested", async () => {
@@ -53,7 +53,7 @@ describe("reference asset upload boundary", () => {
             token: "permanent/asset.png",
             key: "permanent/asset.png",
             storage: "object",
-            upstreamUrl: "https://drama.example/api/reference-assets/permanent/asset.mp4?expires=1&signature=test",
+            upstreamUrl: "https://video.example/api/reference-assets/permanent/asset.mp4?expires=1&signature=test",
         });
     });
 

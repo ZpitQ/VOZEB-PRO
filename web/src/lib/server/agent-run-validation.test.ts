@@ -21,11 +21,6 @@ describe("validateAgentPlan", () => {
         expect(() => validateAgentPlan({ intent: "conversation", objective: "回答用户", reply: "", deliverables: [] })).toThrow("对话结果无效");
     });
 
-    it("accepts a project handoff without new deliverables", () => {
-        expect(() => validateAgentPlan({ intent: "generation", objective: "建立短剧项目", projectHandoff: { surface: "drama", title: "都市悬疑", ratio: "9:16", assetIds: ["asset-one"] }, deliverables: [] })).not.toThrow();
-        expect(() => validateAgentPlan({ intent: "generation", objective: "建立项目", projectHandoff: { surface: "drama", title: "" }, deliverables: [] })).toThrow("项目交接参数无效");
-    });
-
     it("rejects empty plans without imposing a fixed deliverable count", () => {
         expect(() => validateAgentPlan({ objective: "", deliverables: [] })).toThrow();
         expect(() => validateAgentPlan({ objective: "批量生成", deliverables: Array.from({ length: 51 }, (_, index) => ({ title: String(index), type: "image", prompt: "图" })) })).not.toThrow();
@@ -114,11 +109,11 @@ describe("validateAgentPlan", () => {
         expect(agentTaskCopies("video", 4)).toBe(4);
     });
 
-    it("uses plan, skill, then canvas image count defaults", () => {
-        expect(resolveAgentTaskCount("image", 3, 4, 5)).toBe(3);
-        expect(resolveAgentTaskCount("image", undefined, 4, 5)).toBe(4);
-        expect(resolveAgentTaskCount("image", undefined, undefined, 5)).toBe(5);
-        expect(resolveAgentTaskCount("video", 3, 4, 5)).toBe(3);
+    it("uses plan, skill, then a single output", () => {
+        expect(resolveAgentTaskCount("image", 3, 4)).toBe(3);
+        expect(resolveAgentTaskCount("image", undefined, 4)).toBe(4);
+        expect(resolveAgentTaskCount("image", undefined, undefined)).toBe(1);
+        expect(resolveAgentTaskCount("video", 3, 4)).toBe(3);
     });
 
     it("recognizes child cancellation as a terminal state", () => {

@@ -16,14 +16,14 @@ describe("sanitizePortableData", () => {
                 deliverables: [{ prompt: "内部模型提示词" }],
                 resolvedPrompt: "内部改写提示词",
                 prompt: "用户保存的提示词",
-                metadata: { prompt: "旧数据里的内部执行提示词", source: "canvas" },
+                metadata: { prompt: "旧数据里的内部执行提示词", source: "agent" },
             },
         });
 
         expect(result).toEqual({
             title: "用户作品",
             serverUrl: "/api/reference-assets/user/file.png",
-            nested: { prompt: "用户保存的提示词", metadata: { source: "canvas" } },
+            nested: { prompt: "用户保存的提示词", metadata: { source: "agent" } },
         });
     });
 

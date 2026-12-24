@@ -10,10 +10,9 @@ export type AdminGenerationTask = {
     displayName: string;
     type: GenerationTaskType;
     status: "pending" | "running" | "success" | "error" | "paused" | "cancelled";
-    surface?: "chat" | "canvas" | "drama";
+    surface?: "chat";
     conversationId?: string;
     runId?: string;
-    projectId?: string;
     parentTaskId?: string;
     attemptNo?: number;
     model: string;

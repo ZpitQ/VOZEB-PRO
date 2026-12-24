@@ -1,23 +1,14 @@
 "use client";
 
 import { App, Button, Input, Modal, Pagination, Segmented, Select, Tag } from "antd";
-import { ArrowUpFromLine, Ban, Compass, Copy, Eye, Film, GalleryVerticalEnd, Image as ImageIcon, Pencil, Plus, RefreshCw, Scale, Search, Send, Trash2 } from "lucide-react";
+import { ArrowUpFromLine, Ban, Compass, Copy, Eye, GalleryVerticalEnd, Image as ImageIcon, Pencil, Plus, RefreshCw, Scale, Search, Send, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CompactEmptyState } from "@/components/compact-empty-state";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { workStatusToneClass } from "@/lib/work-publication-status";
-import {
-    deleteWorkPublication,
-    listWorkPublications,
-    relistWorkPublication,
-    revokeWorkPublication,
-    submitWorkPublication,
-    type WorkPublication,
-    type WorkPublicationModerationStatus,
-    type WorkPublicationSourceType,
-} from "@/services/api/work-publications";
+import { deleteWorkPublication, listWorkPublications, relistWorkPublication, revokeWorkPublication, submitWorkPublication, type WorkPublication, type WorkPublicationModerationStatus } from "@/services/api/work-publications";
 import { submitWorkAppeal } from "@/services/api/work-governance";
 import { WorkPublicationEditor } from "./components/work-publication-editor";
 import { formatWorkTime, SOURCE_TYPE_LABELS, VISIBILITY_LABELS, workSharePath, workStatusLabel, WORK_STATUS_OPTIONS } from "./work-publication-values";
@@ -146,7 +137,7 @@ export default function WorksPage() {
     const remove = (work: WorkPublication) => {
         modal.confirm({
             title: "永久删除这个作品？",
-            content: "作品发布记录、全部版本快照和互动记录会被永久删除，原始素材、画布或短剧项目不会删除。此操作无法撤销。",
+            content: "作品发布记录、全部版本快照和互动记录会被永久删除，原始素材不会删除。此操作无法撤销。",
             okText: "永久删除",
             cancelText: "取消",
             okButtonProps: { danger: true },
@@ -280,7 +271,7 @@ export default function WorksPage() {
                         className="mt-3 min-h-44 sm:mt-6 sm:min-h-64"
                         icon={<GalleryVerticalEnd className="size-4" />}
                         title={keyword || status !== "all" ? "没有匹配的作品" : "还没有发布作品"}
-                        description={keyword || status !== "all" ? "调整筛选条件后再试一次。" : "从素材、画布或短剧项目创建第一个可审核版本。"}
+                        description={keyword || status !== "all" ? "调整筛选条件后再试一次。" : "从素材创建第一个可审核版本。"}
                         action={
                             <Button className="!h-9 !px-3" type="primary" icon={<Plus className="size-4" />} onClick={openCreate}>
                                 发布第一个作品
@@ -348,7 +339,7 @@ function WorkListItem({
     const canSubmit = active && (version.moderationStatus === "draft" || version.moderationStatus === "rejected");
     const canEdit = active && version.moderationStatus !== "pending";
     const shareable = active && Boolean(work.publishedVersionId) && work.publishedVersion?.visibility !== "private";
-    const sourceIcon = work.sourceType === "media" ? <ImageIcon className="size-4" /> : work.sourceType === "canvas" ? <GalleryVerticalEnd className="size-4" /> : <Film className="size-4" />;
+    const sourceIcon = <ImageIcon className="size-4" />;
     return (
         <article className="min-w-0 rounded-lg border border-border bg-card p-3.5 text-card-foreground transition hover:border-foreground/20 sm:p-4">
             <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
@@ -421,6 +412,6 @@ function WorkListItem({
 }
 
 function parseInitialSource(sourceType: string | null, sourceId: string | null) {
-    if ((sourceType === "media" || sourceType === "canvas" || sourceType === "drama") && sourceId) return { sourceType: sourceType as WorkPublicationSourceType, sourceId };
+    if (sourceType === "media" && sourceId) return { sourceType, sourceId } as const;
     return undefined;
 }

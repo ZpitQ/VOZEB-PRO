@@ -73,7 +73,7 @@ export function HomeActionsProvider({ initialSite, children }: { initialSite: Ho
                             <p className="mt-4 text-sm leading-7 text-stone-500 dark:text-stone-300">已输入的内容会保留，登录成功后直接进入当前创作。</p>
                         </div>
                         <div className="landing-auth-modal-bullets grid gap-2 text-sm text-stone-600 dark:text-stone-300">
-                            {["创作会话持续保存", "图片、视频与音频统一创作", "画布与短剧项目随时继续"].map((item) => (
+                            {["创作会话持续保存", "图片、视频与音频统一创作"].map((item) => (
                                 <div key={item} className="flex items-center gap-2">
                                     <span className="landing-auth-feature-dot size-1.5 rounded-full" />
                                     <span>{item}</span>

@@ -438,18 +438,18 @@ describe("creative runtime file provider", () => {
         expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("LIMIT $3"), ["run-one", 17, CREATIVE_RUN_EVENT_BATCH_SIZE]);
     });
 
-    it("queries PostgreSQL conversation history by project before pagination", async () => {
+    it("queries PostgreSQL conversation history by source before pagination", async () => {
         mocks.databaseProvider = "postgres";
         mocks.query.mockResolvedValue({ rows: [] });
 
-        await expect(listCreativeConversations("user-one", { surface: "drama", source: "drama", projectId: "project-one", status: "active", limit: 21, offset: 4 })).resolves.toEqual([]);
+        await expect(listCreativeConversations("user-one", { surface: "chat", source: "agent", status: "active", limit: 21, offset: 4 })).resolves.toEqual([]);
 
-        expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("project_id = $4"), ["user-one", "drama", "drama", "project-one", "active", 21, 4]);
+        expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("source = $3"), ["user-one", "chat", "agent", "active", 21, 4]);
     });
 
     it("loads only owned file conversations by unique stable ids", async () => {
-        const owned = await createCreativeConversation("user", { surface: "canvas", projectId: "canvas-one", title: "Owned" });
-        const foreign = await createCreativeConversation("other-user", { surface: "canvas", projectId: "canvas-one", title: "Foreign" });
+        const owned = await createCreativeConversation("user", { surface: "chat", title: "Owned" });
+        const foreign = await createCreativeConversation("other-user", { surface: "chat", title: "Foreign" });
 
         await expect(getCreativeConversationsByIds("user", ["", ` ${owned.id} `, owned.id, foreign.id])).resolves.toMatchObject([{ id: owned.id, userId: "user", title: "Owned" }]);
         await expect(getCreativeConversationsByIds("user", [" "])).resolves.toEqual([]);
@@ -462,9 +462,8 @@ describe("creative runtime file provider", () => {
                 {
                     id: "conversation-one",
                     user_id: "user",
-                    surface: "canvas",
-                    source: "canvas-agent",
-                    project_id: "canvas-one",
+                    surface: "chat",
+                    source: "agent",
                     title: "Agent",
                     status: "active",
                     context_summary: "",
@@ -476,7 +475,7 @@ describe("creative runtime file provider", () => {
             ],
         });
 
-        await expect(getCreativeConversationsByIds("user", [" conversation-one ", "conversation-one", "conversation-two"])).resolves.toMatchObject([{ id: "conversation-one", userId: "user", surface: "canvas", projectId: "canvas-one" }]);
+        await expect(getCreativeConversationsByIds("user", [" conversation-one ", "conversation-one", "conversation-two"])).resolves.toMatchObject([{ id: "conversation-one", userId: "user", surface: "chat" }]);
         expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("WHERE user_id = $1 AND id = ANY($2::text[])"), ["user", ["conversation-one", "conversation-two"]]);
     });
 
@@ -544,8 +543,8 @@ describe("creative runtime file provider", () => {
         ]);
         await expect(createBundle(run(), [foreign[0].id])).rejects.toMatchObject({ status: 403 });
 
-        const conversation = await createCreativeConversation("user", { surface: "canvas", projectId: "project-one" });
-        await expect(createBundle(run({ conversationId: conversation.id, surface: "canvas", projectId: "project-two" }), [], conversation.id)).rejects.toBeInstanceOf(CreativeStoreConflict);
+        const conversation = await createCreativeConversation("user", { surface: "chat", source: "image-workbench" });
+        await expect(createBundle(run({ conversationId: conversation.id }), [], conversation.id)).rejects.toBeInstanceOf(CreativeStoreConflict);
     });
 
     it("rolls older file messages into the persistent summary before the next Agent run", async () => {
@@ -712,7 +711,7 @@ describe("creative runtime file provider", () => {
         const query = vi.fn(async (sql: string, parameters?: unknown[]) => {
             queries.push({ sql, parameters });
             if (sql.startsWith("SELECT payload")) return { rows: [] };
-            if (sql.includes("FROM creative_conversations WHERE id = $1 AND user_id = $2 FOR UPDATE")) return { rows: [conversationRow] };
+            if (sql.includes("FROM creative_conversations WHERE id = $1 AND user_id = $2 AND surface = 'chat' FOR UPDATE")) return { rows: [conversationRow] };
             if (sql.startsWith("WITH context_messages")) return { rows: [{ summary_additions: "用户：较早需求\n助手：较早回复", summary_through_sequence: 4 }] };
             if (sql.startsWith("SELECT COALESCE(MAX")) return { rows: [{ sequence: 16 }] };
             if (sql.startsWith("INSERT INTO creative_run_events")) return { rows: [{ id: 1, run_id: "run-one", type: "run.created", data: null, created_at: new Date(now) }] };
@@ -812,12 +811,23 @@ describe("creative runtime file provider", () => {
         expect(await listCreativeConversations("user", { surface: "chat", source: "agent", limit: 1 })).toEqual([agent]);
     });
 
-    it("filters project conversations before applying pagination", async () => {
-        const first = await createCreativeConversation("user", { surface: "drama", source: "drama", projectId: "project-one", title: "第一条" });
-        await createCreativeConversation("user", { surface: "drama", source: "drama", projectId: "project-two", title: "其他项目" });
-        const second = await createCreativeConversation("user", { surface: "drama", source: "drama", projectId: "project-one", title: "第二条" });
+    it.each(["canvas", "drama"])("keeps retired %s conversations hidden and unchanged when saving a chat", async (surface) => {
+        const retired = { id: "retired", userId: "user", surface, source: surface, projectId: "historical-project", title: "Archived", status: "active", contextSummary: "", contextSummaryThroughSequence: 0, createdAt: 1, updatedAt: 1, lastMessageAt: 1 };
+        mocks.files.set("creative-runtime.json", { conversations: [retired] });
 
-        expect(await listCreativeConversations("user", { surface: "drama", source: "drama", projectId: "project-one", limit: 2 })).toEqual([second, first]);
+        const chat = await createCreativeConversation("user", { surface: "chat", title: "New chat" });
+
+        expect(await listCreativeConversations("user")).toEqual([chat]);
+        expect(await getCreativeConversation("user", retired.id)).toBeNull();
+        expect(mocks.files.get("creative-runtime.json")).toMatchObject({ conversations: [chat, retired] });
+    });
+
+    it("filters conversations by source before applying pagination", async () => {
+        const first = await createCreativeConversation("user", { surface: "chat", source: "agent", title: "第一条" });
+        await createCreativeConversation("user", { surface: "chat", source: "image-workbench", title: "其他来源" });
+        const second = await createCreativeConversation("user", { surface: "chat", source: "agent", title: "第二条" });
+
+        expect(await listCreativeConversations("user", { surface: "chat", source: "agent", limit: 2 })).toEqual([second, first]);
     });
 
     it("loads the newest page first and can page backward through long conversations", async () => {

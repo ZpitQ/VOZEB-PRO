@@ -127,8 +127,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                             executionId: undefined,
                             tasks: [],
                             foundation: undefined,
-                            projectHandoff: undefined,
-                            projectHandoffEmitted: undefined,
                             review: undefined,
                             reviewed: false,
                             assetIds: [],

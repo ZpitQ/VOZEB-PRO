@@ -13,8 +13,6 @@ export const mediaSourceGroupOptions = [
     { value: "agent", label: "Agent 工作台" },
     { value: "image-workbench", label: "图片生成" },
     { value: "video-workbench", label: "视频生成" },
-    { value: "canvas", label: "Canvas" },
-    { value: "drama", label: "短剧" },
     { value: "upload", label: "用户上传" },
     { value: "other", label: "其他来源" },
 ] as const;
@@ -26,7 +24,7 @@ export function isManagedMediaType(value: unknown): value is ManagedMediaType {
 }
 
 export function isMediaSourceGroup(value: unknown): value is Exclude<MediaSourceGroup, ""> {
-    return value === "agent" || value === "image-workbench" || value === "video-workbench" || value === "canvas" || value === "drama" || value === "upload" || value === "other";
+    return value === "agent" || value === "image-workbench" || value === "video-workbench" || value === "upload" || value === "other";
 }
 
 const imageExtensions = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "tif", "tiff", "svg"]);
@@ -55,16 +53,13 @@ export function mediaSourceGroup(source?: string): Exclude<MediaSourceGroup, "">
     if (value === "agent") return "agent";
     if (value === "image-workbench" || value === "image-task" || value === "image-task-reference") return "image-workbench";
     if (value === "video-workbench" || value === "video-task") return "video-workbench";
-    if (value === "canvas") return "canvas";
-    if (value === "drama" || value === "drama-render") return "drama";
     if (value === "user-upload" || value === "creative-upload") return "upload";
     return "other";
 }
 
 export function mediaTaskSource(source: unknown, context: { surface?: string; clientRequestId?: string } | undefined, fallback: string) {
     const explicit = typeof source === "string" ? source.trim().toLowerCase() : "";
-    if (["agent", "image-workbench", "video-workbench", "canvas", "drama"].includes(explicit)) return explicit;
-    if (context?.surface === "canvas" || context?.surface === "drama") return context.surface;
+    if (["agent", "image-workbench", "video-workbench"].includes(explicit)) return explicit;
     if (context?.surface === "chat") {
         if (context.clientRequestId?.startsWith("image-workbench")) return "image-workbench";
         if (context.clientRequestId?.startsWith("video-workbench")) return "video-workbench";
@@ -82,9 +77,6 @@ export function mediaSourceLabel(source?: string) {
         "video-workbench": "视频生成",
         "video-task": "视频生成任务",
         "audio-task": "音频生成任务",
-        canvas: "Canvas",
-        drama: "短剧项目",
-        "drama-render": "短剧整集合成",
         "user-upload": "用户上传",
         "creative-upload": "创作会话上传",
     };

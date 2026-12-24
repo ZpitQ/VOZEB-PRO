@@ -15,7 +15,7 @@ vi.mock("@/services/api/session-expiration", () => {
 });
 
 import { controlCreativeAgentRun, createCreativeAgentRun, listCreativeAgentRuns, listCreativeConversationPage, listCreativeMessages, retryCreativeAgentTask, watchCreativeAgentRun } from "./creative";
-import type { CreativeProjectHandoff, CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
+import type { CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
 
 class FakeEventSource extends EventTarget {
     static instance: FakeEventSource;
@@ -259,33 +259,6 @@ describe("统一创作 Agent 事件流", () => {
         expect(FakeEventSource.instance.closed).toBe(false);
     });
 
-    it("forwards a persistent project handoff before the run completes", () => {
-        vi.stubGlobal("EventSource", FakeEventSource);
-        const handoffs: CreativeProjectHandoff[] = [];
-        const handoff: CreativeProjectHandoff = {
-            id: "handoff-run-three",
-            sourceRunId: "run-three",
-            conversationId: "conversation-three",
-            surface: "drama",
-            title: "雨夜来信",
-            summary: "将当前内容整理为短剧项目",
-            ratio: "9:16",
-            assetIds: [],
-            assets: [],
-        };
-        watchCreativeAgentRun("run-three", {
-            onProgress: () => undefined,
-            onTerminal: () => undefined,
-            onConnectionError: () => undefined,
-            onProjectHandoff: (value) => handoffs.push(value),
-        });
-
-        FakeEventSource.instance.emit("project.handoff", { data: { projectHandoff: handoff } });
-        FakeEventSource.instance.emit("run.completed", { data: { projectHandoff: handoff, reply: "短剧项目资料已经整理完成" } });
-
-        expect(handoffs).toEqual([handoff]);
-    });
-
     it("closes the stream when the caller leaves the conversation", () => {
         vi.stubGlobal("EventSource", FakeEventSource);
         const terminal: unknown[] = [];
@@ -429,16 +402,6 @@ describe("创作会话来源", () => {
         expect(Object.fromEntries(url.searchParams)).toMatchObject({ surface: "chat", source: "video-workbench", status: "active", offset: "10", limit: "20" });
     });
 
-    it("requests only the selected drama project conversations", async () => {
-        const fetchMock = vi.fn(async (_input: string | URL | Request) => Response.json({ code: 0, data: { conversations: [], hasMore: false }, msg: "ok" }));
-        vi.stubGlobal("fetch", fetchMock);
-
-        await listCreativeConversationPage({ surface: "drama", source: "drama", projectId: "project-one", limit: 20 });
-
-        const url = new URL(String(fetchMock.mock.calls[0]?.[0]), "http://localhost");
-        expect(Object.fromEntries(url.searchParams)).toMatchObject({ surface: "drama", source: "drama", projectId: "project-one", status: "active", limit: "20" });
-    });
-
     it("requests one bounded page of older conversation messages", async () => {
         const fetchMock = vi.fn(async (_input: string | URL | Request) => Response.json({ code: 0, data: { messages: [] }, msg: "ok" }));
         vi.stubGlobal("fetch", fetchMock);
@@ -466,15 +429,15 @@ describe("创作会话来源", () => {
         );
     });
 
-    it("scopes Canvas run recovery and failed task retries to stable identities", async () => {
+    it("scopes chat run recovery and failed task retries to stable identities", async () => {
         const run = { id: "run-one", conversationId: "conversation-one", inputMessageId: "input-one", assistantMessageId: "assistant-one", status: "running", assetIds: [], tasks: [] };
         const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ code: 0, data: { runs: [run], run }, msg: "OK" }));
         vi.stubGlobal("fetch", fetchMock);
 
-        await listCreativeAgentRuns("canvas", { activeOnly: true, projectId: "project-one" });
+        await listCreativeAgentRuns("chat", { activeOnly: true, conversationId: "conversation-one" });
         await retryCreativeAgentTask("run-one", "task-one", "conversation-one");
 
-        expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/agent/runs?surface=canvas&status=active&projectId=project-one");
+        expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/agent/runs?surface=chat&status=active&conversationId=conversation-one");
         expect(fetchMock.mock.calls[1]).toEqual([
             "/api/agent/runs/run-one/tasks/task-one/retry",
             expect.objectContaining({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId: "conversation-one", taskIds: ["task-one"] }), cache: "no-store" }),

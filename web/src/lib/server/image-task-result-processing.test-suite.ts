@@ -211,7 +211,6 @@ export function imageTaskResultProcessingSuite(provider: "file" | "postgres") {
                              'expiresAt', floor(extract(epoch FROM task.expires_at) * 1000),
                              'conversationId', task.conversation_id, 'runId', task.run_id,
                              'surface', task.surface, 'projectId', task.project_id,
-                             'episodeId', task.payload ->> 'episodeId', 'shotId', task.payload ->> 'shotId',
                              'estimatedPoints', task.payload -> 'estimatedPoints',
                              'parentTaskId', task.parent_task_id, 'attemptNo', task.attempt_no,
                              'clientRequestId', task.client_request_id, 'executionPhase', task.execution_phase,

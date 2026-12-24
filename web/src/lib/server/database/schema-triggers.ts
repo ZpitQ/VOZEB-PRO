@@ -71,8 +71,6 @@ CREATE TRIGGER announcements_set_updated_at BEFORE UPDATE ON announcements FOR E
 DROP TRIGGER IF EXISTS prompts_set_updated_at ON prompts;
 CREATE TRIGGER prompts_set_updated_at BEFORE UPDATE ON prompts FOR EACH ROW EXECUTE FUNCTION vozeb_pro_set_updated_at();
 
-DROP TRIGGER IF EXISTS drama_projects_set_updated_at ON drama_projects;
-CREATE TRIGGER drama_projects_set_updated_at BEFORE UPDATE ON drama_projects FOR EACH ROW EXECUTE FUNCTION vozeb_pro_set_updated_at();
 
 DROP TRIGGER IF EXISTS generation_logs_set_updated_at ON generation_logs;
 CREATE TRIGGER generation_logs_set_updated_at BEFORE UPDATE ON generation_logs FOR EACH ROW EXECUTE FUNCTION vozeb_pro_set_updated_at();

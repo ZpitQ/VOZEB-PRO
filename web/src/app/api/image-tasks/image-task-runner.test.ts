@@ -190,7 +190,7 @@ function imageTask(config: Partial<ImageTask["config"]> = {}): ImageTask {
         username: "user",
         displayName: "User",
         kind: "edit",
-        source: "canvas",
+        source: "image-workbench",
         status: "running",
         createdAt: 1,
         updatedAt: 1,

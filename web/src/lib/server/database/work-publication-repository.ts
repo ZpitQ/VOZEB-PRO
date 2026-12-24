@@ -51,7 +51,7 @@ export class WorkPublicationRepository {
 
     async getWorkById(id: string, ownerUserId?: string, forUpdate = false) {
         const result = await this.db.query(
-            `SELECT work.*, owner.username AS owner_username, owner.display_name AS owner_display_name FROM published_works work JOIN users owner ON owner.id = work.owner_user_id WHERE work.id = $1 AND ($2::text IS NULL OR work.owner_user_id = $2)${forUpdate ? " FOR UPDATE OF work" : ""}`,
+            `SELECT work.*, owner.username AS owner_username, owner.display_name AS owner_display_name FROM published_works work JOIN users owner ON owner.id = work.owner_user_id WHERE work.id = $1 AND work.source_type = 'media' AND ($2::text IS NULL OR work.owner_user_id = $2)${forUpdate ? " FOR UPDATE OF work" : ""}`,
             [id, ownerUserId || null],
         );
         return result.rows[0] ? mapPublishedWork(result.rows[0]) : null;
@@ -59,7 +59,7 @@ export class WorkPublicationRepository {
 
     async getWorkBySlug(slug: string, forUpdate = false) {
         const result = await this.db.query(
-            `SELECT work.*, owner.username AS owner_username, owner.display_name AS owner_display_name FROM published_works work JOIN users owner ON owner.id = work.owner_user_id WHERE lower(work.slug) = lower($1)${forUpdate ? " FOR UPDATE OF work" : ""}`,
+            `SELECT work.*, owner.username AS owner_username, owner.display_name AS owner_display_name FROM published_works work JOIN users owner ON owner.id = work.owner_user_id WHERE work.source_type = 'media' AND lower(work.slug) = lower($1)${forUpdate ? " FOR UPDATE OF work" : ""}`,
             [slug],
         );
         return result.rows[0] ? mapPublishedWork(result.rows[0]) : null;
@@ -74,7 +74,7 @@ export class WorkPublicationRepository {
              JOIN users owner ON owner.id = work.owner_user_id
              LEFT JOIN published_work_versions current_version ON current_version.id = work.current_version_id
              LEFT JOIN published_work_versions published_version ON published_version.id = work.published_version_id
-             WHERE work.id = $1 AND ($2::text IS NULL OR work.owner_user_id = $2)`,
+             WHERE work.id = $1 AND work.source_type = 'media' AND ($2::text IS NULL OR work.owner_user_id = $2)`,
             [id, ownerUserId || null],
         );
         return result.rows[0] ? mapPublishedWorkSummary(result.rows[0]) : null;
@@ -106,7 +106,7 @@ export class WorkPublicationRepository {
                  ORDER BY CASE WHEN asset.role = 'cover' THEN 0 ELSE 1 END, asset.sort_order, asset.id
                  LIMIT 1
              ) preview ON true
-             WHERE ($1::text IS NULL OR work.owner_user_id = $1)
+             WHERE work.source_type = 'media' AND ($1::text IS NULL OR work.owner_user_id = $1)
                AND ($2::text IS NULL OR current_version.moderation_status = $2)
                AND ($3::text IS NULL OR work.lifecycle_status = $3)
                AND ($4 = '' OR lower(current_version.title) LIKE $5 OR lower(owner.username) LIKE $5 OR lower(owner.display_name) LIKE $5 OR lpad(owner.account_id::text, 4, '0') LIKE $5 OR lower(work.slug) LIKE $5)
@@ -325,7 +325,7 @@ export class WorkPublicationRepository {
              FROM published_works work
              JOIN users owner ON owner.id = work.owner_user_id
              JOIN published_work_versions published_version ON published_version.id = work.published_version_id
-             WHERE lower(work.slug) = lower($1)
+             WHERE work.source_type = 'media' AND lower(work.slug) = lower($1)
                AND work.lifecycle_status = 'active'
                AND owner.status = 'active'
                AND published_version.moderation_status = 'approved'
@@ -343,7 +343,7 @@ export class WorkPublicationRepository {
              FROM published_works work
              JOIN published_work_versions version ON version.id = work.published_version_id
              JOIN published_work_assets asset ON asset.version_id = version.id
-             WHERE lower(work.slug) = lower($1) AND asset.id = $2
+             WHERE work.source_type = 'media' AND lower(work.slug) = lower($1) AND asset.id = $2
                AND work.lifecycle_status = 'active'
                AND EXISTS (SELECT 1 FROM users owner WHERE owner.id = work.owner_user_id AND owner.status = 'active')
                AND version.moderation_status = 'approved'
@@ -362,13 +362,10 @@ export class WorkPublicationRepository {
         const page = normalizePage(input.page);
         const pageSize = normalizePageSize(input.pageSize);
         const keyword = input.keyword?.trim().toLowerCase() || "";
-        const table = input.sourceType === "media" ? "library_assets" : input.sourceType === "canvas" ? "canvas_projects" : "drama_projects";
-        const kindProjection = input.sourceType === "media" ? "kind" : "NULL::text AS kind";
-        const mediaFilter = input.sourceType === "media" ? "AND kind IN ('image', 'video')" : "";
         const result = await this.db.query(
-            `SELECT id, title, ${kindProjection}, updated_at, count(*) OVER() AS total_count
-             FROM ${table}
-             WHERE user_id = $1 ${mediaFilter}
+            `SELECT id, title, kind, updated_at, count(*) OVER() AS total_count
+             FROM library_assets
+             WHERE user_id = $1 AND kind IN ('image', 'video')
                AND ($2 = '' OR position($2 in lower(title)) > 0)
              ORDER BY updated_at DESC, id DESC
              LIMIT $3 OFFSET $4`,
@@ -387,10 +384,8 @@ export class WorkPublicationRepository {
         );
     }
 
-    async getSourceJson(userId: string, sourceType: PublishedWorkSourceType, sourceId: string): Promise<{ title: string; value: JsonValue } | null> {
-        const table = sourceType === "media" ? "library_assets" : sourceType === "canvas" ? "canvas_projects" : "drama_projects";
-        const jsonColumn = sourceType === "media" ? "asset_json" : "project_json";
-        const result = await this.db.query(`SELECT title, ${jsonColumn} AS source_json FROM ${table} WHERE id = $1 AND user_id = $2`, [sourceId, userId]);
+    async getSourceJson(userId: string, sourceId: string): Promise<{ title: string; value: JsonValue } | null> {
+        const result = await this.db.query(`SELECT title, asset_json AS source_json FROM library_assets WHERE id = $1 AND user_id = $2 AND kind IN ('image', 'video')`, [sourceId, userId]);
         return result.rows[0] ? { title: String(result.rows[0].title || ""), value: (result.rows[0].source_json || {}) as JsonValue } : null;
     }
 }

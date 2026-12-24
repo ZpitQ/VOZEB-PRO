@@ -1,7 +1,7 @@
 import { getLocalMediaRegistrations, isLocalMediaRegistrationExpired, type LocalMediaRegistration } from "./local-media-registry";
 import { nanoid } from "nanoid";
 
-import { creativeConversationSourceForSurface, normalizeCreativeConversationSource, type CreativeAsset, type CreativeConversation, type CreativeMessage, type CreativeRunEvent, type CreativeSurface } from "@/lib/creative-runtime-contract";
+import { normalizeCreativeConversationSource, type CreativeAsset, type CreativeConversation, type CreativeMessage, type CreativeRunEvent, type CreativeSurface } from "@/lib/creative-runtime-contract";
 import { persistAgentRunRequestLog } from "./agent-run-generation-log";
 import { readJsonDataFile, withJsonDataFileLock, writeJsonDataFile } from "@/lib/server/data-adapter";
 import { ensurePostgresSchema, withPostgresTransaction, type QueryExecutor } from "@/lib/server/database";
@@ -23,7 +23,6 @@ export type AgentRunBase = {
     conversationId: string;
     clientRequestId: string;
     surface: CreativeSurface;
-    projectId?: string;
     inputMessageId: string;
     assistantMessageId: string;
     status: string;
@@ -98,6 +97,7 @@ export async function createPostgresRunBundle<T extends AgentRunBase>(userId: st
     await ensurePostgresSchema();
     return withPostgresTransaction(async (client) => {
         const existing = await client.query<{ payload: T }>("SELECT payload FROM generation_tasks WHERE user_id = $1 AND client_request_id = $2 AND task_type = 'agent'", [userId, input.run.clientRequestId]);
+        if (existing.rows[0] && existing.rows[0].payload.surface !== "chat") throw new CreativeStoreConflict("请求标识已被占用", 409);
         if (existing.rows[0]) return { run: existing.rows[0].payload, created: false };
         let conversation = await resolvePostgresConversation(client, userId, input);
         if (input.conversationId) conversation = await rollPostgresConversationContext(client, conversation);
@@ -112,10 +112,10 @@ export async function createPostgresRunBundle<T extends AgentRunBase>(userId: st
         await client.query(
             `INSERT INTO generation_tasks (
                 id, user_id, task_type, status, payload, created_at, updated_at, expires_at,
-                conversation_id, run_id, surface, project_id, client_request_id,
+                conversation_id, run_id, surface, client_request_id,
                 execution_phase, next_poll_at, last_upstream_status
-             ) VALUES ($1, $2, 'agent', 'pending', $3::jsonb, $4, $4, $5, $6, $1, $7, $8, $9, 'created', $4, 'created')`,
-            [input.run.id, userId, JSON.stringify(input.run), new Date(now), new Date(now + input.ttlMs), conversation.id, input.run.surface, input.run.projectId || null, input.run.clientRequestId],
+             ) VALUES ($1, $2, 'agent', 'pending', $3::jsonb, $4, $4, $5, $6, $1, $7, $8, 'created', $4, 'created')`,
+            [input.run.id, userId, JSON.stringify(input.run), new Date(now), new Date(now + input.ttlMs), conversation.id, input.run.surface, input.run.clientRequestId],
         );
         const eventResult = await client.query("INSERT INTO creative_run_events (run_id, type, data, created_at) VALUES ($1, 'run.created', NULL, $2) RETURNING *", [input.run.id, new Date(now)]);
         await client.query(`SELECT pg_notify('${CREATIVE_RUN_NOTIFY_CHANNEL}', $1)`, [input.run.id]);
@@ -200,9 +200,9 @@ export async function mutatePostgresRun<T extends AgentRunBase>(
 
 export function resolveFileConversation<T extends AgentRunBase>(db: RuntimeFileDatabase, userId: string, input: CreateRunBundleInput<T>) {
     if (input.conversationId) {
-        const conversation = db.conversations.find((item) => item.id === input.conversationId && item.userId === userId);
+        const conversation = db.conversations.find((item) => item.id === input.conversationId && item.userId === userId && item.surface === "chat");
         if (!conversation) throw new CreativeStoreConflict("创作会话不存在", 404);
-        validateConversationScope(conversation, input.run.surface, input.run.projectId);
+        validateConversationScope(conversation, input.run.surface);
         return conversation;
     }
     const now = input.run.createdAt;
@@ -210,8 +210,7 @@ export function resolveFileConversation<T extends AgentRunBase>(db: RuntimeFileD
         id: input.run.conversationId,
         userId,
         surface: input.run.surface,
-        source: creativeConversationSourceForSurface(input.run.surface),
-        projectId: input.run.projectId,
+        source: "agent",
         title: "新对话",
         status: "active",
         contextSummary: "",
@@ -224,10 +223,10 @@ export function resolveFileConversation<T extends AgentRunBase>(db: RuntimeFileD
 
 export async function resolvePostgresConversation<T extends AgentRunBase>(client: QueryExecutor, userId: string, input: CreateRunBundleInput<T>) {
     if (input.conversationId) {
-        const result = await client.query("SELECT * FROM creative_conversations WHERE id = $1 AND user_id = $2 FOR UPDATE", [input.conversationId, userId]);
+        const result = await client.query("SELECT * FROM creative_conversations WHERE id = $1 AND user_id = $2 AND surface = 'chat' FOR UPDATE", [input.conversationId, userId]);
         if (!result.rows[0]) throw new CreativeStoreConflict("创作会话不存在", 404);
         const conversation = mapConversation(result.rows[0]);
-        validateConversationScope(conversation, input.run.surface, input.run.projectId);
+        validateConversationScope(conversation, input.run.surface);
         return conversation;
     }
     const now = input.run.createdAt;
@@ -235,8 +234,7 @@ export async function resolvePostgresConversation<T extends AgentRunBase>(client
         id: input.run.conversationId,
         userId,
         surface: input.run.surface,
-        source: creativeConversationSourceForSurface(input.run.surface),
-        projectId: input.run.projectId,
+        source: "agent",
         title: "新对话",
         status: "active",
         contextSummary: "",
@@ -245,12 +243,11 @@ export async function resolvePostgresConversation<T extends AgentRunBase>(client
         updatedAt: now,
         lastMessageAt: now,
     };
-    await client.query("INSERT INTO creative_conversations (id, user_id, surface, source, project_id, title, status, created_at, updated_at, last_message_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $8)", [
+    await client.query("INSERT INTO creative_conversations (id, user_id, surface, source, title, status, created_at, updated_at, last_message_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $7)", [
         conversation.id,
         userId,
         conversation.surface,
         conversation.source,
-        conversation.projectId || null,
         conversation.title,
         conversation.status,
         new Date(now),
@@ -305,8 +302,8 @@ export function validateAssetOwnership(assets: CreativeAsset[], ids: string[], u
     if (ids.some((id) => !owned.has(id))) throw new CreativeStoreConflict("引用资产不存在或无权访问", 403);
 }
 
-export function validateConversationScope(conversation: CreativeConversation, surface: CreativeSurface, projectId?: string) {
-    if (conversation.surface !== surface || conversation.source !== creativeConversationSourceForSurface(surface) || (conversation.projectId || "") !== (projectId || "")) throw new CreativeStoreConflict("会话的创作入口、来源或项目不匹配", 409);
+function validateConversationScope(conversation: CreativeConversation, surface: CreativeSurface) {
+    if (conversation.surface !== surface || conversation.source !== "agent") throw new CreativeStoreConflict("会话的创作入口或来源不匹配", 409);
     if (conversation.status !== "active") throw new CreativeStoreConflict("归档会话不能创建新任务", 409);
 }
 
@@ -373,7 +370,6 @@ export function taskRecord<T extends AgentRunBase>(run: T, ttlMs: number): Store
         conversationId: run.conversationId,
         runId: run.id,
         surface: run.surface,
-        projectId: run.projectId,
         clientRequestId: run.clientRequestId,
         executionPhase: "created",
         nextPollAt: run.createdAt,
@@ -406,9 +402,8 @@ export function mapConversation(row: Record<string, unknown>): CreativeConversat
     return {
         id: dbText(row.id),
         userId: dbText(row.user_id),
-        surface: row.surface === "canvas" || row.surface === "drama" ? row.surface : "chat",
-        source: normalizeCreativeConversationSource(row.source) || creativeConversationSourceForSurface(row.surface === "canvas" || row.surface === "drama" ? row.surface : "chat"),
-        projectId: dbOptionalText(row.project_id),
+        surface: "chat",
+        source: normalizeCreativeConversationSource(row.source) || "agent",
         title: dbText(row.title),
         status: row.status === "archived" ? "archived" : "active",
         contextSummary: dbText(row.context_summary),
@@ -495,12 +490,16 @@ export function normalizeRuntimeDb(value: RuntimeFileDatabase): RuntimeFileDatab
         version: 1,
         nextEventId: Math.max(1, Number(value?.nextEventId) || 1),
         conversations: Array.isArray(value?.conversations)
-            ? value.conversations.map((item) => ({
-                  ...item,
-                  source: normalizeCreativeConversationSource(item.source) || creativeConversationSourceForSurface(item.surface),
-                  contextSummary: typeof item.contextSummary === "string" ? item.contextSummary.trim() : "",
-                  contextSummaryThroughSequence: Math.max(0, Number(item.contextSummaryThroughSequence) || 0),
-              }))
+            ? value.conversations.map((item) =>
+                  item.surface !== "chat"
+                      ? item
+                      : {
+                            ...item,
+                            source: normalizeCreativeConversationSource(item.source) || "agent",
+                            contextSummary: typeof item.contextSummary === "string" ? item.contextSummary.trim() : "",
+                            contextSummaryThroughSequence: Math.max(0, Number(item.contextSummaryThroughSequence) || 0),
+                        },
+              )
             : [],
         messages: Array.isArray(value?.messages) ? value.messages : [],
         assets: Array.isArray(value?.assets) ? value.assets : [],

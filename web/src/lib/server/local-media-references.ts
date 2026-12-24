@@ -35,21 +35,6 @@ export async function countLocalMediaReferences(storageKeys: string[]) {
                 UNION ALL
                 SELECT r.storage_key, count(*)::int
                 FROM requested r
-                JOIN canvas_projects p ON position(r.storage_key in COALESCE(p.project_json::text, '')) > 0
-                GROUP BY r.storage_key
-                UNION ALL
-                SELECT r.storage_key, count(*)::int
-                FROM requested r
-                JOIN drama_projects p ON position(r.storage_key in COALESCE(p.project_json::text, '')) > 0
-                GROUP BY r.storage_key
-                UNION ALL
-                SELECT r.storage_key, count(*)::int
-                FROM requested r
-                JOIN drama_project_versions v ON position(r.storage_key in COALESCE(v.snapshot::text, '')) > 0
-                GROUP BY r.storage_key
-                UNION ALL
-                SELECT r.storage_key, count(*)::int
-                FROM requested r
                 JOIN generation_log_assets a ON position(r.storage_key in COALESCE(a.server_url, '')) > 0
                     OR position(r.storage_key in COALESCE(a.url, '')) > 0
                 GROUP BY r.storage_key
@@ -92,8 +77,6 @@ export async function countLocalMediaReferences(storageKeys: string[]) {
     const databases: unknown[] = await Promise.all([
         readJsonDataFile<unknown>("creative-runtime.json", {}),
         readJsonDataFile<unknown>("library-assets.json", {}),
-        readJsonDataFile<unknown>("canvas-projects.json", {}),
-        readJsonDataFile<unknown>("drama-projects.json", {}),
         readJsonDataFile<unknown>("generation-logs.json", {}),
         readJsonDataFile<unknown>("generation-tasks.json", []),
         readJsonDataFile<unknown>("image-enhancement-jobs.json", []),

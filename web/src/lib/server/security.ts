@@ -18,7 +18,7 @@ export type RateLimitResult = {
     resetAt: number;
 };
 
-export type GenerationRateLimitType = "text" | "image" | "video" | "audio" | "agent" | "render";
+export type GenerationRateLimitType = "text" | "image" | "video" | "audio" | "agent";
 export type AuthRateLimitDimension = "ip" | "account" | "device" | "global";
 export type AuthRateLimitResult = RateLimitResult & { dimension?: AuthRateLimitDimension };
 
@@ -30,7 +30,6 @@ const generationRateLimits: Record<GenerationRateLimitType, RateLimitConfig> = {
     video: { maxRequests: 6, windowMs: 60 * 1000 },
     audio: { maxRequests: 20, windowMs: 60 * 1000 },
     text: { maxRequests: 30, windowMs: 60 * 1000 },
-    render: { maxRequests: 6, windowMs: 60 * 1000 },
 };
 
 const mediaProxyRateLimit: RateLimitConfig = { maxRequests: 120, windowMs: 60 * 1000 };

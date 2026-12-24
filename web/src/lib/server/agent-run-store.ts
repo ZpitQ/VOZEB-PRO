@@ -7,21 +7,17 @@ import { reviewContextDigest } from "./ecommerce-visual-review-identity";
 import { nanoid } from "nanoid";
 import { isDeepStrictEqual } from "node:util";
 import type { CreativeFoundation, CreativeReview } from "@/lib/creative-agent-contract";
-import { CreativeRuntimeInputError, MAX_SNAPSHOT_BYTES, type CreativeAsset, type CreativeGenerationPreferences, type CreativeProjectHandoffPlan, type CreativeRunRequest, type CreativeSurface } from "@/lib/creative-runtime-contract";
+import { CreativeRuntimeInputError, type CreativeAsset, type CreativeGenerationPreferences, type CreativeRunRequest, type CreativeSurface } from "@/lib/creative-runtime-contract";
 import { extractImageSizeFromPrompt } from "@/lib/image-size";
 import { videoFrameAssetIds, type VideoReferenceRole } from "@/lib/video-reference-contract";
 import type { ProductProtectionRegions } from "./ecommerce-product-regions";
 import type { EcommerceCompiledImageRequest } from "./ecommerce-image-compiler";
 import { createCreativeRunBundle, getCreativeAssetsByIds, getCreativeRunByClientRequestId, mutateCreativeRun } from "./creative-runtime-store";
 import { getStoredGenerationTask, queryStoredGenerationTasks } from "./generation-task-store";
-import { cancelledRunCanvasOps, taskCanvasEventOps } from "./agent-run-canvas-ops";
 import { agentRequirementAcknowledgement } from "@/lib/agent-requirement-acknowledgement";
 import { agentTaskCompletionMessage } from "./agent-run-messages";
 import type { AgentRunPlannerAudit } from "./agent-run-audit";
 import { AGENT_REQUEST_SCHEMA } from "./agent-prompt-json";
-import { normalizeAgentRunCanvasSnapshot, selectedCanvasNodeIds } from "./agent-run-canvas-snapshot";
-import { getDramaProject } from "./drama-project-store";
-import { getCanvasProject } from "./canvas-project-store";
 import { ECOMMERCE_GENERATION_SNAPSHOT_VERSION, ecommerceRunForTask, type EcommerceGenerationSnapshotRecord } from "./ecommerce-generation-snapshot";
 import { toSafeGenerationErrorMessage } from "./generation-errors";
 import { getEnhancementJob } from "./database/image-enhancement-job-repository";
@@ -34,7 +30,6 @@ export type AgentRunFailureStage = "planning" | "task_execution" | "refund";
 export type AgentRunCandidateFailure = { channelId: string; upstreamModel: string; error: string };
 export type AgentRunReference = {
     assetId?: string;
-    nodeId?: string;
     sourceTaskId?: string;
     url: string;
     type: "image" | "video" | "audio";
@@ -53,7 +48,6 @@ export type AgentRunChildTask = {
 };
 export type AgentRunTask = {
     id: string;
-    targetNodeId?: string;
     referenceAssetId?: string;
     referenceUrl?: string;
     referenceType?: "image" | "video" | "audio";
@@ -96,7 +90,6 @@ export type AgentRun = {
     assistantMessageId: string;
     prompt: string;
     publicPrompt?: string;
-    snapshot?: unknown;
     referencedAssetIds: string[];
     selectedSkillIds?: string[];
     roomAssetId?: string;
@@ -109,8 +102,6 @@ export type AgentRun = {
     planningRequestId?: string;
     tasks: AgentRunTask[];
     foundation?: CreativeFoundation;
-    projectHandoff?: CreativeProjectHandoffPlan;
-    projectHandoffEmitted?: boolean;
     review?: CreativeReview;
     reviewed: boolean;
     reviewStatus?: AgentRunReviewStatus;
@@ -185,26 +176,18 @@ export async function createAgentRun(userId: string, input: CreativeRunRequest) 
     }
     const now = Date.now();
     const conversationId = input.conversationId || `conversation-${nanoid()}`;
-    const snapshot =
-        input.surface === "canvas" && input.projectId
-            ? await resolveCanvasRunSnapshot(userId, input.projectId, input.snapshot)
-            : input.surface === "drama" && input.projectId
-              ? await resolveDramaRunSnapshot(userId, input.projectId, input.snapshot)
-              : input.snapshot;
     const run: AgentRun = {
         id: `agent-${nanoid()}`,
         userId,
         conversationId,
         clientRequestId: input.clientRequestId,
         surface: input.surface,
-        projectId: input.projectId,
         inputMessageId: `message-${nanoid()}`,
         assistantMessageId: `message-${nanoid()}`,
         prompt: input.prompt,
         promptSchemaVersion: AGENT_REQUEST_SCHEMA,
         promptTransport: "json",
         ...(input.publicPrompt ? { publicPrompt: input.publicPrompt } : {}),
-        snapshot,
         ...(input.roomAssetId ? { roomAssetId: input.roomAssetId } : {}),
         referencedAssetIds: input.assetIds,
         selectedSkillIds: input.skillIds,
@@ -226,53 +209,9 @@ export async function createAgentRun(userId: string, input: CreativeRunRequest) 
         prompt: publicPrompt,
         title: publicPrompt.slice(0, 48),
         assetIds: input.assetIds,
-        acknowledgement: agentRequirementAcknowledgement(publicPrompt, input.surface, input.assetIds.length > 0 || (input.surface === "canvas" && selectedCanvasNodeIds(snapshot).length > 0)),
+        acknowledgement: agentRequirementAcknowledgement(publicPrompt, input.assetIds.length > 0),
         ttlMs: TTL,
     });
-}
-
-async function resolveCanvasRunSnapshot(userId: string, projectId: string, requestSnapshot: unknown) {
-    const project = await getCanvasProject(projectId.trim(), userId);
-    if (!project) throw new CreativeRuntimeInputError("画布项目不存在", 404);
-    const requestBytes = requestSnapshot === undefined ? 0 : new TextEncoder().encode(JSON.stringify(requestSnapshot)).length;
-    if (requestBytes <= MAX_SNAPSHOT_BYTES) return normalizeAgentRunCanvasSnapshot(requestSnapshot, projectId);
-    const transient = record(requestSnapshot);
-    const snapshot = normalizeAgentRunCanvasSnapshot(
-        {
-            ...project,
-            ...(Array.isArray(transient.selectedNodeIds) ? { selectedNodeIds: transient.selectedNodeIds } : {}),
-            ...(typeof transient.imageSize === "string" && transient.imageSize.trim() ? { imageSize: transient.imageSize.trim() } : {}),
-        },
-        project.id,
-    );
-    if (new TextEncoder().encode(JSON.stringify(snapshot)).length > MAX_SNAPSHOT_BYTES) throw new CreativeRuntimeInputError("当前项目快照过大", 413);
-    return snapshot;
-}
-
-async function resolveDramaRunSnapshot(userId: string, projectId: string, requestSnapshot: unknown) {
-    const project = await getDramaProject(projectId.trim(), userId);
-    if (!project) throw new CreativeRuntimeInputError("短剧项目不存在", 404);
-    const transient = record(requestSnapshot);
-    const activeEpisode = project.episodes.find((episode) => episode.id === project.activeEpisodeId) || project.episodes[0];
-    const suppliedEpisode = record(transient.episode);
-    const episode = activeEpisode && suppliedEpisode.id === activeEpisode.id ? suppliedEpisode : activeEpisode;
-    return {
-        ...project,
-        ...(typeof transient.currentStage === "string" && transient.currentStage.trim() ? { currentStage: transient.currentStage.trim() } : {}),
-        ...(typeof transient.selectedShotId === "string" && transient.selectedShotId.trim() ? { selectedShotId: transient.selectedShotId.trim() } : {}),
-        ...(Array.isArray(transient.currentTurnReferences) ? { currentTurnReferences: transient.currentTurnReferences } : {}),
-        project: {
-            id: project.id,
-            title: project.title,
-            summary: project.summary,
-            style: project.style,
-            ratio: project.ratio,
-            status: project.status,
-            activeEpisodeId: project.activeEpisodeId,
-            defaultVideoMode: project.defaultVideoMode,
-        },
-        ...(episode ? { episode } : {}),
-    };
 }
 
 async function assertVideoFrameAssets(userId: string, input: CreativeRunRequest) {
@@ -287,8 +226,11 @@ async function assertVideoFrameAssets(userId: string, input: CreativeRunRequest)
     }
 }
 
-export const getAgentRun = (id: string) => getStoredGenerationTask<AgentRun>("agent", id);
-export const listAgentRuns = (options: { userId: string; conversationId?: string; projectId?: string; surface?: CreativeSurface; statuses?: AgentRunStatus[]; limit?: number }) => queryStoredGenerationTasks<AgentRun>("agent", options);
+export async function getAgentRun(id: string) {
+    const run = await getStoredGenerationTask<AgentRun>("agent", id);
+    return run?.surface === "chat" ? run : null;
+}
+export const listAgentRuns = (options: { userId: string; conversationId?: string; surface: CreativeSurface; statuses?: AgentRunStatus[]; limit?: number }) => queryStoredGenerationTasks<AgentRun>("agent", options);
 
 export async function selectCurrentSceneBaseline(conversationId: string, explicitResultId?: string, userId?: string): Promise<CreativeAsset | null> {
     if (!conversationId.trim() || !userId?.trim()) return null;
@@ -578,13 +520,12 @@ export async function setAgentRunStatus(run: AgentRun, status: AgentRunStatus) {
         (current) => {
             if (current.userId !== run.userId || current.status !== run.status) return null;
             const tasks = status === "cancelled" ? cancelActiveTasks(current.tasks) : current.tasks;
-            const ops = status === "cancelled" && current.surface === "canvas" ? cancelledRunCanvasOps(current.id, tasks) : [];
             const next = { ...current, status, tasks, executionId: undefined, ...(status === "cancelled" ? { cancellation: undefined } : {}) };
             applyAgentRunStatusTimings(current, next);
             return {
                 run: next,
                 requestLog: next,
-                event: { type: `run.${status}`, ...(ops.length ? { data: { ops } } : {}) },
+                event: { type: `run.${status}` },
                 assistant: terminalAssistant(status),
             };
         },
@@ -619,8 +560,6 @@ export async function updateAgentRunById(
             | "planningRequestId"
             | "tasks"
             | "foundation"
-            | "projectHandoff"
-            | "projectHandoffEmitted"
             | "review"
             | "reviewed"
             | "reviewStatus"
@@ -712,7 +651,7 @@ export function reconcileAgentRunImageProcessingFacts(run: AgentRun) {
 
 function projectAgentImageProcessingFact(run: AgentRun, observed: AgentImageProcessingObservation & { fact: AgentImageProcessingFact }) {
     const taskIndex = run.tasks.findIndex((task) => task.id === observed.taskId);
-    const event = agentTaskEvent(run, taskIndex, run.tasks[taskIndex], observed.fact.eventType, observed.imageId);
+    const event = agentTaskEvent(run.tasks[taskIndex], observed.fact.eventType);
     const metadata = { assetIds: run.assetIds, taskIds: Array.from(new Set(run.tasks.flatMap((task) => task.taskIds || (task.taskId ? [task.taskId] : [])))) };
     const assistant = run.status === "completed" ? { status: "completed" as const, metadata } : assistantUpdate(run, event) || { status: "running" as const, metadata };
     return { run, event, assistant };
@@ -733,11 +672,10 @@ function agentTaskMutation(current: AgentRun, taskId: string, patch: Partial<Age
         ...(eventType === "task.completed" && completed.length === tasks.length && current.timings?.allResultsReadyAt === undefined ? { allResultsReadyAt: now } : {}),
     };
     const run = { ...current, tasks, assetIds, timings };
-    return { run, requestLog: run, event: agentTaskEvent(run, taskIndex, task, eventType, patch.childTasks?.[0]?.id) };
+    return { run, requestLog: run, event: agentTaskEvent(task, eventType) };
 }
 
-function agentTaskEvent(run: AgentRun, taskIndex: number, task: AgentRunTask, eventType: string, childId?: string) {
-    const output = run.surface === "canvas" ? taskCanvasEventOps(run.id, taskIndex, task, eventType, childId) : null;
+function agentTaskEvent(task: AgentRunTask, eventType: string) {
     const completedChildren = task.childTasks?.filter((child) => child.status === "completed").length || 0;
     const failedChildren = task.childTasks?.filter((child) => child.status === "failed").length || 0;
     const totalChildren = Math.max(resolveAgentTaskCountForEvent(task), task.childTasks?.length || 0);
@@ -745,9 +683,6 @@ function agentTaskEvent(run: AgentRun, taskIndex: number, task: AgentRunTask, ev
         type: eventType,
         data: {
             taskId: task.id,
-            taskNodeId: `task-${run.id}-${taskIndex}`,
-            outputNodeIds: output?.nodeIds,
-            ops: output?.ops,
             assetIds: task.assetIds,
             title: task.title,
             type: task.type,
@@ -757,7 +692,7 @@ function agentTaskEvent(run: AgentRun, taskIndex: number, task: AgentRunTask, ev
             completedCount: completedChildren,
             failedCount: failedChildren,
             totalCount: totalChildren,
-            message: eventType === "task.completed" ? agentTaskCompletionMessage(task, run.surface) : undefined,
+            message: eventType === "task.completed" ? agentTaskCompletionMessage(task) : undefined,
         },
     };
 }
@@ -809,7 +744,6 @@ function assistantUpdate(run: AgentRun, event?: { type: string; data?: unknown }
             metadata: {
                 assetIds: run.assetIds,
                 taskIds: Array.from(new Set(run.tasks.flatMap((task) => task.taskIds || (task.taskId ? [task.taskId] : [])))),
-                projectHandoff: data.projectHandoff,
             },
         };
     }

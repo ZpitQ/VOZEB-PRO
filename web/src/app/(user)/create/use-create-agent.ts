@@ -6,7 +6,7 @@ import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { isCreativeProjectHandoff, type CreativeAsset, type CreativeConversation, type CreativeGenerationPreferences, type CreativeMessage, type CreativeProjectHandoff, type CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
+import { type CreativeAsset, type CreativeConversation, type CreativeGenerationPreferences, type CreativeMessage, type CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
 import {
     deleteCreativeConversations,
     controlCreativeAgentRun,
@@ -25,7 +25,6 @@ import {
     watchCreativeAgentRun,
     type CreativeAgentRun,
 } from "@/services/api/creative";
-import { getMaterializedCreativeProject, materializeCreativeProjectHandoff, type MaterializedCreativeProject } from "@/services/creative-project-handoff";
 import { agentRequirementAcknowledgement } from "@/lib/agent-requirement-acknowledgement";
 
 import { createConversationIdFromSearch, latestResumableAgentRun } from "./create-conversation-navigation";
@@ -82,9 +81,6 @@ export function useCreateAgent() {
     const [olderMessagesLoading, setOlderMessagesLoading] = useState(false);
     const [hasOlderMessages, setHasOlderMessages] = useState(false);
     const [sending, setSending] = useState(false);
-    const [projectLinks, setProjectLinks] = useState<Record<string, MaterializedCreativeProject>>({});
-    const [projectErrors, setProjectErrors] = useState<Record<string, string>>({});
-    const [materializingProjectId, setMaterializingProjectId] = useState<string>();
     const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>(() => useCreateDraftAttachmentsStore.getState().attachments.map((item) => item.asset.id));
     const [uploading, setUploading] = useState(false);
     const draftAttachments = useCreateDraftAttachmentsStore((state) => state.attachments);
@@ -111,9 +107,6 @@ export function useCreateAgent() {
         setOlderMessagesLoading(false);
         setAssets([]);
         setSelectedAssetIds([]);
-        setProjectLinks({});
-        setProjectErrors({});
-        setMaterializingProjectId(undefined);
         setConversationLoading(false);
         setUploading(false);
         setSending(false);
@@ -152,20 +145,6 @@ export function useCreateAgent() {
             setAssets(nextAssets);
         }
         setRunDetails(Object.fromEntries(runs.filter((run): run is CreativeAgentRun => Boolean(run && run.conversationId === id)).map((run) => [run.id, run])));
-        const handoffs = nextMessages
-            .map((item) => item.metadata.projectHandoff)
-            .filter(isCreativeProjectHandoff)
-            .filter((handoff) => handoff.conversationId === id);
-        const projects = await Promise.all(handoffs.map(getMaterializedCreativeProject));
-        if (requestId !== refreshRequestRef.current || generation !== conversationGenerationRef.current || activeConversationRef.current !== id) return;
-        setProjectLinks(() => {
-            const next: Record<string, MaterializedCreativeProject> = {};
-            handoffs.forEach((handoff, index) => {
-                const project = projects[index];
-                if (project) next[handoff.id] = project;
-            });
-            return next;
-        });
     }, []);
 
     const loadMoreConversations = useCallback(async () => {
@@ -261,30 +240,6 @@ export function useCreateAgent() {
     const updateAssistant = useCallback((id: string, content?: string, status: CreativeMessage["status"] = "running") => {
         setMessages((current) => current.map((item) => (item.id === id ? { ...item, content: content?.trim() || item.content, status, updatedAt: Date.now() } : item)));
     }, []);
-
-    const materializeProject = useCallback(
-        async (handoff: CreativeProjectHandoff, generation = conversationGenerationRef.current) => {
-            if (!isCurrentConversation(handoff.conversationId, generation)) throw new Error("当前对话已切换");
-            setMaterializingProjectId(handoff.id);
-            setProjectErrors((current) => ({ ...current, [handoff.id]: "" }));
-            try {
-                const result = await materializeCreativeProjectHandoff(handoff);
-                if (isCurrentConversation(handoff.conversationId, generation)) setProjectLinks((current) => ({ ...current, [handoff.id]: result }));
-                return result;
-            } catch (error) {
-                if (isCurrentConversation(handoff.conversationId, generation)) {
-                    const text = error instanceof Error ? error.message : "项目创建失败";
-                    setProjectErrors((current) => ({ ...current, [handoff.id]: text }));
-                }
-                throw error;
-            } finally {
-                if (isCurrentConversation(handoff.conversationId, generation)) {
-                    setMaterializingProjectId((current) => (current === handoff.id ? undefined : current));
-                }
-            }
-        },
-        [isCurrentConversation],
-    );
 
     const ensureConversation = useCallback(
         async (generation = conversationGenerationRef.current) => {
@@ -393,15 +348,10 @@ export function useCreateAgent() {
                     updateAssistant(assistantMessageId, text, "running");
                     streamRef.current = null;
                 },
-                onProjectHandoff: (handoff) => {
-                    if (generation !== conversationGenerationRef.current || activeConversationRef.current !== run.conversationId) return;
-                    setMessages((current) => current.map((item) => (item.id === assistantMessageId ? { ...item, metadata: { ...item.metadata, projectHandoff: handoff } } : item)));
-                    void materializeProject(handoff, generation).catch(() => undefined);
-                },
             });
             return true;
         },
-        [isCurrentConversation, materializeProject, refreshAssets, refreshConversation, refreshConversations, updateAssistant],
+        [isCurrentConversation, refreshAssets, refreshConversation, refreshConversations, updateAssistant],
     );
 
     useEffect(() => {
@@ -559,7 +509,7 @@ export function useCreateAgent() {
                         sequence: sequence + 1,
                         role: "assistant",
                         status: "running",
-                        content: agentRequirementAcknowledgement(content, "chat", assetIds.length > 0),
+                        content: agentRequirementAcknowledgement(content, assetIds.length > 0),
                         metadata: {},
                         createdAt: now,
                         updatedAt: now,
@@ -768,10 +718,6 @@ export function useCreateAgent() {
         newConversation,
         renameConversation,
         deleteConversations,
-        projectLinks,
-        projectErrors,
-        materializingProjectId,
-        materializeProject,
         selectedAssetIds: selectedAssetIdsWithDrafts,
         selectedAssets: selectedAssetIdsWithDrafts.flatMap((id) => allAssets.find((asset) => asset.id === id) || []),
         toggleAsset: (id: string) => setSelectedAssetIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id])),

@@ -392,8 +392,6 @@ function sourceGroupSql() {
                 WHEN source = 'agent' THEN 'agent'
                 WHEN source IN ('image-workbench', 'image-task', 'image-task-reference') THEN 'image-workbench'
                 WHEN source IN ('video-workbench', 'video-task') THEN 'video-workbench'
-                WHEN source = 'canvas' THEN 'canvas'
-                WHEN source IN ('drama', 'drama-render') THEN 'drama'
                 WHEN source IN ('user-upload', 'creative-upload') THEN 'upload'
                 ELSE 'other'
             END`;
@@ -466,8 +464,6 @@ function sourceGroup(source: string) {
     if (value === "agent") return "agent";
     if (["image-workbench", "image-task", "image-task-reference"].includes(value)) return "image-workbench";
     if (["video-workbench", "video-task"].includes(value)) return "video-workbench";
-    if (value === "canvas") return "canvas";
-    if (["drama", "drama-render"].includes(value)) return "drama";
     if (["user-upload", "creative-upload"].includes(value)) return "upload";
     return "other";
 }

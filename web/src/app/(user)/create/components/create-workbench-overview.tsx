@@ -1,13 +1,12 @@
 "use client";
 
-import { ArrowUpRight, CheckCircle2, FileImage, LoaderCircle, Maximize2, Paperclip, RefreshCw, Sparkles, Video } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, FileImage, LoaderCircle, Paperclip, RefreshCw, Sparkles, Video } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { AgentMediaPreview } from "@/components/agent/agent-media-preview";
 import { browserReadableMediaUrl } from "@/lib/browser-media-url";
-import type { CreateOverviewAsset, CreateOverviewMedia, CreateOverviewTask } from "@/lib/create-workbench-overview";
-import { imagePreviewUrl } from "@/lib/media-image-url";
+import type { CreateOverviewAsset, CreateOverviewTask } from "@/lib/create-workbench-overview";
 import { cn } from "@/lib/utils";
 
 import { useCreateWorkbenchOverview } from "../use-create-workbench-overview";
@@ -19,7 +18,7 @@ const panelClass = "rounded-lg border border-[#e2e7eb] bg-white dark:border-[#2b
 const recentAssetVisibilityClasses = ["", "", "hidden sm:block", "hidden lg:block", "hidden xl:block", "hidden 2xl:block"];
 
 export function CreateWorkbenchOverview({ onUseAsset }: { onUseAsset: (asset: CreateOverviewAsset) => Promise<void> }) {
-    const { latestProject, runningTasks, recentAssets, loading, error, reload } = useCreateWorkbenchOverview();
+    const { runningTasks, recentAssets, loading, error, reload } = useCreateWorkbenchOverview();
     const recentImages = recentAssets.filter((asset) => asset.kind === "image");
     const [importingAssetId, setImportingAssetId] = useState("");
 
@@ -60,98 +59,10 @@ export function CreateWorkbenchOverview({ onUseAsset }: { onUseAsset: (asset: Cr
                 {!loading && !error && !recentImages.length ? <OverviewEmpty label="完成一次图片生成后，结果会出现在这里" /> : null}
             </section>
 
-            <section aria-labelledby="create-projects-heading">
-                <div className="flex items-end justify-between gap-3 border-b border-[#e8ebef] pb-3 dark:border-[#292d33]">
-                    <div>
-                        <h2 id="create-projects-heading" className={sectionTitleClass}>
-                            项目与任务
-                        </h2>
-                        <p className={sectionHintClass}>回到最近的项目，或查看仍在运行的任务</p>
-                    </div>
-                    <Link href="/canvas" className="inline-flex shrink-0 items-center gap-1 text-xs text-[#697381] transition hover:text-[#20242a] dark:text-[#9aa3af] dark:hover:text-white">
-                        全部项目 <ArrowUpRight className="size-3.5" />
-                    </Link>
-                </div>
-                <div className="mt-2 grid gap-2 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.9fr)] sm:mt-3 sm:gap-3">
-                    <LatestProjectCard project={latestProject} loading={loading} error={error} onRetry={reload} />
-                    <RunningTasksCard tasks={runningTasks} loading={loading} error={error} onRetry={reload} />
-                </div>
-            </section>
+            <RunningTasksCard tasks={runningTasks} loading={loading} error={error} onRetry={reload} />
 
             {loading ? <span className="sr-only">正在加载工作台概览</span> : null}
         </div>
-    );
-}
-
-function LatestProjectCard({ project, loading, error, onRetry }: { project?: ReturnType<typeof useCreateWorkbenchOverview>["latestProject"]; loading: boolean; error?: string; onRetry: () => void }) {
-    if (loading)
-        return (
-            <div className={cn(panelClass, "h-32 p-2.5 sm:h-44 sm:p-4")}>
-                <OverviewLoading label="正在读取画布项目..." compact />
-            </div>
-        );
-    if (error)
-        return (
-            <div className={cn(panelClass, "h-32 p-2.5 sm:h-44 sm:p-4")}>
-                <OverviewError message={error} onRetry={onRetry} compact />
-            </div>
-        );
-    if (!project)
-        return (
-            <div className={cn(panelClass, "flex h-32 items-center p-2.5 sm:h-44 sm:p-4")}>
-                <OverviewEmpty label="创建第一个 Canvas 项目后，会在这里继续" compact />
-            </div>
-        );
-
-    return (
-        <Link
-            href={`/canvas/${project.id}`}
-            className={cn(
-                panelClass,
-                "group grid h-32 grid-cols-[minmax(100px,34%)_minmax(0,1fr)] overflow-hidden transition hover:border-[#cbd2d9] hover:shadow-[0_8px_20px_rgba(32,36,42,0.08)] dark:hover:border-[#3b424c] dark:hover:shadow-black/25 sm:h-44 sm:grid-cols-[minmax(150px,34%)_minmax(0,1fr)]",
-            )}
-        >
-            <div className="relative h-full min-h-0 overflow-hidden bg-[#eef1f4] dark:bg-[#252a31]">
-                <CanvasProjectCover previews={project.previews} />
-                <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
-                    <Maximize2 className="size-3" /> Canvas 项目
-                </span>
-            </div>
-            <div className="flex min-w-0 flex-col justify-between gap-1.5 p-2.5 sm:p-4">
-                <div className="min-w-0">
-                    <p className="text-[11px] text-[#8b949f] dark:text-[#7f8996]">最近编辑 · {formatRecentTime(project.updatedAt)}</p>
-                    <h3 className="mt-1.5 truncate text-sm font-semibold text-[#20242a] sm:text-base dark:text-[#f3f5f7]">{project.title || "未命名项目"}</h3>
-                    <p className="mt-1.5 text-[11px] text-[#697381] sm:text-xs dark:text-[#9aa3af]">
-                        {project.nodeCount} 个节点 · {project.connectionCount} 条连线
-                    </p>
-                </div>
-                <span className="inline-flex w-fit items-center gap-1.5 rounded-md bg-[#20242a] px-2.5 py-1.5 text-xs font-semibold text-white transition group-hover:bg-[#343b44] dark:bg-[#f3f5f7] dark:text-[#20242a] dark:group-hover:bg-white">
-                    继续编辑 <ArrowUpRight className="size-3.5" />
-                </span>
-            </div>
-        </Link>
-    );
-}
-
-function CanvasProjectCover({ previews }: { previews: CreateOverviewMedia[] }) {
-    const [previewIndex, setPreviewIndex] = useState(0);
-    const previewKey = previews.map((item) => `${item.kind}:${item.url}`).join("|");
-    const preview = previews[previewIndex];
-
-    useEffect(() => setPreviewIndex(0), [previewKey]);
-
-    if (!preview)
-        return (
-            <div className="grid size-full place-items-center text-[#8b949f] dark:text-[#737d89]">
-                <Maximize2 className="size-8" />
-            </div>
-        );
-
-    const mediaClass = "size-full object-cover transition duration-300 group-hover:scale-[1.02]";
-    return preview.kind === "image" ? (
-        <img src={imagePreviewUrl(preview.url, 960)} alt="" loading="lazy" className={mediaClass} onError={() => setPreviewIndex((index) => index + 1)} />
-    ) : (
-        <video src={browserReadableMediaUrl(preview.url)} muted preload="metadata" playsInline className={mediaClass} onError={() => setPreviewIndex((index) => index + 1)} />
     );
 }
 
@@ -212,7 +123,7 @@ function RunningTasksCard({ tasks, loading, error, onRetry }: { tasks: CreateOve
 
 function TaskRow({ task }: { task: CreateOverviewTask }) {
     const isImage = task.kind === "image";
-    const href = task.conversationId ? createConversationHref(task.conversationId) : task.source === "canvas" ? "/canvas" : "/create";
+    const href = task.conversationId ? createConversationHref(task.conversationId) : "/create";
     const Icon = task.kind === "agent" ? Sparkles : isImage ? FileImage : Video;
     const status = task.status === "paused" ? "已暂停" : task.status === "planning" ? "规划中" : "运行中";
     return (

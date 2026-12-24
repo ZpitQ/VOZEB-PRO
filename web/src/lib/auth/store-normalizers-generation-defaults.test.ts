@@ -14,6 +14,6 @@ describe("generation default normalization", () => {
     });
 
     it("preserves administrator-defined positive concurrency without platform ceilings", () => {
-        expect(normalizeGenerationConcurrency({ agent: 11, image: 12, video: 6, audio: 13, text: 21, render: 7 })).toEqual({ agent: 11, image: 12, video: 6, audio: 13, text: 21, render: 7 });
+        expect(normalizeGenerationConcurrency({ agent: 11, image: 12, video: 6, audio: 13, text: 21 })).toEqual({ agent: 11, image: 12, video: 6, audio: 13, text: 21 });
     });
 });

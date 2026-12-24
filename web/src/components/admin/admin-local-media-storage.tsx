@@ -121,9 +121,9 @@ export function AdminLocalMediaStorage() {
                             <AdminAccountId accountId={asset.ownerAccountId} className="shrink-0" />
                         </div>
                         <div className="mt-1 truncate">{mediaSourceLabel(asset.source)}</div>
-                        {asset.projectId || asset.conversationId || asset.taskId ? (
-                            <div className="mt-1 truncate font-mono" title={asset.projectId || asset.conversationId || asset.taskId}>
-                                {asset.projectId || asset.conversationId || asset.taskId}
+                        {asset.conversationId || asset.taskId ? (
+                            <div className="mt-1 truncate font-mono" title={asset.conversationId || asset.taskId}>
+                                {asset.conversationId || asset.taskId}
                             </div>
                         ) : null}
                     </div>
@@ -158,7 +158,7 @@ export function AdminLocalMediaStorage() {
                 render: (_, asset) => (
                     <div className="flex justify-end gap-1">
                         <Button type="text" shape="circle" aria-label="预览媒体文件" icon={<Eye className="size-4" />} onClick={() => setPreviewAsset(asset)} />
-                        <Popconfirm title="删除这个媒体文件？" description="仍被会话、项目或素材库引用时会自动保留。" okText="删除" cancelText="取消" onConfirm={() => void remove([asset.id])}>
+                        <Popconfirm title="删除这个媒体文件？" description="仍被会话、作品或素材库引用时会自动保留。" okText="删除" cancelText="取消" onConfirm={() => void remove([asset.id])}>
                             <Button danger type="text" shape="circle" aria-label="删除媒体文件" icon={<Trash2 className="size-4" />} loading={deletingId === asset.id} />
                         </Popconfirm>
                     </div>
@@ -188,7 +188,7 @@ export function AdminLocalMediaStorage() {
                                 </Button>
                             </Tooltip>
                         </Popconfirm>
-                        <Popconfirm title={`删除选中的 ${selectedIds.length} 个媒体文件？`} description="仍被会话、项目或素材库引用的文件会自动保留。" okText="批量删除" cancelText="取消" onConfirm={() => void remove(selectedIds)}>
+                        <Popconfirm title={`删除选中的 ${selectedIds.length} 个媒体文件？`} description="仍被会话、作品或素材库引用的文件会自动保留。" okText="批量删除" cancelText="取消" onConfirm={() => void remove(selectedIds)}>
                             <Tooltip title="批量删除">
                                 <Button danger aria-label="批量删除媒体文件" className="!w-8 !px-0 sm:!w-auto sm:!px-3" disabled={!selectedIds.length} loading={deletingId === "bulk"} icon={<Trash2 className="size-4" />}>
                                     <span className="hidden sm:inline">批量删除</span>

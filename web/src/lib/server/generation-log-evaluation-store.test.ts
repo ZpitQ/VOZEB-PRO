@@ -110,10 +110,7 @@ describe("file generation log evaluations", () => {
         expect((await logs.readGenerationLogDb()).logs).toEqual([]);
     });
 
-    it.each([
-        ["conversation", "conversation-one"],
-        ["canvas", "canvas-one"],
-    ] as const)("keeps evaluation backups consistent after deleting a %s aggregate", async (kind, id) => {
+    it("keeps evaluation backups consistent after deleting a conversation aggregate", async () => {
         const { writeJsonDataFile } = await import("./data-adapter");
         await logs.writeGenerationLogDb({
             version: 1,
@@ -126,20 +123,18 @@ describe("file generation log evaluations", () => {
             version: 1,
             nextEventId: 1,
             conversations: [
-                { id: "conversation-one", userId: log.userId, surface: "canvas", projectId: "canvas-one" },
+                { id: "conversation-one", userId: log.userId, surface: "chat", source: "agent" },
                 { id: "conversation-two", userId: log.userId, surface: "chat" },
             ],
             messages: [],
             assets: [],
             events: [],
         });
-        await writeJsonDataFile("canvas-projects.json", { version: 1, projects: [{ userId: log.userId, project: { id: "canvas-one", creativeConversationId: "conversation-one", nodes: [] } }] });
         await store.claimGenerationLogEvaluation(review());
         const retained = { ...review(), id: "retained-evaluation", logId: "other-log" };
         await store.claimGenerationLogEvaluation(retained);
         const deletion = await import("./creative-entity-deletion-store");
-        const remove = { conversation: deletion.deleteCreativeConversationAggregates, canvas: deletion.deleteCanvasProjectAggregates }[kind];
-        await remove(log.userId, [id]);
+        await deletion.deleteCreativeConversationAggregates(log.userId, ["conversation-one"]);
         await expect(store.getGenerationLogEvaluation("evaluation-one")).resolves.toBeNull();
         await expect(store.getGenerationLogEvaluation(retained.id)).resolves.toEqual(retained);
         const backup = await import("./admin-backup-store");

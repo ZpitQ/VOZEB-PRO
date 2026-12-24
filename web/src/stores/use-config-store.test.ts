@@ -102,15 +102,14 @@ describe("applyPublicSystemSettings", () => {
         expect(config.modelPointCosts["voice-pro"]).toBe(2.5);
     });
 
-    it("keeps public concurrency and canvas counts above the former client ceilings", () => {
+    it("keeps public concurrency and image counts above the former client ceilings", () => {
         const config = applyPublicSystemSettings(defaultConfig, {
             ...audioSettings,
-            generationConcurrency: { agent: 11, image: 12, video: 6, audio: 13, text: 21, render: 7 },
-            generationDefaults: { canvasImageCount: 11, imageCount: 12, imageSize: "auto", imageQuality: "auto", videoQuality: "720", videoSeconds: 5, audioVoice: "alloy", audioFormat: "mp3" },
+            generationConcurrency: { agent: 11, image: 12, video: 6, audio: 13, text: 21 },
+            generationDefaults: { imageCount: 12, imageSize: "auto", imageQuality: "auto", videoQuality: "720", videoSeconds: 5, audioVoice: "alloy", audioFormat: "mp3" },
         });
 
-        expect(config.generationConcurrency).toEqual({ agent: 11, image: 12, video: 6, audio: 13, text: 21, render: 7 });
-        expect(config.canvasImageCount).toBe("11");
+        expect(config.generationConcurrency).toEqual({ agent: 11, image: 12, video: 6, audio: 13, text: 21 });
         expect(config.count).toBe("12");
     });
 

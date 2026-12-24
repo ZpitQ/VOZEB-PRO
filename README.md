@@ -4,7 +4,7 @@
 
 <h1 align="center">VOZEB PRO</h1>
 
-<p align="center">面向统一创作 Agent、Canvas 与短剧生产的开源 AI 创作平台</p>
+<p align="center">面向电商图片与视觉物料生产的开源 AI 创作平台</p>
 
 <p align="center">
   <a href="https://github.com/csyqlz/VOZEB-PRO"><img src="https://img.shields.io/github/stars/csyqlz/VOZEB-PRO?style=flat-square&logo=github" alt="GitHub stars"></a>
@@ -29,13 +29,11 @@
 
 ![VOZEB PRO 首页](docs/public/screenshots/pages/01-home.webp)
 
-VOZEB PRO 把统一创作 Agent、画布、短剧生产、素材库和商业运营后台放在同一套 Next.js 全栈应用中。PostgreSQL 保存账号与业务数据；媒体可写入服务器本地目录或 S3 兼容对象存储；模型、支付和存储密钥只在服务端使用。
+VOZEB PRO 把统一创作 Agent、素材库和商业运营后台放在同一套 Next.js 全栈应用中。PostgreSQL 保存账号与业务数据；媒体可写入服务器本地目录或 S3 兼容对象存储；模型、支付和存储密钥只在服务端使用。
 
 ## 核心功能
 
 - **统一创作 Agent**：文字问答、图片、视频和音频在同一会话中完成，支持参考素材、首帧/首尾帧、Skill、智能规划、手动逻辑模型、比例/画质/时长/数量、自定义像素、多结果、历史恢复、失败重试、WebP 预览和原件下载。
-- **画布**：文本、图片、视频、音频与生成节点，支持拖拽、连线、缩放、撤销重做、导入导出和 Agent Run。
-- **短剧生产线**：剧本、内容审核、角色/场景/道具、分镜、镜头视频、配音、字幕、版本和 FFmpeg 合成。
 - **作品广场**：作品草稿、版本审核、发布分享、广场检索、作者主页、点赞关注、下架重发和内容治理。
 - **模型与协议**：管理员维护渠道、协议、真实模型、逻辑模型、能力、优先级和默认值，覆盖 OpenAI、Gemini、Seedance 2.0、Stable Diffusion、A1111/Forge 和声明式自定义协议。
 - **持久生成**：独立 Worker 负责图片、视频、音频和 Agent 任务续取，页面关闭或实例切换后继续查询原上游任务，并在生成运维中处理异常任务。
@@ -101,12 +99,6 @@ flowchart TB
 
     USER --> CREATE["统一创作 Agent /create<br/>文本、图片、视频、音频与服务端会话"]
 
-    USER --> CANVAS["Canvas 项目 /canvas<br/>创建、搜索、重命名和删除"]
-    CANVAS --> CANVAS_ID["Canvas 编辑器 /canvas/:id"]
-
-    USER --> DRAMA["短剧项目 /drama<br/>项目和生产进度管理"]
-    DRAMA --> DRAMA_ID["短剧编辑器 /drama/:id"]
-
     USER --> PROMPTS["公共提示词 /prompts"]
     USER --> MY_PROMPTS["我的提示词 /my-prompts"]
     USER --> ASSETS["我的素材 /assets"]
@@ -117,8 +109,6 @@ flowchart TB
     PROMPTS --> CREATE
     MY_PROMPTS --> CREATE
     ASSETS --> CREATE
-    ASSETS --> CANVAS_ID
-    ASSETS --> DRAMA_ID
 ```
 
 </details>
@@ -152,72 +142,7 @@ flowchart TB
 </details>
 
 <details>
-<summary><strong>04｜Canvas 创作流程</strong></summary>
-
-```mermaid
-flowchart LR
-    LIST["Canvas 项目 /canvas"] --> CREATE["创建画布"]
-    LIST --> SEARCH["搜索项目"]
-    LIST --> RENAME["重命名项目"]
-    LIST --> DELETE["删除项目"]
-    LIST --> OPEN["打开项目"]
-
-    CREATE --> EDITOR["Canvas 编辑器 /canvas/:id"]
-    OPEN --> EDITOR
-
-    EDITOR --> NODE{"添加节点"}
-    NODE --> TEXT["文本节点"]
-    NODE --> IMAGE["图片节点"]
-    NODE --> VIDEO["视频节点"]
-    NODE --> AUDIO["音频节点"]
-    NODE --> GENERATE["生成节点"]
-
-    TEXT --> CONNECT["拖拽、缩放和节点连线"]
-    IMAGE --> CONNECT
-    VIDEO --> CONNECT
-    AUDIO --> CONNECT
-    GENERATE --> CONNECT
-
-    CONNECT --> AGENT["启动 Canvas Agent Run"]
-    AGENT --> PLAN["分析节点和连接关系"]
-    PLAN --> TASK["创建图片、视频或音频子任务"]
-    TASK --> RESULT["结果写回对应节点"]
-    RESULT --> HISTORY["撤销、重做和历史记录"]
-    HISTORY --> SAVE["自动保存到服务器"]
-    SAVE --> EDITOR
-```
-
-</details>
-
-<details>
-<summary><strong>05｜短剧生产流程</strong></summary>
-
-```mermaid
-flowchart LR
-    LIST["短剧项目 /drama"] --> CREATE["创建短剧项目"]
-    CREATE --> CONFIG["设置剧集数、画幅和镜头"]
-    CONFIG --> EDITOR["短剧编辑器 /drama/:id"]
-
-    EDITOR --> SCRIPT["第一阶段：生成或编辑剧本"]
-    SCRIPT --> REVIEW["第二阶段：内容审核和人工确认"]
-    REVIEW --> STORYBOARD["第三阶段：分镜和镜头设计"]
-    STORYBOARD --> SHOTS["第四阶段：生成镜头图片和视频"]
-
-    SHOTS --> AUDIO["生成配音、音效和背景音乐"]
-    AUDIO --> SUBTITLE["生成并校对字幕"]
-    SUBTITLE --> VERSION["保存剧本、分镜和媒体版本"]
-    VERSION --> COMPOSE["使用 FFmpeg 合成成片"]
-    COMPOSE --> CHECK{"合成结果"}
-
-    CHECK -->|成功| EXPORT["预览并导出成片"]
-    CHECK -->|失败| FIX["定位失败镜头或音频"]
-    FIX --> SHOTS
-```
-
-</details>
-
-<details>
-<summary><strong>06｜提示词、素材、账户和支付流程</strong></summary>
+<summary><strong>04｜提示词、素材、账户和支付流程</strong></summary>
 
 ```mermaid
 flowchart TB
@@ -230,10 +155,10 @@ flowchart TB
 
     ASSETS["我的素材 /assets"] --> FILTER["按图片、视频、音频和文本筛选"]
     FILTER --> PREVIEW["预览或下载"]
-    FILTER --> CONTINUE["发送到 Agent、Canvas 或短剧"]
+    FILTER --> CONTINUE["发送到 Agent"]
     FILTER --> DELETE["检查业务引用后删除"]
 
-    HELP["帮助中心 /help"] --> GUIDE["查看 Agent、图片、视频、Canvas、短剧和账户说明"]
+    HELP["帮助中心 /help"] --> GUIDE["查看 Agent、图片、视频和账户说明"]
 
     PROFILE["个人中心 /profile"] --> INFO["修改资料和密码"]
     PROFILE --> RIGHTS["查看积分、套餐、订单和消费记录"]
@@ -261,7 +186,7 @@ flowchart TB
 </details>
 
 <details>
-<summary><strong>07｜商业 SaaS 后台经营和财务流程</strong></summary>
+<summary><strong>05｜商业 SaaS 后台经营和财务流程</strong></summary>
 
 ```mermaid
 flowchart TB
@@ -302,7 +227,7 @@ flowchart TB
 </details>
 
 <details>
-<summary><strong>08｜后台模型、系统、存储和内容管理</strong></summary>
+<summary><strong>06｜后台模型、系统、存储和内容管理</strong></summary>
 
 ```mermaid
 flowchart TB
@@ -313,7 +238,7 @@ flowchart TB
 
     UPSTREAM --> CHANNELS["模型渠道<br/>协议、Base URL、API Key 和模型目录"]
     CHANNELS --> LOGICAL["同步逻辑模型、优先级和默认模型"]
-    LOGICAL --> VERIFY["在统一 Agent、Canvas 或短剧入口发起真实业务请求"]
+    LOGICAL --> VERIFY["在统一 Agent入口发起真实业务请求"]
     UPSTREAM --> SKILLS["Agent Skills<br/>分类、触发规则、能力约束和启停"]
 
     SYSTEM --> SITE["站点资料<br/>名称、Logo、SEO、首页内容和友情链接"]
@@ -345,7 +270,7 @@ flowchart TB
 </details>
 
 <details>
-<summary><strong>09｜全平台服务端数据流程</strong></summary>
+<summary><strong>07｜全平台服务端数据流程</strong></summary>
 
 ```mermaid
 flowchart LR
@@ -387,14 +312,13 @@ flowchart LR
 
 ## 最低服务器配置
 
-VOZEB PRO 调用外部 AI 模型，不要求 GPU。服务器主要承担 Web、PostgreSQL、媒体下载/存储和可选 FFmpeg 转码。
+VOZEB PRO 调用外部 AI 模型，不要求 GPU。服务器主要承担 Web、PostgreSQL、媒体传输和存储。
 
 | 使用方式                   | CPU      | 内存           | 磁盘      | 说明                                                                |
 | -------------------------- | -------- | -------------- | --------- | ------------------------------------------------------------------- |
 | 最低可启动                 | 1 核     | 1GB + 1GB swap | 10GB SSD  | 使用发布镜像、外部 PostgreSQL 和外部 S3/OSS；只适合安装体验和低并发 |
 | 标准小型部署               | 2 核     | 2GB + 1GB swap | 20GB SSD  | 应用与 PostgreSQL 同机，适合少量用户；不要在服务器现场构建镜像      |
-| 推荐日常使用               | 2–4 核   | 4GB            | 40GB+ SSD | 适合统一 Agent、Canvas、后台和少量并发                              |
-| 短剧合成或频繁本地视频处理 | 4 核以上 | 8GB 以上       | 80GB+ SSD | FFmpeg、长视频下载、转码和字幕合成会明显占用 CPU、内存和临时磁盘    |
+| 推荐日常使用               | 2–4 核   | 4GB            | 40GB+ SSD | 适合统一 Agent、后台和少量并发                              |
 
 最低环境还需要：64 位 Linux、Docker 与 Compose v2、PostgreSQL 16、可用域名和 HTTPS、能够访问模型上游的出站网络。源码开发或现场构建建议至少 2GB 内存，4GB 更稳妥；本地保存视频时请按实际媒体量扩大磁盘。完整说明见[低内存服务器部署](docs/content/docs/overview/low-memory.mdx)。
 
@@ -462,7 +386,7 @@ VOZEB_PRO_TRUSTED_PROXY_HOPS=1
 
 ### 源码开发
 
-环境要求：Node.js 22、pnpm 10+、PostgreSQL 16；短剧合成和本地转码还需要 FFmpeg。
+环境要求：Node.js 22、pnpm 10+、PostgreSQL 16。
 
 ```bash
 cp .env.example web/.env.local
@@ -522,10 +446,6 @@ pnpm run dev
 <table>
   <tr>
     <td width="50%"><img src="docs/public/screenshots/pages/02-create.webp" alt="统一创作 Agent"></td>
-    <td width="50%"><img src="docs/public/screenshots/pages/03a-canvas-editor.webp" alt="Canvas 编辑器"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/public/screenshots/pages/04a-drama-editor.webp" alt="短剧生产编辑器"></td>
     <td width="50%"><img src="docs/public/screenshots/pages/20-admin-overview.webp" alt="经营看板"></td>
   </tr>
   <tr>
@@ -538,7 +458,7 @@ pnpm run dev
 
 ## 数据与安全
 
-- PostgreSQL 保存用户、会话、设置、创作会话、Canvas、素材、短剧、生成任务、积分和订单。
+- PostgreSQL 保存用户、会话、设置、创作会话、素材、生成任务、积分和订单。
 - 外部存储关闭时新媒体只写 `VOZEB_PRO_DATA_DIR`；开启时新媒体只写 S3 兼容对象存储。历史媒体按登记 Provider 读取。
 - 业务记录保存稳定站内 `storageKey`，不保存 base64、对象 Key 或临时签名 URL。
 - `.env`、API Key、支付密钥、数据库、媒体文件、备份、日志和构建产物不得提交 Git。

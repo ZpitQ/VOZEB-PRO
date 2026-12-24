@@ -33,7 +33,7 @@ function SelectTrigger({
             {children}
             {!hideChevron ? (
                 <SelectPrimitive.Icon asChild>
-                    <ChevronDownIcon className="canvas-select-chevron pointer-events-none size-4 text-muted-foreground" />
+                    <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground" />
                 </SelectPrimitive.Icon>
             ) : null}
         </SelectPrimitive.Trigger>

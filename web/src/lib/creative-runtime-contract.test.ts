@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isCreativeProjectHandoff, normalizeCreativeRunRequest } from "./creative-runtime-contract";
+import { normalizeCreativeRunRequest } from "./creative-runtime-contract";
 
 describe("normalizeCreativeRunRequest", () => {
     it("normalizes a chat request and deduplicates assets", () => {
@@ -105,49 +105,11 @@ describe("normalizeCreativeRunRequest", () => {
         ).toThrow(message);
     });
 
-    it("requires projects for canvas and drama", () => {
-        expect(() => normalizeCreativeRunRequest({ clientRequestId: "x", surface: "canvas", prompt: "draw" })).toThrow("画布标识不能为空");
-        expect(() => normalizeCreativeRunRequest({ clientRequestId: "x", surface: "drama", prompt: "write" })).toThrow("短剧项目标识不能为空");
+    it.each(["canvas", "drama"])("rejects retired surface %s even with a project id", (surface) => {
+        expect(() => normalizeCreativeRunRequest({ clientRequestId: "x", surface, projectId: "p", prompt: "draw" })).toThrow("创作入口不正确");
     });
 
     it("rejects project state on chat", () => {
         expect(() => normalizeCreativeRunRequest({ clientRequestId: "x", surface: "chat", projectId: "p", prompt: "hello" })).toThrow("普通对话不接受项目或快照");
-    });
-
-    it("allows an oversized Canvas client snapshot when the server can hydrate by project ID", () => {
-        expect(normalizeCreativeRunRequest({ clientRequestId: "canvas-large", surface: "canvas", projectId: "canvas-project", prompt: "继续当前画布", snapshot: { value: "x".repeat(513 * 1024) } })).toMatchObject({
-            surface: "canvas",
-            projectId: "canvas-project",
-        });
-    });
-
-    it("allows an oversized drama client snapshot when the server can hydrate by project ID", () => {
-        expect(
-            normalizeCreativeRunRequest({
-                clientRequestId: "drama-large",
-                surface: "drama",
-                projectId: "drama-project",
-                prompt: "继续当前剧本",
-                snapshot: { script: "x".repeat(513 * 1024) },
-            }),
-        ).toMatchObject({ surface: "drama", projectId: "drama-project" });
-    });
-});
-
-describe("isCreativeProjectHandoff", () => {
-    it("accepts complete handoffs and rejects incomplete event payloads", () => {
-        expect(
-            isCreativeProjectHandoff({
-                id: "handoff-one",
-                sourceRunId: "run-one",
-                conversationId: "conversation-one",
-                surface: "canvas",
-                title: "品牌画布",
-                summary: "整理当前内容",
-                assetIds: [],
-                assets: [],
-            }),
-        ).toBe(true);
-        expect(isCreativeProjectHandoff({ id: "handoff-one", surface: "canvas", title: "品牌画布", assets: [] })).toBe(false);
     });
 });

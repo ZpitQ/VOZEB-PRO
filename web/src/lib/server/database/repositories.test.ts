@@ -1005,7 +1005,7 @@ describe("split Postgres repositories", () => {
                     active_users: 3,
                     daily: [{ key: "2026-07-25", value: 3 }],
                     models: [{ key: "image-pro", value: 5 }],
-                    sources: [{ key: "canvas", value: 4 }],
+                    sources: [{ key: "agent", value: 4 }],
                     kinds: [{ key: "image", value: 6 }],
                 },
             ],

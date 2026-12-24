@@ -13,8 +13,6 @@ export const WORK_STATUS_OPTIONS: Array<{ value: WorkPublicationModerationStatus
 
 export const SOURCE_TYPE_LABELS: Record<WorkPublicationSourceType, string> = {
     media: "素材",
-    canvas: "画布",
-    drama: "短剧",
 };
 
 export const VISIBILITY_LABELS: Record<WorkPublicationVisibility, string> = {

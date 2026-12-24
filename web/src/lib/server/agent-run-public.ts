@@ -48,7 +48,6 @@ export function publicAgentRun(run: AgentRun) {
         inputMessageId: run.inputMessageId,
         assistantMessageId: run.assistantMessageId,
         surface: run.surface,
-        projectId: run.projectId,
         status: run.status,
         prompt: run.publicPrompt || run.prompt,
         referencedAssetIds: run.referencedAssetIds || [],
@@ -97,10 +96,9 @@ function publicCanvasFailureMessage(check: Pick<EcommerceQualityCheck, "hardFail
 export function publicAgentRunEvent(event: CreativeRunEvent): CreativeRunEvent {
     if (event.type.startsWith("run.planning.")) return { ...event, data: undefined };
     if (event.type.startsWith("run.review.")) return { ...event, data: undefined };
-    if (event.type === "run.cancel.pending") return { ...event, data: { pendingCount: arrayValue(recordValue(event.data).pendingTaskIds).length } };
-    if (event.type === "canvas.ops") {
-        const data = recordValue(event.data);
-        return { ...event, data: { ...(textValue(data.reply) ? { reply: textValue(data.reply) } : {}), ops: publicCanvasOps(arrayValue(data.ops)) } };
+    if (event.type === "run.cancel.pending") {
+        const { pendingTaskIds } = recordValue(event.data);
+        return { ...event, data: { pendingCount: Array.isArray(pendingTaskIds) ? pendingTaskIds.length : 0 } };
     }
     if (event.type === "ecommerce.quality") {
         const data = recordValue(event.data);
@@ -156,29 +154,8 @@ function publicPromptFromExecutionPrompt(prompt: string | undefined) {
     return boundary >= 0 ? prompt.slice(0, boundary).trim() : "";
 }
 
-function publicCanvasOps(value: unknown[]) {
-    const ops = value.map(recordValue);
-    const internalNodeIds = new Set(ops.flatMap((op) => (op.type === "add_node" && (op.nodeType === "brief" || op.nodeType === "brand-kit") && typeof op.id === "string" ? [op.id] : [])));
-    return ops
-        .filter((op) => {
-            if (typeof op.id === "string" && internalNodeIds.has(op.id)) return false;
-            if (op.type === "connect_nodes" && ((typeof op.fromNodeId === "string" && internalNodeIds.has(op.fromNodeId)) || (typeof op.toNodeId === "string" && internalNodeIds.has(op.toNodeId)))) return false;
-            return true;
-        })
-        .map((op) => {
-            const metadata = recordValue(op.metadata);
-            if (!Object.keys(metadata).length) return op;
-            const { prompt: _prompt, agentBrief: _agentBrief, brandKit: _brandKit, foundation: _foundation, review: _review, resolvedPrompt: _resolvedPrompt, ...publicMetadata } = metadata;
-            return { ...op, metadata: publicMetadata };
-        });
-}
-
 function recordValue(value: unknown): Record<string, unknown> {
     return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
-function arrayValue(value: unknown): unknown[] {
-    return Array.isArray(value) ? value : [];
 }
 
 function textValue(value: unknown) {

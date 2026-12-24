@@ -163,7 +163,7 @@ function AdminWorkReviewSection() {
     const remove = (work: WorkPublication) => {
         modal.confirm({
             title: "永久删除这个作品？",
-            content: "作品主记录、全部版本快照、发布媒体关联和互动记录会被永久删除，用户原始素材与项目不受影响。此操作无法撤销。",
+            content: "作品主记录、全部版本快照、发布媒体关联和互动记录会被永久删除，用户原始素材不受影响。此操作无法撤销。",
             okText: "永久删除",
             cancelText: "取消",
             okButtonProps: { danger: true },
@@ -280,7 +280,7 @@ function AdminWorkReviewSection() {
             title: "来源",
             dataIndex: "sourceType",
             width: 100,
-            render: (value: WorkPublication["sourceType"]) => <span className="text-xs text-zinc-600 dark:text-zinc-300">{sourceTypeLabel(value)}</span>,
+            render: () => <span className="text-xs text-zinc-600 dark:text-zinc-300">素材</span>,
         },
         {
             title: "版本 / 可见性",
@@ -500,7 +500,7 @@ function AdminWorkMobileCard({ work, actions }: { work: WorkPublication; actions
                     <span className="truncate">{work.ownerDisplayName || work.ownerUsername || "用户信息不可用"}</span>
                     <AdminAccountId accountId={work.ownerAccountId} className="shrink-0" />
                 </span>
-                <span>{sourceTypeLabel(work.sourceType)}</span>
+                <span>{"素材"}</span>
                 <span>{formatAdminTime(work.updatedAt)}</span>
             </div>
             <div className="mt-2 flex flex-wrap justify-end gap-0.5 border-t border-zinc-200 pt-2 dark:border-zinc-800">{actions}</div>
@@ -539,7 +539,7 @@ function AdminWorkDetail({ work }: { work: WorkPublication }) {
                     </div>
                     <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-y border-zinc-200 py-3 text-xs dark:border-zinc-800">
                         <DetailValue label="用户" value={`${work.ownerDisplayName || work.ownerUsername || "用户信息不可用"}${work.ownerAccountId ? ` · ID：${work.ownerAccountId}` : ""}`} />
-                        <DetailValue label="来源" value={sourceTypeLabel(work.sourceType)} />
+                        <DetailValue label="来源" value={"素材"} />
                         <DetailValue label="版本" value={`v${version.versionNumber}`} />
                         <DetailValue label="可见性" value={visibilityLabel(version.visibility)} />
                         <DetailValue label="更新时间" value={formatAdminTime(work.updatedAt)} />
@@ -573,10 +573,6 @@ function DetailValue({ label, value }: { label: string; value: string }) {
             </div>
         </div>
     );
-}
-
-function sourceTypeLabel(value: WorkPublication["sourceType"]) {
-    return value === "canvas" ? "画布" : value === "drama" ? "短剧" : "素材";
 }
 
 function visibilityLabel(value: WorkPublicationVisibility | undefined) {

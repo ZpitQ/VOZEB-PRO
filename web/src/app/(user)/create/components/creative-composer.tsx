@@ -31,9 +31,9 @@ type SkillOption = {
     name: string;
     description: string;
     action?: "generate" | "edit";
-    workspaces?: Array<"image" | "video" | "canvas" | "drama">;
+    workspaces?: Array<"image" | "video">;
 };
-type SkillCategory = "all" | "image" | "video" | "canvas" | "drama" | "edit";
+type SkillCategory = "all" | "image" | "video" | "edit";
 
 export function CreativeComposer({
     inputRef,
@@ -665,8 +665,6 @@ function skillCategoryOptions(skills: SkillOption[]) {
         { id: "all", label: "全部" },
         { id: "image", label: "图片" },
         { id: "video", label: "视频" },
-        { id: "canvas", label: "画布" },
-        { id: "drama", label: "短剧" },
         { id: "edit", label: "编辑" },
     ];
     return categories.map((category) => ({ ...category, count: skills.filter((skill) => matchesSkillCategory(skill, category.id)).length })).filter((category) => category.id === "all" || category.count > 0);

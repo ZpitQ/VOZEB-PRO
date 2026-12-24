@@ -12,14 +12,14 @@ describe("media management contract", () => {
     it("groups raw storage sources into stable administrator entry filters", () => {
         expect(mediaSourceGroup("image-task-reference")).toBe("image-workbench");
         expect(mediaSourceGroup("video-task")).toBe("video-workbench");
-        expect(mediaSourceGroup("drama-render")).toBe("drama");
+        expect(mediaSourceGroup("video-task")).toBe("video-workbench");
         expect(mediaSourceGroup("creative-upload")).toBe("upload");
         expect(mediaSourceGroup("audio-task")).toBe("other");
     });
 
     it("resolves task media sources from explicit entry or runtime context", () => {
         expect(mediaTaskSource("video-workbench", { surface: "chat" }, "video-task")).toBe("video-workbench");
-        expect(mediaTaskSource(undefined, { surface: "drama" }, "video-task")).toBe("drama");
+        expect(mediaTaskSource(undefined, { surface: "chat", clientRequestId: "video-workbench:one" }, "video-task")).toBe("video-workbench");
         expect(mediaTaskSource(undefined, { surface: "chat", clientRequestId: "video-workbench:one" }, "video-task")).toBe("video-workbench");
         expect(mediaTaskSource(undefined, { surface: "chat" }, "video-task")).toBe("agent");
     });

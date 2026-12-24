@@ -4,7 +4,7 @@ import { readJsonBodyResult } from "@/lib/auth/request";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getAuthSettings } from "@/lib/auth/store";
 import { getAgentRun, updateAgentRunById } from "@/lib/server/agent-run-store";
-import { failedAgentTaskRetryOps, prepareFailedAgentTaskRetry } from "@/lib/server/agent-run-task-input";
+import { prepareFailedAgentTaskRetry } from "@/lib/server/agent-run-task-input";
 import { runGenerationTaskRecoveryBatch } from "@/lib/server/generation-task-recovery-service";
 import { scheduleGenerationTask } from "@/lib/server/generation-task-scheduler";
 import { withGenerationConcurrencyLimit } from "@/lib/server/generation-task-store";
@@ -64,11 +64,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             settings,
         );
     });
-    const retriedTasks = tasks.filter((item) => requestedTaskIdSet.has(item.id));
     const nextEcommerceSnapshot = qualityRetry && run.ecommerceSnapshot ? { ...run.ecommerceSnapshot, qualityCheck: undefined } : run.ecommerceSnapshot;
-    const retryEvent = qualityRetry
-        ? { type: "task.quality_retry.requested", data: { taskId, taskIds: requestedTaskIds } }
-        : { type: "task.retry.requested", data: { taskId, taskIds: requestedTaskIds, ops: retriedTasks.flatMap((task) => failedAgentTaskRetryOps(run, task)) } };
+    const retryEvent = qualityRetry ? { type: "task.quality_retry.requested", data: { taskId, taskIds: requestedTaskIds } } : { type: "task.retry.requested", data: { taskId, taskIds: requestedTaskIds } };
     const runPatch = { status: "running" as const, tasks, failure: undefined, failureStage: undefined, candidateFailures: undefined, ...(qualityRetry ? { ecommerceSnapshot: nextEcommerceSnapshot } : {}) };
 
     const result = await withGenerationConcurrencyLimit(

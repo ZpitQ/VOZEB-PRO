@@ -14,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
     const site = await getPublicSiteSettings();
     return {
         title: `作品广场 | ${site.title}`,
-        description: "浏览社区公开发布并通过审核的图片、视频、画布与短剧作品。",
+        description: "浏览社区公开发布并通过审核的图片与视频作品。",
         alternates: { canonical: "/gallery" },
         robots: { index: true, follow: true },
     };

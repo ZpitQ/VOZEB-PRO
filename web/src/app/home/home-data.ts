@@ -22,7 +22,6 @@ export type HomeNavigationItem = {
 
 export const HOME_NAVIGATION = [
     { label: "创作 Agent", href: "/create", action: "protected" },
-    { label: "短剧制作", href: "/drama", action: "protected" },
     { label: "作品广场", href: "/gallery", action: "link" },
     { label: "价格方案", href: "/billing", action: "billing" },
 ] as const satisfies readonly HomeNavigationItem[];
@@ -32,7 +31,7 @@ export const HOME_CREATION_MODES = [
         id: "agent",
         label: "智能模式",
         icon: "agent",
-        examples: ["生成一张科幻城市概念图", "制作一段产品宣传视频", "为电商产品生成详情页", "创作一个短剧分镜脚本"],
+        examples: ["生成一张科幻城市概念图", "制作一段产品宣传视频", "为电商产品生成详情页", "设计一张产品海报"],
     },
     {
         id: "image",

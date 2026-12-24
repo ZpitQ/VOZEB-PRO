@@ -4,15 +4,12 @@ const mocks = vi.hoisted(() => ({
     getPublicUsersByIds: vi.fn(),
     listPointRecordsPage: vi.fn(),
     listPrompts: vi.fn(),
-    listCanvasProjectPage: vi.fn(),
     listCreativeAssets: vi.fn(),
     listCreativeConversations: vi.fn(),
     listCreativeMessages: vi.fn(),
     createPostgresRepositories: vi.fn(),
     ensurePostgresSchema: vi.fn(),
     isPostgresDatabaseEnabled: vi.fn(),
-    getDramaProject: vi.fn(),
-    listDramaProjectSummaries: vi.fn(),
     listGenerationLogs: vi.fn(),
     listLibraryAssetPage: vi.fn(),
     listLocalMediaRegistrationsForUserPage: vi.fn(),
@@ -21,7 +18,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/store", () => ({ getPublicUsersByIds: mocks.getPublicUsersByIds, listPointRecordsPage: mocks.listPointRecordsPage }));
 vi.mock("@/lib/prompts/store", () => ({ listPrompts: mocks.listPrompts }));
-vi.mock("@/lib/server/canvas-project-store", () => ({ listCanvasProjectPage: mocks.listCanvasProjectPage }));
 vi.mock("@/lib/server/creative-runtime-store", () => ({
     listCreativeAssets: mocks.listCreativeAssets,
     listCreativeConversations: mocks.listCreativeConversations,
@@ -32,7 +28,6 @@ vi.mock("@/lib/server/database", () => ({
     ensurePostgresSchema: mocks.ensurePostgresSchema,
     isPostgresDatabaseEnabled: mocks.isPostgresDatabaseEnabled,
 }));
-vi.mock("@/lib/server/drama-project-store", () => ({ getDramaProject: mocks.getDramaProject, listDramaProjectSummaries: mocks.listDramaProjectSummaries }));
 vi.mock("@/lib/server/generation-log-store", () => ({ listGenerationLogs: mocks.listGenerationLogs }));
 vi.mock("@/lib/server/library-asset-store", () => ({ listLibraryAssetPage: mocks.listLibraryAssetPage }));
 vi.mock("@/lib/server/local-media-registry", () => ({ listLocalMediaRegistrationsForUserPage: mocks.listLocalMediaRegistrationsForUserPage }));
@@ -47,11 +42,9 @@ describe("buildUserDataExport", () => {
         mocks.getPublicUsersByIds.mockResolvedValue([{ id: "user-one", username: "one", displayName: "用户一", role: "user", status: "active" }]);
         mocks.listPointRecordsPage.mockResolvedValue({ records: [], total: 0 });
         mocks.listPrompts.mockResolvedValue({ items: [], total: 0 });
-        mocks.listCanvasProjectPage.mockResolvedValue({ items: [], total: 0 });
         mocks.listCreativeConversations.mockResolvedValue([]);
         mocks.listCreativeAssets.mockResolvedValue([]);
         mocks.listCreativeMessages.mockResolvedValue([]);
-        mocks.listDramaProjectSummaries.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 });
         mocks.listGenerationLogs.mockResolvedValue({ items: [], total: 0 });
         mocks.listLibraryAssetPage.mockResolvedValue({ items: [], total: 0 });
         mocks.listLocalMediaRegistrationsForUserPage.mockResolvedValue({ items: [], total: 0 });
@@ -189,32 +182,14 @@ describe("buildUserDataExport", () => {
         expect(payload.exclusions).toContain("密码、会话、验证码和 API 凭据");
     });
 
-    it("collects every Drama summary page before reading owned project details", async () => {
-        mocks.listDramaProjectSummaries.mockResolvedValueOnce({ items: [{ id: "drama-one" }], total: 2, page: 1, pageSize: 100 }).mockResolvedValueOnce({ items: [{ id: "drama-two" }], total: 2, page: 2, pageSize: 100 });
-        mocks.getDramaProject.mockImplementation(async (id: string) => ({ id, title: id }));
-
-        const result = await buildUserDataExport("user-one");
-
-        expect(mocks.listDramaProjectSummaries).toHaveBeenNthCalledWith(1, "user-one", { page: 1, pageSize: 100 });
-        expect(mocks.listDramaProjectSummaries).toHaveBeenNthCalledWith(2, "user-one", { page: 2, pageSize: 100 });
-        expect(result.dramaProjects).toEqual([
-            { id: "drama-one", title: "drama-one" },
-            { id: "drama-two", title: "drama-two" },
-        ]);
-    });
-
-    it("collects Canvas, library, and media export data through user-scoped pages", async () => {
-        mocks.listCanvasProjectPage.mockResolvedValueOnce({ items: [{ id: "canvas-one" }], total: 2 }).mockResolvedValueOnce({ items: [{ id: "canvas-two" }], total: 2 });
+    it("collects library, and media export data through user-scoped pages", async () => {
         mocks.listLibraryAssetPage.mockResolvedValueOnce({ items: [{ id: "asset-one" }], total: 2 }).mockResolvedValueOnce({ items: [{ id: "asset-two" }], total: 2 });
         mocks.listLocalMediaRegistrationsForUserPage.mockResolvedValueOnce({ items: [{ storageKey: "one.png", ownerUserId: "user-one" }], total: 2 }).mockResolvedValueOnce({ items: [{ storageKey: "two.png", ownerUserId: "user-one" }], total: 2 });
 
         const result = await buildUserDataExport("user-one");
 
-        expect(mocks.listCanvasProjectPage).toHaveBeenNthCalledWith(1, "user-one", { page: 1, pageSize: 100 });
-        expect(mocks.listCanvasProjectPage).toHaveBeenNthCalledWith(2, "user-one", { page: 2, pageSize: 100 });
         expect(mocks.listLibraryAssetPage).toHaveBeenNthCalledWith(2, "user-one", { page: 2, pageSize: 100 });
         expect(mocks.listLocalMediaRegistrationsForUserPage).toHaveBeenNthCalledWith(2, "user-one", { page: 2, pageSize: 100 });
-        expect(result.canvasProjects).toEqual([{ id: "canvas-one" }, { id: "canvas-two" }]);
         expect(result.libraryAssets).toEqual([{ id: "asset-one" }, { id: "asset-two" }]);
         expect(result.media).toEqual([{ storageKey: "one.png" }, { storageKey: "two.png" }]);
     });

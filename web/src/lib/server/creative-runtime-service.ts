@@ -1,4 +1,4 @@
-import { creativeConversationSourceForSurface, isCreativeConversationSourceCompatible, normalizeCreativeConversationSource, normalizeCreativeSurface, type CreativeAssetType, type CreativeConversationStatus } from "@/lib/creative-runtime-contract";
+import { normalizeCreativeConversationSource, normalizeCreativeSurface, type CreativeAssetType, type CreativeConversationStatus } from "@/lib/creative-runtime-contract";
 import { CREATIVE_UPLOAD_MAX_BYTES, isCreativeUploadMimeType } from "@/lib/creative-upload";
 import {
     createCreativeConversation,
@@ -30,14 +30,13 @@ export class CreativeRuntimeServiceError extends Error {
 export async function createConversationForUser(userId: string, value: unknown) {
     const input = object(value);
     const surface = normalizeCreativeSurface(input.surface);
-    const source = input.source === undefined ? (surface ? creativeConversationSourceForSurface(surface) : null) : normalizeCreativeConversationSource(input.source);
+    const source = input.source === undefined ? "agent" : normalizeCreativeConversationSource(input.source);
     const projectId = optionalText(input.projectId, 160);
     const title = optionalText(input.title, 120);
     if (!surface) throw new CreativeRuntimeServiceError("创作入口不正确", 400);
-    if (!source || !isCreativeConversationSourceCompatible(surface, source)) throw new CreativeRuntimeServiceError("创作会话来源不正确", 400);
-    if (surface === "chat" && projectId) throw new CreativeRuntimeServiceError("普通对话不接受项目标识", 400);
-    if (surface !== "chat" && !projectId) throw new CreativeRuntimeServiceError(surface === "canvas" ? "画布标识不能为空" : "短剧项目标识不能为空", 400);
-    return createCreativeConversation(userId, { surface, source, projectId, title });
+    if (!source) throw new CreativeRuntimeServiceError("创作会话来源不正确", 400);
+    if (projectId) throw new CreativeRuntimeServiceError("普通对话不接受项目标识", 400);
+    return createCreativeConversation(userId, { surface, source, title });
 }
 
 export function listConversationsForUser(userId: string, input: { surface?: string | null; source?: string | null; projectId?: string | null; status?: string | null; limit?: string | null; offset?: string | null }) {
@@ -45,9 +44,9 @@ export function listConversationsForUser(userId: string, input: { surface?: stri
     const source = input.source ? normalizeCreativeConversationSource(input.source) : undefined;
     if (input.surface && !surface) throw new CreativeRuntimeServiceError("创作入口不正确", 400);
     if (input.source && !source) throw new CreativeRuntimeServiceError("创作会话来源不正确", 400);
-    const projectId = optionalText(input.projectId, 160);
+    if (optionalText(input.projectId, 160)) throw new CreativeRuntimeServiceError("普通对话不接受项目标识", 400);
     const status = normalizeStatus(input.status);
-    return listCreativeConversations(userId, { surface: surface || undefined, source: source || undefined, projectId, status, limit: Number(input.limit), offset: Number(input.offset) });
+    return listCreativeConversations(userId, { surface: surface || "chat", source: source || undefined, status, limit: Number(input.limit), offset: Number(input.offset) });
 }
 
 export async function getConversationForUser(userId: string, id: string, executor?: QueryExecutor) {
@@ -70,7 +69,7 @@ export async function deleteConversationsForUser(userId: string, value: unknown)
     if (!ids.length) return 0;
     const conversations = await getCreativeConversationsByIds(userId, ids);
     if (conversations.length !== ids.length) throw new CreativeRuntimeServiceError("创作会话不存在", 404);
-    if (conversations.some((conversation) => conversation.surface !== "chat")) throw new CreativeRuntimeServiceError("项目会话需从对应项目中删除", 409);
+    if (conversations.some((conversation) => conversation.surface !== "chat")) throw new CreativeRuntimeServiceError("创作会话入口不正确", 409);
     const result = await deleteCreativeConversationAggregates(userId, ids);
     await deleteUserMediaAssetsCascade(userId, result.mediaStorageKeys);
     return result.deletedConversations;
@@ -133,8 +132,7 @@ export async function registerGenerationTaskAssetsForUser(
     input: {
         conversationId?: string;
         runId?: string;
-        surface?: "chat" | "canvas" | "drama";
-        projectId?: string;
+        surface?: "chat";
         taskId: string;
         title: string;
         assets: Array<{ type: "image" | "video" | "audio"; url: string; mimeType?: string; width?: number; height?: number; durationMs?: number; bytes?: number } & ImageResultEnhancementInput>;
@@ -151,7 +149,7 @@ export async function registerGenerationTaskAssetsForUser(
             return {
                 userId,
                 conversationId: input.conversationId!,
-                sourceRunId: input.runId || `${input.surface || "task"}:${input.projectId || input.conversationId}`,
+                sourceRunId: input.runId || `${input.surface || "task"}:${input.conversationId}`,
                 sourceTaskId: input.taskId,
                 ordinal,
                 type: asset.type,
@@ -164,7 +162,7 @@ export async function registerGenerationTaskAssetsForUser(
                 height: asset.height,
                 durationMs: asset.durationMs,
                 bytes: asset.bytes,
-                metadata: { surface: input.surface, projectId: input.projectId, ...(asset.type === "image" ? publicImageResultEnhancement(asset) : {}) },
+                metadata: { surface: input.surface, ...(asset.type === "image" ? publicImageResultEnhancement(asset) : {}) },
             };
         }),
         executor,

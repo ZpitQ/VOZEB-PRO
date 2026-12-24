@@ -158,8 +158,6 @@ describe("ecommerce generation service", () => {
         expect(ecommerceGenerationEnabled("shadow", run, false, [], true)).toBe(false);
         expect(ecommerceGenerationEnabled("internal", run, false, [], true)).toBe(true);
         expect(ecommerceGenerationEnabled("enabled", run, false, [], true)).toBe(true);
-        expect(ecommerceGenerationEnabled("internal", { ...run, surface: "canvas" }, false, [], true)).toBe(false);
-        expect(ecommerceGenerationEnabled("internal", { ...run, surface: "drama" }, false, [], true)).toBe(false);
         expect(ecommerceGenerationEnabled("internal", { ...run, generationPreferences: { mode: "video" } }, false, [], true)).toBe(false);
         expect(ecommerceGenerationEnabled("internal", { ...run, referencedAssetIds: [] }, false, [], true)).toBe(false);
         expect(ecommerceGenerationEnabled("internal", { ...run, referencedAssetIds: ["product", "scene-a", "scene-b"] }, false, [], true)).toBe(true);

@@ -8,13 +8,12 @@ export const metadata: Metadata = {
     template: "%s | VOZEB PRO 文档",
   },
   description:
-    "VOZEB PRO - AI创意工作台官方文档，提供图片、视频、音频、短剧等多种AI生成能力的完整指南。",
+    "VOZEB PRO - AI创意工作台官方文档，提供图片、视频、音频等多种AI生成能力的完整指南。",
   keywords: [
     "VOZEB PRO",
     "AI创意",
     "图片生成",
     "视频生成",
-    "短剧制作",
     "AI工作台",
     "文档",
   ],

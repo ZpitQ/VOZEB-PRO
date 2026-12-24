@@ -1,11 +1,9 @@
 import type { CreativeGenerationPreferences, CreativeSurface } from "@/lib/creative-runtime-contract";
 import type { AgentSkillWorkspace } from "@/lib/auth/store";
-import { canvasSnapshotPlanningFacts } from "./agent-run-canvas-snapshot";
 
 type PlanningRun = {
     surface: CreativeSurface;
     prompt: string;
-    snapshot?: unknown;
     generationPreferences?: CreativeGenerationPreferences;
 };
 
@@ -29,16 +27,14 @@ const COMPLEX_RE = /短剧|分镜|故事板|多物料|完整方案|全套|角色
 
 export function resolveAgentPlanningProfile(run: PlanningRun): AgentPlanningProfile {
     const prompt = run.prompt.trim();
-    const canvasFacts = run.surface === "canvas" ? canvasSnapshotPlanningFacts(run.snapshot) : undefined;
-    const selectedTypes = new Set(canvasFacts?.selectedNodeTypes || []);
-    const capabilities = run.generationPreferences?.mode ? new Set(["text", run.generationPreferences.mode]) : inferCapabilities(run.surface, prompt, selectedTypes);
-    const complex = run.surface === "drama" || COMPLEX_RE.test(prompt) || (run.surface === "canvas" && (canvasFacts?.nodeCount || 0) > 10);
+    const capabilities = run.generationPreferences?.mode ? new Set(["text", run.generationPreferences.mode]) : inferCapabilities(prompt);
+    const complex = COMPLEX_RE.test(prompt);
     const multi = complex || MULTI_RE.test(prompt);
     const complexity = complex ? "complex" : multi ? "multi" : "ordinary";
     return {
         complexity,
         capabilities,
-        skillWorkspaces: skillWorkspaces(run.surface, capabilities),
+        skillWorkspaces: skillWorkspaces(capabilities),
     };
 }
 
@@ -47,8 +43,7 @@ export function filterAgentPlannerModels<T extends ModelOption>(models: T[], run
     return models.filter((model) => capabilities.has(model.capability));
 }
 
-function inferCapabilities(surface: CreativeSurface, prompt: string, selectedTypes: Set<string>) {
-    if (surface === "drama") return new Set(["text", "image", "video", "audio"]);
+function inferCapabilities(prompt: string) {
     const capabilities = new Set<string>(["text"]);
     if (IMAGE_RE.test(prompt)) capabilities.add("image");
     if (VIDEO_RE.test(prompt)) {
@@ -58,15 +53,12 @@ function inferCapabilities(surface: CreativeSurface, prompt: string, selectedTyp
     if (AUDIO_RE.test(prompt)) capabilities.add("audio");
     if (TEXT_RE.test(prompt)) capabilities.add("text");
     if (capabilities.size === 1 && CREATIVE_ACTION_RE.test(prompt)) {
-        for (const type of selectedTypes) if (["text", "image", "video", "audio"].includes(type)) capabilities.add(type);
         if (capabilities.size === 1) for (const type of ["image", "video", "audio"]) capabilities.add(type);
     }
     return capabilities;
 }
 
-function skillWorkspaces(surface: CreativeSurface, capabilities: Set<string>) {
-    if (surface === "canvas") return new Set<AgentSkillWorkspace>(["canvas"]);
-    if (surface === "drama") return new Set<AgentSkillWorkspace>(["drama"]);
+function skillWorkspaces(capabilities: Set<string>) {
     const workspaces = new Set<AgentSkillWorkspace>();
     if (capabilities.has("image")) workspaces.add("image");
     if (capabilities.has("video")) {

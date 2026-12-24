@@ -16,14 +16,6 @@ const previewImages = [
     src: "/screenshots/pages/02-create.webp",
     title: "Agent 工作台",
   },
-  {
-    src: "/screenshots/pages/03a-canvas-editor.webp",
-    title: "画布编排",
-  },
-  {
-    src: "/screenshots/pages/04a-drama-editor.webp",
-    title: "短剧生产",
-  },
 ];
 
 export default function HomePage() {
@@ -43,7 +35,7 @@ export default function HomePage() {
           </h1>
           <p className="mt-6 max-w-2xl text-base leading-8 text-zinc-600 dark:text-zinc-400">
             VOZEB PRO 把
-            Agent、图片与视频生成、Canvas、短剧、素材沉淀和商业运营放在同一套服务端工作流里。
+            Agent、图片与视频生成、素材沉淀和商业运营放在同一套服务端工作流里。
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link

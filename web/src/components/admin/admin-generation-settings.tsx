@@ -12,7 +12,7 @@ const settingsPanelSurfaceClass = "rounded-lg border border-zinc-200 bg-white p-
 export type AgentReadiness = {
     ready: boolean;
     capabilities: Array<{ type: "text" | "image" | "video" | "audio"; model: string; ready: boolean; message: string }>;
-    skills: Record<"image" | "video" | "canvas" | "drama", number>;
+    skills: Record<"image" | "video", number>;
 };
 
 export function GenerationConcurrencyPanel({ settings, onChange }: { settings: AuthSettings; onChange: (key: keyof AuthSettings["generationConcurrency"], value: number | null) => void }) {
@@ -34,9 +34,6 @@ export function GenerationConcurrencyPanel({ settings, onChange }: { settings: A
                 </LabeledControl>
                 <LabeledControl label="文本同时生成">
                     <InputNumber className="w-full" min={1} precision={0} value={settings.generationConcurrency.text} onChange={(value) => onChange("text", value)} />
-                </LabeledControl>
-                <LabeledControl label="整集合成同时运行">
-                    <InputNumber className="w-full" min={1} precision={0} value={settings.generationConcurrency.render} onChange={(value) => onChange("render", value)} />
                 </LabeledControl>
             </div>
             <div className="mt-2 text-xs leading-5 text-stone-500 dark:text-stone-400">限制的是单个用户自己的并发任务，不是全站共享上限。</div>
@@ -70,7 +67,7 @@ export function localAgentReadiness(settings: AuthSettings): AgentReadiness {
         const resolved = resolveLogicalModelConfig(settings.logicalModels, settings.systemChannels, capability, model);
         return { type: capability, model, ready: Boolean(model && resolved), message: !model ? "未设置默认模型" : !resolved ? "默认模型没有可用渠道绑定" : "使用渠道：" + resolved.channel.name };
     });
-    const skills = { image: 0, video: 0, canvas: 0, drama: 0 };
+    const skills = { image: 0, video: 0 };
     for (const skill of settings.agentSkills) if (skill.enabled) for (const workspace of skill.workspaces || ["image"]) skills[workspace] += 1;
     return { ready: capabilities.every((item) => item.ready), capabilities, skills };
 }
@@ -80,9 +77,6 @@ export function GenerationDefaultsPanel({ settings, onChange }: { settings: Auth
         <div className={settingsPanelSurfaceClass}>
             <SectionTitle icon={<SlidersHorizontal className="size-4" />} title="生成默认值" />
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <LabeledControl label="画布默认生图张数">
-                    <InputNumber className="w-full" min={1} precision={0} value={settings.generationDefaults.canvasImageCount} onChange={(value) => onChange("canvasImageCount", value || 1)} />
-                </LabeledControl>
                 <LabeledControl label="Agent 默认生图张数">
                     <InputNumber className="w-full" min={1} precision={0} value={settings.generationDefaults.imageCount} onChange={(value) => onChange("imageCount", value || 1)} />
                 </LabeledControl>
@@ -126,7 +120,6 @@ export function GenerationDefaultsPanel({ settings, onChange }: { settings: Auth
                     <Select className="w-full" value={settings.generationDefaults.audioFormat} options={["mp3", "wav", "opus", "aac", "flac"].map((value) => ({ value, label: value.toUpperCase() }))} onChange={(value) => onChange("audioFormat", value)} />
                 </LabeledControl>
             </div>
-            <div className="mt-2 text-xs leading-5 text-stone-500 dark:text-stone-400">新建画布生图节点和配置节点默认使用，单个节点仍可单独覆盖。</div>
         </div>
     );
 }

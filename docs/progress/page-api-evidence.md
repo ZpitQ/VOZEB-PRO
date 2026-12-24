@@ -8,8 +8,6 @@
 | 公告、登录、注册、找回密码 | 认证表单与公告查询 | `/api/announcements`、`/api/auth/*` | `lib/auth/*`、用户/Session/邮箱验证码 Repository 或文件 Provider | `all-pages.spec.ts`、`home.spec.ts`、`core.spec.ts` | 桌面、390、430 |
 | 统一创作 Agent `/create` | `services/api/creative.ts`、`agent-skills.ts`、`prompt-optimization.ts`、`create-workbench-overview.ts` | `/api/creative/*`、`/api/agent/runs/*`、`/api/agent/prompt-optimization` | `agent-run-executor.ts`、`agent-run-store.ts`、`creative-runtime-service.ts`、PostgreSQL/文件运行时 Store | `core.spec.ts` 真实本机协议入口、`responsive.spec.ts`、`creative-video-result.spec.ts` | 桌面、390、430 |
 | 文本、图片、视频、音频任务 | `services/api/text.ts`、`image.ts`、`video.ts`、`audio.ts` | `/api/text-tasks`、`/api/image-tasks`、`/api/video-generation-tasks`、`/api/audio-tasks` | 任务服务、模型路由、渠道协议适配、生成任务 Repository/文件 Provider、媒体登记 | `core.spec.ts`、协议专项与本机 TCP 夹具 | API + 页面入口 |
-| Canvas 列表与编辑器 | `services/api/canvas-projects.ts`、Canvas 页面 Store | `/api/canvas/projects/*`、`/api/agent/runs/*` | Canvas 项目服务、Agent 执行器、Canvas Repository/文件 Provider、媒体登记 | `canvas.spec.ts`、`responsive.spec.ts`、`all-pages.spec.ts` | 桌面、390、430 |
-| 短剧列表与生产工作区 | `services/api/drama-projects.ts` 及页面运行时请求 | `/api/drama/projects/*`、`/api/drama/analyze`、`/api/drama/render/*` | 短剧项目服务、生成/合成服务、项目 Repository/文件 Provider | `responsive.spec.ts`、`all-pages.spec.ts` | 桌面、390、430 |
 | 作品发布、管理与公开分享 | `services/api/work-publications.ts`、`work-governance.ts` | `/api/works/*`、`/api/public/works/*`、`/share/[slug]` | `work-publication-service.ts`、治理服务、作品 Repository、媒体引用保护 | `all-pages.spec.ts`、`responsive.spec.ts` | 桌面、390、430 |
 | 创作者主页与社区互动 | `services/api/work-community.ts` | `/api/public/users/*`、`/api/notifications/interactions/*` | 社区服务、`work-community-repository.ts` | `all-pages.spec.ts`；文件 Provider 明确返回能力限制，不伪造社区数据 | 桌面、390、430 |
 | 素材库 | `services/api/library-assets.ts` | `/api/library-assets/*` | `library-asset-service.ts`、素材 Store/Repository、媒体引用保护 | `all-pages.spec.ts`、`responsive.spec.ts` | 桌面、390、430 |
@@ -30,5 +28,5 @@
 ## 静态审计结论
 
 - 页面展示数据未发现用于冒充真实业务记录的固定假数据；参考文案、空态和协议夹具不计入业务假数据。
-- 首页、统一创作、Canvas、作品、素材、提示词、账务等主链路使用现有 Service/Route/服务端持久化。认证、部分后台旧组件和短剧运行时仍存在直接 `fetch`，均调用本站受鉴权 Route；它们是既有客户端边界债务，不在 0.0.6 发布收尾中做跨域重构。
+- 首页、统一创作、作品、素材、提示词、账务等主链路使用现有 Service/Route/服务端持久化。认证、部分后台旧组件运行时仍存在直接 `fetch`，均调用本站受鉴权 Route；它们是既有客户端边界债务，不在 0.0.6 发布收尾中做跨域重构。
 - 按钮静态扫描命中的无 `onClick` 元素均由 `Link`、`Popover`、`Dropdown`、`Popconfirm`、表单提交或禁用过程状态承接；未发现只改变视觉而没有业务行为的新增主操作。

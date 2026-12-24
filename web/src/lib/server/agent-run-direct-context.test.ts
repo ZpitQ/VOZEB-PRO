@@ -5,7 +5,7 @@ import { withDirectAgentExecutionContext } from "./agent-run-direct-context";
 
 describe("withDirectAgentExecutionContext", () => {
     it("adds conversation history only to the private execution prompt", () => {
-        const tasks = withDirectAgentExecutionContext([task()], "chat", undefined, conversation());
+        const tasks = withDirectAgentExecutionContext([task()], conversation());
 
         expect(tasks[0]?.optimizedPrompt).toBe("把它改成夜景");
         expect(tasks[0]?.prompt).toContain("把它改成夜景");
@@ -13,17 +13,9 @@ describe("withDirectAgentExecutionContext", () => {
         expect(tasks[0]?.prompt).toContain("保持同一个主体");
     });
 
-    it("includes the drama project snapshot without changing the public prompt", () => {
-        const tasks = withDirectAgentExecutionContext([task()], "drama", { currentStage: "storyboard", episode: { title: "第一集" }, characters: [{ name: "林夏" }] }, emptyConversation());
-
-        expect(tasks[0]?.optimizedPrompt).toBe("把它改成夜景");
-        expect(tasks[0]?.prompt).toContain('"currentStage":"storyboard"');
-        expect(tasks[0]?.prompt).toContain('"name":"林夏"');
-    });
-
     it("returns the original task array when chat has no previous context", () => {
         const input = [task()];
-        expect(withDirectAgentExecutionContext(input, "chat", undefined, emptyConversation())).toBe(input);
+        expect(withDirectAgentExecutionContext(input, emptyConversation())).toBe(input);
     });
 });
 
