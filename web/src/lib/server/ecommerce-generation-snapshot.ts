@@ -95,7 +95,7 @@ export type EcommerceGenerationSnapshot = {
     version: typeof ECOMMERCE_GENERATION_SNAPSHOT_VERSION;
     mode: "shadow" | "legacy" | "active";
     input: EcommerceSnapshotInput;
-    continuity?: { parentResultId: string | null; branchId: string; sceneRootAssetId?: string | null; parentQualityCheck?: EcommerceQualityCheck };
+    continuity?: { parentResultId: string | null; branchId: string; parentProductAnchorId?: string; sceneRootAssetId?: string | null; parentQualityCheck?: EcommerceQualityCheck };
     visualAnalysis?: EcommerceVisualAnalysis | EcommerceVisualAnalysisV4;
     visualAnalysisFailure?: EcommerceVisualAnalysisFailure;
     referenceDecision?: EcommerceReferenceDecision;

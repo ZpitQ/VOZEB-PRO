@@ -354,6 +354,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 await pauseForReview("invalid_reference_selection", "无法读取选择的历史结果，请重新选择。", true);
                 return;
             }
+            const strict = claimed.surface === "chat" && strictMaskIntent(claimed.prompt) === true;
             if (!referenceContinuation && continuityResult && !claimed.roomAssetId) {
                 const preliminary = resolveDualBaseline(claimed, { assets: [], decision: classifyReferenceRoles([], []), results: [continuityResult] });
                 if (preliminary.status !== "resolved" && !explicitNewImages.length) {
@@ -363,7 +364,9 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 const rootId = preliminary.productAnchorId || preliminary.sceneRootAssetId;
                 const loadedAnchors = rootId && !planningAssets.some((asset) => asset.id === rootId) ? await getCreativeAssetsByIds([rootId], claimed.userId) : [];
                 const root = [...planningAssets, ...loadedAnchors].find((asset) => asset.id === rootId && asset.userId === claimed.userId && asset.conversationId === claimed.conversationId && asset.type === "image" && asset.status === "ready");
-                const productAnchor = preliminary.productAnchorId ? root : undefined;
+                // A strict mask edits the selected pixels, not the original product photo. Keep the parent identity on the branch only.
+                const maskSelectedScene = strict && ecommerceAssets.length === 1 && ecommerceAssets[0].id === continuityResult.id;
+                const productAnchor = preliminary.productAnchorId && !maskSelectedScene ? root : undefined;
                 if (!root && !explicitNewImages.length) {
                     await pauseForReview("missing_product_anchor", "无法读取历史结果对应的原始商品图，请重新提供商品图。", true);
                     return;
@@ -374,7 +377,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 if (planningAssets.some((asset) => asset.id === continuityResult.id))
                     planningInput.inheritedReferences = {
                         editTargetId: continuityResult.id,
-                        productAnchorId: preliminary.productAnchorId || null,
+                        productAnchorId: maskSelectedScene ? null : preliminary.productAnchorId || null,
                     };
                 snapshotInput = ecommerceSnapshotInput(planningInput);
             }
@@ -639,8 +642,6 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             );
             const planningCompletedAt = Date.now();
             planningTimings.planningCompletedAt = planningCompletedAt;
-            // Only the user's request can opt into the confirmed scene-mask contract.
-            const strict = claimed.surface === "chat" && strictMaskIntent(claimed.prompt) === true;
             if (strict && (planning.plan.operation !== "scene_edit" || !purposeDecision || (claimed.requestedModelIds?.length || 0) > 1)) {
                 await pauseForReview("image_provider_needs_review", "严格蒙版需要一张场景底图和一个生图模型，请调整后重新发送。", true, undefined, planningEvidence());
                 return;

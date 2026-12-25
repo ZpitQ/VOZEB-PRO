@@ -355,6 +355,20 @@ test("creation-rules:先框选墙面再优化，保留选区且仍需明确确�
     expect((await protocolFixtureState(request)).requests.some((item) => item.path.includes("/images/"))).toBe(false);
 });
 
+test("strict-mask:从已有商品场景编辑墙面时只提交场景底图，仍须确认选区", async ({ page, request }) => {
+    const first = await submitProductScene(page, cases[0]);
+    const original = await waitForRun(request, first.runId, "completed");
+    await expectProductResult(page);
+    await page.getByRole("button", { name: "局部修改", exact: true }).click();
+    await page.getByRole("button", { name: "严格蒙版", exact: true }).click();
+    await resetProtocolFixture(request);
+    const edit = await submitPrompt(page, "@图片1 只将框选区域内的墙面改为浅灰色，餐椅不变。", { reusePage: true });
+    pausedRunForCleanup = edit;
+    const waiting = await waitForRun(request, edit.runId, "paused");
+    expect(waiting.ecommerceSceneSelection).toMatchObject({ action: "confirm_scene_selection", baselineAssetId: original.assetIds?.[0] });
+    expect((await protocolFixtureState(request)).requests.some((item) => item.path.includes("/images/"))).toBe(false);
+});
+
 test("creation-rules:本地引用仅发文本优化，发送最终编辑稿并冻结本轮规则", async ({ page, request }) => {
     const before = (await (await request.get("/api/admin/settings")).json()).settings.ecommerceRules;
     const patch = async (photography: string) => expect((await request.patch("/api/admin/settings", { data: { ecommerceRules: { photography, scene: "SCENE_TAG", optimization: "OPT_TAG" }, ecommerceVisualQualityCheckEnabled: false } })).ok()).toBe(true);

@@ -1,3 +1,4 @@
+import { ecommerceProductAnchorIdFromRun } from "./ecommerce-reference-roles";
 import type { ImageRules } from "@/lib/ecommerce-rules";
 import { getAuthSettings } from "@/lib/auth/store";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
@@ -299,7 +300,7 @@ function baselineWithEvidence(asset: CreativeAsset, run: AgentRun, ordinaryScene
             ...asset.metadata,
             ecommerceContinuity: {
                 ...record(asset.metadata.ecommerceContinuity),
-                productAnchorId: run.ecommerceSnapshot?.plan?.source.productAnchorId || null,
+                productAnchorId: ecommerceProductAnchorIdFromRun(run) || null,
                 sceneRootAssetId: run.ecommerceSnapshot?.continuity?.sceneRootAssetId || ordinarySceneRootAssetId || null,
                 ...(run.ecommerceSnapshot?.qualityCheck ? { parentQualityCheck: structuredClone(run.ecommerceSnapshot.qualityCheck) } : {}),
             },
@@ -450,7 +451,7 @@ async function hasEcommerceResultLineage(asset: CreativeAsset, run: AgentRun, so
     if ((task?.enhancementDelivery || result?.productEnhancementEvidence || asset.metadata.provenance === "protected_baseline") && !(await savedNativeResult(asset, run, task || null))) return false;
     const continuity = record(asset.metadata.ecommerceContinuity);
     const recordedAnchorId = typeof continuity.productAnchorId === "string" ? continuity.productAnchorId : undefined;
-    const previousAnchorId = run.ecommerceSnapshot?.plan?.source.productAnchorId;
+    const previousAnchorId = ecommerceProductAnchorIdFromRun(run);
     const sceneRootAssetId = run.ecommerceSnapshot?.continuity?.sceneRootAssetId;
     const rootId = previousAnchorId || recordedAnchorId || sceneRootAssetId;
     if (!rootId || asset.parentAssetId !== rootId) return false;
@@ -477,6 +478,7 @@ export async function createEditBranch(parentResultId: string, run: AgentRun, ex
     const continuity = {
         parentResultId: parentId,
         branchId: `ecommerce-${run.id}`,
+        ...(typeof evidence.productAnchorId === "string" ? { parentProductAnchorId: evidence.productAnchorId } : {}),
         sceneRootAssetId: typeof evidence.sceneRootAssetId === "string" ? evidence.sceneRootAssetId : null,
         ...(evidence.parentQualityCheck ? { parentQualityCheck: structuredClone(evidence.parentQualityCheck) as NonNullable<EcommerceGenerationSnapshotRecord["qualityCheck"]> } : {}),
     };

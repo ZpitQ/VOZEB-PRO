@@ -65,6 +65,25 @@ describe("ecommerce result continuity store", () => {
         await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toMatchObject({ id: result.id });
     });
 
+    it("retains the original product for the next edit after a confirmed scene mask", async () => {
+        const run = {
+            ...chatRun(),
+            surface: "chat",
+            status: "completed",
+            assetIds: ["masked"],
+            ecommerceSnapshot: {
+                ...passedSnapshot(),
+                plan: { operation: "scene_edit", source: { productAnchorId: null, currentSceneBaselineId: "scene" }, protection: { scope: "local" } },
+                continuity: { parentResultId: "scene", parentProductAnchorId: "product", branchId: "wall" },
+            },
+        } as unknown as AgentRun;
+        const result = { ...productAsset("masked"), sourceRunId: run.id, parentAssetId: "product", metadata: { ecommerceContinuity: { productAnchorId: "product" } } };
+        const assets = [productAsset("product"), productAsset("scene"), result];
+        mocks.getStoredGenerationTask.mockResolvedValue(run);
+        mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[]) => assets.filter((asset) => ids.includes(asset.id)));
+        await expect(selectCurrentSceneBaseline("conversation", result.id, "user")).resolves.toMatchObject({ metadata: { ecommerceContinuity: { productAnchorId: "product" } } });
+    });
+
     it.each(["disabled", "advisory"])("inherits delivered %s results without requiring visual approval", async (qualityPolicy) => {
         const run = {
             ...chatRun(),
