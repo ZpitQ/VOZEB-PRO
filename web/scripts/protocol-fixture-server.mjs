@@ -485,7 +485,7 @@ async function ecommerceVisualAnalysisArguments(payload) {
     const ambiguous = /无法判断角色/.test(userRequest) || assets.some((asset) => /ambiguous/i.test(String(asset?.title || "")));
     const localEdit = /再亮一点|较早结果|背景改成|局部|去掉|移除|调整摄影机位|只把墙面改成/.test(userRequest);
     const version = ecommerceToolProperties(payload).analysisVersion?.enum?.[0] || "ecommerce-visual-analysis.v1";
-    const sceneOnly = /只加柜面花瓶|无商品锚点|场景只加花瓶/.test(userRequest);
+    const sceneOnly = /只加柜面花瓶|无商品锚点|场景只加花瓶|只把墙改成/.test(userRequest);
     return {
         analysisVersion: version,
         ...(version === "ecommerce-visual-analysis.v4" ? { purposeSuggestions: [] } : {}),
@@ -671,7 +671,7 @@ function ecommerceEditPlanArguments(payload) {
     const localEdit = Boolean(sources.currentSceneBaselineId);
     const version = ecommerceToolProperties(payload).planVersion?.enum?.[0] || "ecommerce-edit.v1";
     const sceneOnly = !sources.productAnchorId;
-    const localScope = /只加柜面花瓶|场景只加花瓶/.test(userRequest);
+    const localScope = /只加柜面花瓶|场景只加花瓶|只把墙改成/.test(userRequest);
     const targetId = /亮|光/.test(userRequest) ? "lighting-main" : /植物|绿植/.test(userRequest) ? "plant-right" : "background-main";
     return {
         planVersion: version,

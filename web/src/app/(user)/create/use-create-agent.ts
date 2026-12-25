@@ -1,4 +1,5 @@
 "use client";
+import type { DraftSelection } from "./components/creative-scene-selection-panel";
 import type { CreativeSceneSelection } from "@/services/api/creative";
 
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
@@ -39,6 +40,7 @@ type PendingCreateSubmission = {
     content: string;
     executionPrompt: string;
     assetIds: string[];
+    selection?: DraftSelection;
     skillIds: string[];
     modelIds: string[];
     preferences?: CreativeGenerationPreferences;
@@ -51,6 +53,7 @@ type CreateSubmitOptions = {
     roomAssetId?: string;
     publicPrompt?: string;
     assetIds?: string[];
+    selection?: DraftSelection;
     skillIds?: string[];
     modelIds?: string[];
     preferences?: CreativeGenerationPreferences;
@@ -73,6 +76,7 @@ export function useCreateAgent() {
     const [conversationId, setConversationId] = useState<string>();
     const [activeRunId, setActiveRunId] = useState<string>();
     const [activeRunStatus, setActiveRunStatus] = useState<CreativeAgentRun["status"]>();
+    const [submittedSelection, setSubmittedSelection] = useState<DraftSelection & { runId: string }>();
     const [runDetails, setRunDetails] = useState<Record<string, CreativeAgentRun>>({});
     const [historyLoading, setHistoryLoading] = useState(true);
     const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
@@ -102,6 +106,7 @@ export function useCreateAgent() {
         setActiveRunId(undefined);
         setActiveRunStatus(undefined);
         setRunDetails({});
+        setSubmittedSelection(undefined);
         setMessages([]);
         setHasOlderMessages(false);
         setOlderMessagesLoading(false);
@@ -417,6 +422,7 @@ export function useCreateAgent() {
                 failedSubmissionsRef.current.delete(snapshot.temporaryAssistantId);
                 activeConversationRef.current = run.conversationId;
                 setConversationId(run.conversationId);
+                if (snapshot.selection) setSubmittedSelection({ ...snapshot.selection, runId: run.id });
                 setRunDetails((current) => ({ ...current, [run.id]: run }));
                 setMessages((current) =>
                     current.map((item) => {
@@ -493,6 +499,7 @@ export function useCreateAgent() {
                 content,
                 executionPrompt,
                 assetIds,
+                selection: options?.selection && assetIds.length === 1 ? { ...options.selection, baselineAssetId: assetIds[0] } : undefined,
                 skillIds: options?.skillIds || [],
                 modelIds: options?.modelIds || [],
                 preferences,
@@ -695,6 +702,7 @@ export function useCreateAgent() {
         activeRunId,
         activeRunStatus,
         runDetails,
+        submittedSelection,
         historyLoading,
         historyLoadingMore,
         historyHasMore,

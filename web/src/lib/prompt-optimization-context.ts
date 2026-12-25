@@ -6,6 +6,7 @@ export type OptimizationContext = {
     references: string[];
     continuation: boolean;
     strictMask: boolean;
+    hasSelection?: boolean;
     image?: CreativeGenerationPreferences["image"];
 };
 const tools = new Set(["商品主图", "场景图", "详情特写", "营销海报", "换场景", "白底图", "细节特写", "局部修改", "多角度拍摄", "换角度", "商品融入场景", "参考风格", "参考构图", "多角度参考", "套用房间"]);
@@ -20,5 +21,12 @@ export function optimizationContext(input: unknown): OptimizationContext | undef
     const count = "count" in image && typeof image.count === "number" && Number.isSafeInteger(image.count) && image.count > 0 ? image.count : undefined;
     const size = "size" in image && typeof image.size === "string" && /^\d{1,5}[:x×]\d{1,5}$/i.test(image.size) ? image.size : undefined;
     const quality = "quality" in image && typeof image.quality === "string" && /^(low|medium|high|standard|hd|[124]k)$/i.test(image.quality) ? image.quality : undefined;
-    return { tool, references, continuation: "continuation" in input && input.continuation === true, strictMask: "strictMask" in input && input.strictMask === true, image: { size, count, quality } };
+    return {
+        tool,
+        references,
+        hasSelection: "hasSelection" in input && input.hasSelection === true,
+        continuation: "continuation" in input && input.continuation === true,
+        strictMask: "strictMask" in input && input.strictMask === true,
+        image: { size, count, quality },
+    };
 }

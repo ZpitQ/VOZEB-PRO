@@ -314,6 +314,47 @@ test("creation-rules:保存失败、迟到响应、恢复草稿与回读", async
     }
 });
 
+test("creation-rules:先框选墙面再优化，保留选区且仍需明确确认", async ({ page, request }) => {
+    await page.goto("/create");
+    await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+    const writes: string[] = [];
+    page.on("request", (r) => {
+        if (r.method() === "POST" && /\/api\/(creative|agent)\//.test(r.url())) writes.push(new URL(r.url()).pathname);
+    });
+    await page.locator('input[type="file"][multiple]').setInputFiles("e2e/fixtures/ecommerce-products/modern-living-room-scene.webp");
+    await page.getByRole("button", { name: "严格蒙版", exact: true }).click();
+    await page.getByRole("button", { name: "预选修改位置" }).click();
+    const image = page.getByRole("img", { name: "选择修改位置的原图" });
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((el) => Math.round(el.getBoundingClientRect().width) === (el as HTMLImageElement).offsetWidth)).toBe(true);
+    const box = await image.boundingBox();
+    assert(box);
+    await page.mouse.move(box.x + box.width * 0.29, box.y + box.height * 0.23);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.59, box.y + box.height * 0.69);
+    await page.mouse.up();
+    const region = page.getByTestId("creative-scene-selection-region");
+    const style = await region.getAttribute("style");
+    expect(style).toContain("width");
+    await page.getByRole("button", { name: "保存选区" }).click();
+    const prompt = "只把墙改成浅灰，别动沙发";
+    const textbox = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
+    await textbox.fill(prompt);
+    const next = page.waitForRequest("**/api/agent/prompt-optimization");
+    await page.getByRole("button", { name: "优化提示词" }).click();
+    const body = (await next).postDataJSON();
+    expect(body.context).toMatchObject({ strictMask: true, hasSelection: true });
+    expect(JSON.stringify(body)).not.toMatch(/region|brush|baselineAssetId|blob:|data:image|https?:/);
+    const optimized = prompt + "，保持其余部分不变。";
+    await expect(textbox).toHaveValue(optimized);
+    expect(writes).toEqual(["/api/agent/prompt-optimization"]);
+    const created = await submitPrompt(page, optimized, { reusePage: true });
+    pausedRunForCleanup = created;
+    await waitForRun(request, created.runId, "paused");
+    await expect(region).toHaveAttribute("style", style!);
+    expect((await protocolFixtureState(request)).requests.some((item) => item.path.includes("/images/"))).toBe(false);
+});
+
 test("creation-rules:本地引用仅发文本优化，发送最终编辑稿并冻结本轮规则", async ({ page, request }) => {
     const before = (await (await request.get("/api/admin/settings")).json()).settings.ecommerceRules;
     const patch = async (photography: string) => expect((await request.patch("/api/admin/settings", { data: { ecommerceRules: { photography, scene: "SCENE_TAG", optimization: "OPT_TAG" }, ecommerceVisualQualityCheckEnabled: false } })).ok()).toBe(true);

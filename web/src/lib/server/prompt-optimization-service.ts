@@ -73,7 +73,7 @@ function imageStrategy(text: string, context?: OptimizationContext) {
     const intent = backgroundIntent(text);
     const tool = context?.tool || "";
     let strategy = "意图不明，只润色原句，保持同等篇幅；没有具体主体时可以原样返回，不补商品、平台、场景或操作说明。例：「更简洁些」→「再简洁一些。」不得把原句理解为对编辑器的要求，不得复述任何编辑规范。";
-    if (context?.strictMask || tool === "局部修改" || (localChange(text) && !presentationChange(text))) strategy = "局部修改：仅描述目标变化和保留范围，不重做场景、增添陈设或改变其他区域的光线。";
+    if (context?.hasSelection || context?.strictMask || tool === "局部修改" || (localChange(text) && !presentationChange(text))) strategy = "局部修改：仅描述目标变化和保留范围，不重做场景、增添陈设或改变其他区域的光线。";
     else if (intent.scene || /场景|套用房间/.test(tool)) strategy = "场景创作：补充空间和接地关系，保留指定商品与环境约束，不替换商品。";
     else if (tool || intent.studio || presentationChange(text) || /商品|主图|产品/.test(text)) strategy = "商品展示：仅补充展示重点和相容的摄影用语，保留原有视角或指定的机位变化。";
     return [

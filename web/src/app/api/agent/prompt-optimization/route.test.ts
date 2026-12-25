@@ -36,8 +36,15 @@ describe("prompt optimization route", () => {
     });
 
     it("only sends numbered purposes and explicit image parameters", async () => {
-        const context = { tool: "参考风格", references: ["风格", "商品"], image: { size: "1:1", count: 2 }, strictMask: false, continuation: true };
-        await POST(request({ mode: "image", requestId: "req", prompt: "参考@图片1，修改@图片2", context: { ...context, url: "private", history: "private", image: { ...context.image, quality: "https://private", asset: "private" } } }));
+        const context = { tool: "参考风格", references: ["风格", "商品"], image: { size: "1:1", count: 2 }, strictMask: false, hasSelection: false, continuation: true };
+        await POST(
+            request({
+                mode: "image",
+                requestId: "req",
+                prompt: "参考@图片1，修改@图片2",
+                context: { ...context, hasSelection: "private", region: "private", url: "private", history: "private", image: { ...context.image, quality: "https://private", asset: "private" } },
+            }),
+        );
         expect(mocks.optimizeCreativePrompt).toHaveBeenCalledWith(expect.objectContaining({ context }));
         expect(JSON.stringify(mocks.optimizeCreativePrompt.mock.calls)).not.toContain("private");
     });

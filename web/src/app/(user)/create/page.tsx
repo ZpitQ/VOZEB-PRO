@@ -29,6 +29,7 @@ import { CreativeComposer } from "./components/creative-composer";
 import { CreativeAssetsPanel } from "./components/creative-assets-panel";
 import { CreativeConversationList } from "./components/creative-conversation-list";
 import { CreateInspirationGallery } from "./components/create-inspiration-gallery";
+import { DraftSelectionButton, SubmittedSelection, type DraftSelection } from "./components/creative-scene-selection-panel";
 import { CreativeMessages } from "./components/creative-messages";
 import { CreateWorkbenchOverview } from "./components/create-workbench-overview";
 import { publicCreativeAssetPrompt, remapCreativeAssetReferences } from "./components/creative-asset-mention";
@@ -72,6 +73,7 @@ export default function CreatePage() {
     const [composerExpanded, setComposerExpanded] = useState(true);
     const owner = usePublicSessionStore((state) => state.payload?.user?.id);
     const previousOwner = useRef(owner);
+    const [selection, setSelection] = useState<DraftSelection>();
     const [strictMask, setStrictMask] = useState(false);
     const [baselineId, setBaselineId] = useState<string>();
     const [pickingBase, setPickingBase] = useState(false);
@@ -259,6 +261,7 @@ export default function CreatePage() {
             const assetIds = agent.selectedAssets.filter((asset) => asset.type === "image").map((asset) => asset.id);
             if (
                 await agent.submit(requestText, {
+                    selection: draftSelection,
                     roomAssetId: room,
                     publicPrompt: publicCreativeAssetPrompt(requestText),
                     assetIds,
@@ -351,6 +354,7 @@ export default function CreatePage() {
                     tool: room ? "套用房间" : tool?.name,
                     references: room ? ["商品", "场景"] : selectedImageAssets.map((asset, index) => tool?.roles?.[index] || (asset.sourceRunId && asset.sourceRunId !== "upload" ? "基准图" : "未指定")),
                     continuation: !!room || (selectedImageAssets.length ? selectedImageAssets.some((asset) => asset.sourceRunId && asset.sourceRunId !== "upload") : !!baseline),
+                    hasSelection: !!draftSelection,
                     strictMask: strictMask || strictMaskIntent(source) === true,
                     image: requestedPreferences.image,
                 },
@@ -528,6 +532,11 @@ export default function CreatePage() {
     const selectedImageAssetIds = selectedImageAssets.map((asset) => asset.id);
     const validImage = (asset: CreativeAsset) => asset.status === "ready" && !!(asset.serverUrl || asset.remoteUrl) && !failedImages.includes(asset.id);
     const unavailable = agent.selectedAssetIds.length !== selectedImageAssets.length || !selectedImageAssets.every(validImage);
+    const selectionImage = strictMask && !unavailable && selectedImageAssets.length === 1 ? selectedImageAssets[0] : undefined;
+    const draftSelection = selectionImage && selection?.baselineAssetId === selectionImage.id ? selection : undefined;
+    useEffect(() => {
+        if (selection && !draftSelection) setSelection(undefined);
+    }, [selection, draftSelection]);
     const results = imageAssets.filter((asset) => {
         const run = asset.sourceRunId && agent.runDetails[asset.sourceRunId];
         return run && run.status === "completed" && run.assetIds.includes(asset.id) && validImage(asset);
@@ -539,7 +548,7 @@ export default function CreatePage() {
     useEffect(() => {
         optimizationContextRevision.current++;
         setUndoPrompt(undefined);
-    }, [agent.conversationId, agent.selectedAssetIds, tool, strictMask, baselineId, room, requestedPreferences.image, failedImages]);
+    }, [agent.conversationId, agent.selectedAssetIds, tool, strictMask, draftSelection, baselineId, room, requestedPreferences.image, failedImages]);
     const invalidTool = tool && (unavailable || tool.ids.some((id, i) => selectedImageAssetIds[i] !== id));
     useEffect(() => {
         if (!invalidTool || toolsBusy) return;
@@ -621,7 +630,7 @@ export default function CreatePage() {
                             size="small"
                             type={strictMask ? "primary" : "default"}
                             aria-pressed={strictMask}
-                            title="发送后框选修改区域，保留原图尺寸和框外像素"
+                            title="可提前框选，发送后确认修改区域，保留原图尺寸和框外像素"
                             onClick={() => {
                                 promptRevisionRef.current++;
                                 setStrictMask(!strictMask);
@@ -629,6 +638,18 @@ export default function CreatePage() {
                         >
                             严格蒙版
                         </Button>
+                    )}
+                    {!toolsBusy && selectionImage && canUseSingleModel && (
+                        <DraftSelectionButton
+                            key={selectionImage.id}
+                            id={selectionImage.id}
+                            url={selectionImage.serverUrl || selectionImage.remoteUrl!}
+                            value={draftSelection}
+                            onChange={(value) => {
+                                promptRevisionRef.current++;
+                                setSelection(value);
+                            }}
+                        />
                     )}
                     {undoPrompt !== undefined && !optimizingPrompt && (
                         <Button size="small" onClick={() => updatePrompt(undoPrompt)}>
@@ -900,26 +921,28 @@ export default function CreatePage() {
                         }}
                     >
                         {showConversation ? (
-                            <CreativeMessages
-                                messages={agent.messages}
-                                assets={imageAssets}
-                                loading={agent.conversationLoading}
-                                runDetails={agent.runDetails}
-                                onRetryMessage={retryRound}
-                                onAdjustRequest={adjustQualityReview}
-                                onRegenerateFullImage={agent.retryRun}
-                                onRecoverReference={agent.recoverReference}
-                                onCheckStatus={agent.checkStatus}
-                                onResumeImageProcessing={agent.resumeImageProcessing}
-                                onEnhancementComplete={agent.refreshAssets}
-                                selectedAssetIds={selectedImageAssetIds}
-                                onShot={prepareShot}
-                                onToggleAsset={toggleReferencedAsset}
-                                hasOlder={agent.hasOlderMessages}
-                                olderLoading={agent.olderMessagesLoading}
-                                onLoadOlder={() => void agent.loadOlderMessages().catch((error) => message.error(error instanceof Error ? error.message : "读取历史消息失败"))}
-                                followLatest={!awayFromLatest}
-                            />
+                            <SubmittedSelection.Provider value={agent.submittedSelection}>
+                                <CreativeMessages
+                                    messages={agent.messages}
+                                    assets={imageAssets}
+                                    loading={agent.conversationLoading}
+                                    runDetails={agent.runDetails}
+                                    onRetryMessage={retryRound}
+                                    onAdjustRequest={adjustQualityReview}
+                                    onRegenerateFullImage={agent.retryRun}
+                                    onRecoverReference={agent.recoverReference}
+                                    onCheckStatus={agent.checkStatus}
+                                    onResumeImageProcessing={agent.resumeImageProcessing}
+                                    onEnhancementComplete={agent.refreshAssets}
+                                    selectedAssetIds={selectedImageAssetIds}
+                                    onShot={prepareShot}
+                                    onToggleAsset={toggleReferencedAsset}
+                                    hasOlder={agent.hasOlderMessages}
+                                    olderLoading={agent.olderMessagesLoading}
+                                    onLoadOlder={() => void agent.loadOlderMessages().catch((error) => message.error(error instanceof Error ? error.message : "读取历史消息失败"))}
+                                    followLatest={!awayFromLatest}
+                                />
+                            </SubmittedSelection.Provider>
                         ) : (
                             <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[1240px] flex-col items-center px-2.5 pb-3 pt-5 sm:px-8 sm:pb-8 sm:pt-14 lg:pt-[10vh]">
                                 <div className="text-center">

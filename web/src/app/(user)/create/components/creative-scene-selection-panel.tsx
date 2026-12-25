@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Modal } from "antd";
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { sceneBrushAlpha, validSceneBrush, type SceneStroke } from "@/lib/image-processing/scene-brush";
 import { imagePreviewUrl, originalImageDownloadUrl } from "@/lib/media-image-url";
 import type { CreativeAgentRun, CreativeSceneSelection } from "@/services/api/creative";
@@ -23,6 +23,10 @@ function MaskPreview({ alpha, width, height }: { alpha: Uint8Array; width: numbe
     return <canvas ref={ref} width={width} height={height} className="block h-full w-full text-edit-mask opacity-50" />;
 }
 
+type SelectionImage = { baselineAssetId: string; url: string; width: number; height: number };
+export type DraftSelection = CreativeSceneSelection & { width: number; height: number };
+export const SubmittedSelection = createContext<(DraftSelection & { runId: string }) | undefined>(undefined);
+
 export function CreativeSceneSelectionPanel({
     runId,
     action,
@@ -32,22 +36,68 @@ export function CreativeSceneSelectionPanel({
     action: Extract<CreativeAgentRun["ecommerceSceneSelection"], { action: "confirm_scene_selection" }>;
     onConfirm: (runId: string, selection: CreativeSceneSelection) => Promise<void>;
 }) {
+    const saved = useContext(SubmittedSelection);
+    const initial = saved?.runId === runId && saved.baselineAssetId === action.baselineAssetId && saved.width === action.width && saved.height === action.height ? saved : undefined;
+    return <SelectionEditor action={action} initial={initial} onConfirm={(value) => onConfirm(runId, value)} />;
+}
+
+export function DraftSelectionButton({ id, url, value, onChange }: { id: string; url: string; value?: DraftSelection; onChange: (value?: DraftSelection) => void }) {
+    const [image, setImage] = useState<SelectionImage>();
+    const [failed, setFailed] = useState(false);
+    const prepare = async () => {
+        const original = new Image();
+        original.src = originalImageDownloadUrl(url);
+        try {
+            await original.decode();
+        } catch {
+            setFailed(true);
+            return;
+        }
+        setFailed(false);
+        setImage({ baselineAssetId: id, url, width: original.naturalWidth, height: original.naturalHeight });
+    };
+    return (
+        <>
+            <Button size="small" onClick={() => void prepare()}>
+                {value ? "调整选区" : "预选修改位置"}
+            </Button>
+            {value && (
+                <Button size="small" onClick={() => onChange()}>
+                    清除选区
+                </Button>
+            )}
+            {failed && <span role="alert">原图暂时无法读取，请重试。</span>}
+            {image && (
+                <SelectionEditor
+                    action={image}
+                    initial={value}
+                    onClose={() => setImage(undefined)}
+                    onConfirm={(selection) => {
+                        onChange({ ...selection, width: image.width, height: image.height });
+                        setImage(undefined);
+                    }}
+                />
+            )}
+        </>
+    );
+}
+function SelectionEditor({ action, initial, onClose, onConfirm }: { action: SelectionImage; initial?: DraftSelection; onClose?: () => void; onConfirm: (value: CreativeSceneSelection) => void | Promise<void> }) {
     const imageRef = useRef<HTMLImageElement>(null);
     const startRef = useRef<SceneSelectionPoint | undefined>(undefined);
     const viewport = useRef<HTMLDivElement>(null);
     const [tool, setTool] = useState<keyof typeof tools>("box");
     const [zoom, setZoom] = useState(1);
     const [radius, setRadius] = useState(Math.max(1, Math.round(Math.min(action.width, action.height) / 80)));
-    const [surface, setSurface] = useState<"colorOnly" | "textureOnly">();
-    const [strokes, setStrokes] = useState<SceneStroke[]>([]);
+    const [surface, setSurface] = useState<"colorOnly" | "textureOnly" | undefined>(initial?.brush?.textureOnly ? "textureOnly" : initial?.brush?.colorOnly ? "colorOnly" : undefined);
+    const [strokes, setStrokes] = useState<SceneStroke[]>(initial?.brush?.strokes ?? []);
     const [redo, setRedo] = useState<SceneStroke[]>([]);
     const [draft, setDraft] = useState<SceneStroke>();
     const [original, setOriginal] = useState(false);
     const [cursor, setCursor] = useState<SceneSelectionPoint>();
     const confirmingRef = useRef(false);
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(!!onClose);
     const [loaded, setLoaded] = useState(false);
-    const [region, setRegion] = useState<CreativeSceneSelection["region"]>();
+    const [region, setRegion] = useState<CreativeSceneSelection["region"] | undefined>(initial?.region);
     const [confirming, setConfirming] = useState(false);
     const [error, setError] = useState("");
     const point = (event: PointerEvent<HTMLDivElement>) => (imageRef.current && loaded ? sceneSelectionPoint({ x: event.clientX, y: event.clientY }, imageRef.current.getBoundingClientRect(), action) : undefined);
@@ -96,6 +146,7 @@ export function CreativeSceneSelectionPanel({
         setDraft(undefined);
         setCursor(undefined);
         setOpen(false);
+        onClose?.();
     };
     const wholeImage = region?.width === action.width && region.height === action.height;
     const confirm = async () => {
@@ -104,7 +155,7 @@ export function CreativeSceneSelectionPanel({
         setConfirming(true);
         setError("");
         try {
-            await onConfirm(runId, {
+            await onConfirm({
                 baselineAssetId: action.baselineAssetId,
                 region,
                 ...(brush ? { brush: surface === "textureOnly" ? { ...brush, textureOnly: "weave-v3" as const } : surface === "colorOnly" ? { ...brush, colorOnly: true as const } : brush } : {}),
@@ -131,27 +182,29 @@ export function CreativeSceneSelectionPanel({
         ) : null;
     return (
         <>
-            <div data-testid="creative-scene-selection-preview" className="mt-3 w-full min-w-0 space-y-3">
-                <button
-                    type="button"
-                    aria-label="放大图片并选择修改位置"
-                    disabled={confirming}
-                    onClick={show}
-                    className="relative block max-w-full cursor-zoom-in overflow-hidden rounded-md ring-1 ring-border hover:ring-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
-                    style={{ width: Math.min(action.width, 520) }}
-                >
-                    <img src={imagePreviewUrl(action.url, 960)} alt="待修改的原图" width={action.width} height={action.height} className="block h-auto w-full" onError={() => setError("原图暂时无法读取，请刷新后重试。")} />
-                    {overlay}
-                </button>
-                <Button disabled={confirming} onClick={show}>
-                    选择修改位置
-                </Button>
-                {!open && error ? (
-                    <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
-                        {error}
-                    </p>
-                ) : null}
-            </div>
+            {!onClose && (
+                <div data-testid="creative-scene-selection-preview" className="mt-3 w-full min-w-0 space-y-3">
+                    <button
+                        type="button"
+                        aria-label="放大图片并选择修改位置"
+                        disabled={confirming}
+                        onClick={show}
+                        className="relative block max-w-full cursor-zoom-in overflow-hidden rounded-md ring-1 ring-border hover:ring-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
+                        style={{ width: Math.min(action.width, 520) }}
+                    >
+                        <img src={imagePreviewUrl(action.url, 960)} alt="待修改的原图" width={action.width} height={action.height} className="block h-auto w-full" onError={() => setError("原图暂时无法读取，请刷新后重试。")} />
+                        {overlay}
+                    </button>
+                    <Button disabled={confirming} onClick={show}>
+                        选择修改位置
+                    </Button>
+                    {!open && error ? (
+                        <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
+                            {error}
+                        </p>
+                    ) : null}
+                </div>
+            )}
             <Modal
                 title="选择修改位置"
                 open={open}
@@ -287,7 +340,7 @@ export function CreativeSceneSelectionPanel({
                     ) : null}
                     <div className="flex flex-wrap gap-2">
                         <Button type="primary" loading={confirming} disabled={!loaded || !region || wholeImage || invalidBrush || empty || !!draft || confirming} onClick={() => void confirm()}>
-                            确认修改位置
+                            {onClose ? "保存选区" : "确认修改位置"}
                         </Button>
                         <Button
                             disabled={confirming}
