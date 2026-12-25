@@ -267,7 +267,7 @@ export function CreativeComposer({
                 )}
                 onClick={compact ? onExpand : undefined}
             >
-                {selectedSkill || otherAttachments.length ? (
+                {stylePicker || selectedSkill || otherAttachments.length ? (
                     <div className={cn("gap-2 overflow-hidden px-2 pb-1 pt-1", compact ? "hidden" : "flex")}>
                         {selectedSkill ? (
                             <span className="flex h-9 max-w-60 shrink-0 items-center gap-2 rounded-lg border border-[#d6dee8] bg-[#f1f4f8] px-2.5 text-xs font-medium text-[#344152] shadow-[0_2px_8px_rgba(38,49,65,0.07)] dark:border-[#3b4653] dark:bg-[#252b33] dark:text-[#edf1f5] dark:shadow-black/20">

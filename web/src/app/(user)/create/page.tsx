@@ -209,7 +209,6 @@ export default function CreatePage() {
     };
 
     const activeStyle = selectedSkillId === "ecommerce-image" && style && owner === style.owner && style.conversation === agent.conversationId ? style : undefined;
-    const maskEnabled = selectedSkillId === "ecommerce-image" && strictMask;
     const submit = async () => {
         if (!prompt.trim()) {
             message.warning("请先描述你的创作需求");
@@ -231,21 +230,21 @@ export default function CreatePage() {
             return;
         }
         const maskIntent = strictMaskIntent(prompt);
-        if ((maskEnabled || maskIntent) && selectedModels.length > 1) {
+        if ((strictMask || maskIntent) && selectedModels.length > 1) {
             message.warning("严格蒙版仅支持单个生图模型，请减少所选模型后再发送。");
             return;
         }
-        if (maskEnabled && maskIntent === false) {
+        if (strictMask && maskIntent === false) {
             message.warning("提示词已取消严格蒙版，请关闭严格蒙版或修改提示词后再发送。");
             return;
         }
         const revision = ++promptRevisionRef.current;
         try {
-            if (room && (agent.selectedAssetIds.length !== 2 || agent.selectedAssetIds[1] !== room || selectedSkillId !== "ecommerce-image")) {
+            if (room && (agent.selectedAssetIds.length !== 2 || agent.selectedAssetIds[1] !== room)) {
                 message.warning("房间引用已变化，请取消套用后重新选择");
                 return;
             }
-            const requestText = styledRequest(maskEnabled ? `${prompt}\n严格保护选区外像素，保持原尺寸。` : prompt, activeStyle?.values);
+            const requestText = styledRequest(strictMask ? `${prompt}\n严格保护选区外像素，保持原尺寸。` : prompt, activeStyle?.values);
             const preferences = { ...generationPreferences, mode: "image" as const, ...(count !== undefined ? { image: { ...generationPreferences.image, count } } : {}) };
             const assetIds = agent.selectedAssets.filter((asset) => asset.type === "image").map((asset) => asset.id);
             if (
@@ -382,6 +381,10 @@ export default function CreatePage() {
     };
 
     const selectSkill = (skill: AgentSkillSummary) => {
+        if (room && skill.id !== "ecommerce-image") {
+            message.warning("请先取消套用房间，再选择其他 Skill");
+            return;
+        }
         promptRevisionRef.current += 1;
         setStyle(undefined);
         setStrictMask(false);
@@ -449,7 +452,6 @@ export default function CreatePage() {
         if (!agent.selectedAssetIds.includes(id) && !toggleReferencedAsset(id)) return;
         setStyle(undefined);
         setStrictMask(false);
-        setSelectedSkillId("ecommerce-image");
         updatePrompt(`@图片1 以这张图为基准，只调整摄影机位至${view}。保持商品结构、开合状态、房间、软装和光线不变。`);
         window.requestAnimationFrame(() => inputRef.current?.focus());
     };
@@ -532,7 +534,7 @@ export default function CreatePage() {
             skillsLoading={skillsLoading}
             selectedSkill={selectedSkill}
             stylePicker={
-                selectedSkill?.id === "ecommerce-image" && owner ? (
+                owner && (!selectedSkillId || selectedSkillId === "ecommerce-image") ? (
                     <>
                         <EcommerceTools
                             key={`tools:${owner}:${agent.conversationId}`}
@@ -549,7 +551,9 @@ export default function CreatePage() {
                         <Button size="small" type={strictMask ? "primary" : "default"} aria-pressed={strictMask} title="发送后框选修改区域，保留原图尺寸和框外像素" onClick={() => setStrictMask(!strictMask)}>
                             严格蒙版
                         </Button>
-                        <EcommerceStylePicker key={`${owner}:${agent.conversationId}`} prompt={prompt} selected={activeStyle} onChange={(choice) => setStyle(choice ? { ...choice, owner, conversation: agent.conversationId } : undefined)} />
+                        {selectedSkillId === "ecommerce-image" && (
+                            <EcommerceStylePicker key={`${owner}:${agent.conversationId}`} prompt={prompt} selected={activeStyle} onChange={(choice) => setStyle(choice ? { ...choice, owner, conversation: agent.conversationId } : undefined)} />
+                        )}
                     </>
                 ) : null
             }
@@ -756,7 +760,7 @@ export default function CreatePage() {
                                 onResumeImageProcessing={agent.resumeImageProcessing}
                                 onEnhancementComplete={agent.refreshAssets}
                                 selectedAssetIds={selectedImageAssetIds}
-                                onShot={skills.some((skill) => skill.id === "ecommerce-image") ? prepareShot : undefined}
+                                onShot={prepareShot}
                                 onToggleAsset={toggleReferencedAsset}
                                 hasOlder={agent.hasOlderMessages}
                                 olderLoading={agent.olderMessagesLoading}

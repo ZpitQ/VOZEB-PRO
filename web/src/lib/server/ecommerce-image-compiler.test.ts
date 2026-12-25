@@ -44,11 +44,15 @@ describe("ecommerce image compiler", () => {
     it.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("sends visual direction rather than internal skill routing to %s", (model) => {
         const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
         const edit = plan();
+        const unselected = compileEcommerceImageRequest(edit, profile).prompt;
+        expect(unselected).toContain("忠实呈现商品材质");
+        expect(unselected).not.toMatch(/Codex CLI|device-mockup|VOZEB PRO/);
+        expect(compileEcommerceImageRequest(localEditPlan(), profile).prompt).not.toContain("忠实呈现商品材质");
         edit.selectedSkills = [{ ...ECOMMERCE_IMAGE_SKILL, workspaces: ["image"], keywords: [], plannerSummary: "电商生图" }];
         edit.canvas = { mode: "ratio", size: { width: 2, height: 3 }, source: "user_text", allowReframe: true };
         const prompt = compileEcommerceImageRequest(edit, profile).prompt;
         expect(prompt).not.toMatch(/Codex CLI|device-mockup|VOZEB PRO|（ratio）/);
-        expect(prompt).toContain("商业摄影");
+        expect(prompt.match(/忠实呈现商品材质/g)).toHaveLength(1);
         edit.selectedSkills[0].instructions = "使用蓝色剪纸风格";
         expect(compileEcommerceImageRequest(edit, profile).prompt).toContain("使用蓝色剪纸风格");
     });

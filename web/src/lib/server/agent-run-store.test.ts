@@ -260,6 +260,29 @@ describe("ecommerce result continuity store", () => {
 describe("explicit saved native and published enhancement baselines", () => {
     beforeEach(() => vi.clearAllMocks());
 
+    it("continues a single verified text-to-image result without selecting a Skill", async () => {
+        const history = generatedImageHistory();
+        history.run.generationPreferences = { mode: "image" };
+        bindGeneratedImageHistory(history);
+        await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toMatchObject({ id: history.native.id, metadata: { ecommerceContinuity: { sceneRootAssetId: history.native.id } } });
+    });
+    it("does not fall back to a previous product after the latest independent image is deleted", async () => {
+        const history = generatedImageHistory();
+        history.run.generationPreferences = { mode: "image" };
+        history.native.status = "deleted";
+        const previous = { ...chatRun(), id: "old", createdAt: 0, status: "completed", assetIds: ["old-result"], ecommerceSnapshot: passedSnapshot() };
+        mocks.queryStoredGenerationTasks.mockResolvedValue([previous, history.run]);
+        mocks.getCreativeAssetsByIds.mockResolvedValue([history.native, productAsset("product"), { ...productAsset("old-result"), sourceRunId: "old", parentAssetId: "product" }]);
+        await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toBeNull();
+    });
+    it("requires a choice between multiple native results", async () => {
+        const history = generatedImageHistory();
+        history.run.generationPreferences = { mode: "image" };
+        history.run.assetIds.push("second");
+        bindGeneratedImageHistory(history);
+        await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toBeNull();
+        await expect(selectCurrentSceneBaseline("conversation", history.native.id, "user")).resolves.toMatchObject({ id: history.native.id });
+    });
     it("uses an explicitly selected saved ordinary native result as its own scene root without promoting it implicitly", async () => {
         const history = generatedImageHistory();
         bindGeneratedImageHistory(history);

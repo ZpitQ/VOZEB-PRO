@@ -1,3 +1,4 @@
+import { seriesPrompt } from "@/lib/ecommerce-tools";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     createAgentRun: vi.fn(),
     getAgentRunByClientRequestId: vi.fn(),
     listAgentRuns: vi.fn(),
+    selectCurrentSceneBaseline: vi.fn(),
 }));
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: mocks.after }));
@@ -19,7 +21,7 @@ vi.mock("@/lib/auth/store", () => ({ getAuthSettings: mocks.getAuthSettings }));
 vi.mock("@/lib/server/security", () => ({ checkRateLimit: mocks.checkRateLimit }));
 vi.mock("@/lib/server/generation-task-store", () => ({ withGenerationConcurrencyLimit: mocks.withGenerationConcurrencyLimit }));
 vi.mock("@/lib/server/generation-task-recovery-service", () => ({ runGenerationTaskRecoveryBatch: mocks.runGenerationTaskRecoveryBatch }));
-vi.mock("@/lib/server/agent-run-store", () => ({ createAgentRun: mocks.createAgentRun, getAgentRunByClientRequestId: mocks.getAgentRunByClientRequestId, listAgentRuns: mocks.listAgentRuns }));
+vi.mock("@/lib/server/agent-run-store", () => ({ selectCurrentSceneBaseline: mocks.selectCurrentSceneBaseline, createAgentRun: mocks.createAgentRun, getAgentRunByClientRequestId: mocks.getAgentRunByClientRequestId, listAgentRuns: mocks.listAgentRuns }));
 vi.mock("@/lib/server/internal-origin", () => ({ resolveInternalOrigin: vi.fn(() => "http://localhost") }));
 
 import { GET, maxDuration, POST } from "./route";
@@ -39,6 +41,27 @@ describe("POST /api/agent/runs", () => {
         expect(maxDuration).toBeGreaterThanOrEqual(40 * 60);
     });
 
+    const series = { ...validInput(), clientRequestId: "series-one", conversationId: "conversation", assetIds: ["base"], modelIds: ["model"], preferences: { mode: "image", image: { count: 1 } }, prompt: seriesPrompt("正面平视") };
+    it("accepts a series view without a Skill for the user's valid scene", async () => {
+        mocks.selectCurrentSceneBaseline.mockResolvedValueOnce({ id: "base" });
+        mocks.createAgentRun.mockResolvedValue({ run: { id: "series-run", userId: "user" }, created: true });
+        const response = await POST(request(series));
+        expect(await response.json()).toMatchObject({ data: { run: { id: "series-run" }, created: true } });
+    });
+    it.each([
+        { skillIds: ["other"] },
+        { assetIds: ["base", "more"] },
+        { modelIds: ["a", "b"] },
+        { preferences: { mode: "image", image: { count: 2 } } },
+        { preferences: { mode: "video", image: { count: 1 } } },
+        { prompt: "随意重画" },
+        { assetIds: ["unavailable"] },
+    ])("rejects invalid series input %j before scheduling", async (patch) => {
+        mocks.selectCurrentSceneBaseline.mockImplementation(async (_conversation, id) => (id === "base" ? { id } : null));
+        const response = await POST(request({ ...series, ...patch }));
+        expect(response.status).toBe(400);
+        expect(mocks.createAgentRun).not.toHaveBeenCalled();
+    });
     it("requires authentication", async () => {
         mocks.getCurrentUser.mockResolvedValue(null);
         const response = await POST(request(validInput()));

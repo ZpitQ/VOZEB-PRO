@@ -108,7 +108,6 @@ export function EcommerceSeries({
                     clientRequestId: `${q.id}-${q.index}`,
                     publicPrompt: prompt.slice(1),
                     assetIds: [q.base],
-                    skillIds: ["ecommerce-image"],
                     modelIds: [q.model],
                     preferences: { mode: "image", image: { count: 1, size: q.size, quality: q.quality } },
                 });

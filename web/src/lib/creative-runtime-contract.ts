@@ -163,8 +163,7 @@ export function normalizeCreativeRunRequest(value: unknown): CreativeRunRequest 
     if (projectId || snapshot !== undefined) throw new CreativeRuntimeInputError("普通对话不接受项目或快照");
 
     const roomAssetId = optionalText(input.roomAssetId, MAX_ID);
-    if (roomAssetId && (!conversationId || skillIds.length !== 1 || skillIds[0] !== "ecommerce-image" || preferences?.mode !== "image" || assetIds.length !== 2 || assetIds[1] !== roomAssetId))
-        throw new CreativeRuntimeInputError("请重新选择一个新商品和一个房间");
+    if (roomAssetId && (!conversationId || skillIds.some((id) => id !== "ecommerce-image") || preferences?.mode !== "image" || assetIds.length !== 2 || assetIds[1] !== roomAssetId)) throw new CreativeRuntimeInputError("请重新选择一个新商品和一个房间");
     return {
         ...(roomAssetId ? { roomAssetId } : {}),
         clientRequestId,

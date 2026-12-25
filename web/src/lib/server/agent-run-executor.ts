@@ -181,7 +181,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         const directModelSelection = Boolean(claimed.requestedModelIds?.length && claimed.surface !== "chat");
         const frozenReference = claimed.ecommerceSnapshot?.referenceCheckpoint;
         const referenceContinuation = frozenReference?.version === "ecommerce-reference-checkpoint.v1" && ["consumed", "analyzing", "resolved"].includes(frozenReference.state) ? structuredClone(frozenReference) : undefined;
-        const independentCreation = !referenceContinuation && claimed.surface === "chat" && !claimed.referencedAssetIds.length && claimed.selectedSkillIds?.includes("ecommerce-image") && isIndependentEcommerceCreation(claimed.prompt);
+        const independentCreation = !referenceContinuation && claimed.surface === "chat" && !claimed.referencedAssetIds.length && claimed.generationPreferences?.mode === "image" && isIndependentEcommerceCreation(claimed.prompt);
         const usesMemoryCandidates = !independentCreation && !directModelSelection && claimed.surface === "chat" && claimed.referencedAssetIds.length === 0;
         const [settings, loadedExplicitAssets, conversationContext, memoryAssets] = await Promise.all([
             getAuthSettings(),

@@ -94,10 +94,9 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
                     ? "ecommerce-nano-banana-2.v2"
                     : "ecommerce-nano-banana-2.v1";
     const canvas = plan.canvas ? { ...plan.canvas, size: { ...plan.canvas.size } } : undefined;
-    // The stock skill includes planner routing and CLI instructions. Keep custom skill text intact.
-    const directions = plan.selectedSkills?.map((skill) =>
-        skill.id === ECOMMERCE_IMAGE_SKILL.id && skill.instructions === ECOMMERCE_IMAGE_SKILL.instructions ? "按本轮用途制作商业摄影成片。忠实呈现商品材质、轮廓、品牌标识与包装文字，仅改变用户指定的属性。" : skill.instructions,
-    );
+    // Product photography belongs to the task, not to the stock Skill's planning instructions.
+    const directions = (plan.selectedSkills ?? []).filter((skill) => skill.id !== ECOMMERCE_IMAGE_SKILL.id || skill.instructions !== ECOMMERCE_IMAGE_SKILL.instructions).map((skill) => skill.instructions);
+    if (plan.operation === "product_to_scene" && !directions.length) directions.push("按本轮用途制作商业摄影成片。忠实呈现商品材质、轮廓、品牌标识与包装文字，仅改变用户指定的属性。");
     const prompt = [
         profile.compilerFamily === "openai-image-2.5" ? compileOpenAiPrompt(plan, referenceRoles) : compileNanoBananaPrompt(plan, referenceRoles),
         ...newScenePhotography(plan),
@@ -105,7 +104,7 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
             ? ["选区只限定可编辑范围，不是重新构图的画框。沿用原图跨边界的轮廓交点、杆件中心线、接头与前后遮挡，框内外连续对齐。仅改色或换表面材质时，保持原轮廓、尺寸、位置和连接件不动。"]
             : []),
         ...compilePhotography(plan, profile.compilerFamily === "nano-banana-2"),
-        ...(directions?.length ? [`在上述参考用途和保护范围内完成以下视觉要求：\n${directions.join("\n\n")}`] : []),
+        ...(directions.length ? [`在上述参考用途和保护范围内完成以下视觉要求：\n${directions.join("\n\n")}`] : []),
         ...(plan.preserve.sourceFraming === "visible_extent" ? ["取景保护：保留原照片已可见的商品范围、拍摄角度与边缘截断，不得补全画面外的商品结构，不得新增或删除可见部件，不得拉伸或再次裁切商品。"] : []),
         ...(canvas
             ? [

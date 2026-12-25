@@ -131,8 +131,12 @@ export function seriesQuote(conversationId: string, baseline: string, model: str
 export function seriesStatus(conversationId: string, seriesRequest: string) {
     return request<Pick<CreativeAgentRun, "id" | "status"> | null>(`/api/agent/runs?${new URLSearchParams({ conversationId, seriesRequest })}`, { cache: "no-store" });
 }
-export function createCreativeAgentRun(input: CreativeRunRequest) {
-    return request<{ run: CreativeAgentRun; conversation?: CreativeConversation; created: boolean }>("/api/agent/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+export function createCreativeAgentRun({ skillIds, ...input }: CreativeRunRequest) {
+    return request<{ run: CreativeAgentRun; conversation?: CreativeConversation; created: boolean }>("/api/agent/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(skillIds.length ? { ...input, skillIds } : input),
+    });
 }
 
 export type CreativeSceneSelection = { brush?: SceneBrush; baselineAssetId: string; region: { x: number; y: number; width: number; height: number } };

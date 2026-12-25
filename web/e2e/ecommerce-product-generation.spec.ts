@@ -559,8 +559,6 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
             await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true", { timeout: 45_000 });
             const source = await deterministicScene(golden.source!);
             await page.locator('input[type="file"][multiple]').setInputFiles({ name: `${golden.caseId}.png`, mimeType: "image/png", buffer: source });
-            await page.getByRole("button", { name: "选择创作 Skill" }).click();
-            await page.getByText("电商生图", { exact: true }).last().click();
             const mask = page.getByRole("button", { name: "严格蒙版", exact: true });
             await mask.click();
             await expect(mask).toHaveAttribute("aria-pressed", "true");
@@ -624,6 +622,8 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
             await expectProductResult(page);
             const edits = (await protocolFixtureState(request)).requests.filter((item) => item.method === "POST" && item.path.endsWith("/images/edits"));
             expect(edits).toMatchObject([{ hasMask: true }]);
+            // Finish this run's optional review before the next case resets the shared protocol recorder.
+            await expectAdminTrace(request, created.runId, "passed");
         });
 
     test(`${golden.caseId}:修改场景直接整图生成且不要求选区`, async ({ page, request }) => {
@@ -1829,8 +1829,6 @@ async function conversationAssets(request: APIRequestContext, conversationId: st
 
 test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page }) => {
     await page.goto("/create");
-    await page.getByRole("button", { name: "选择创作 Skill" }).click();
-    await page.getByText("电商生图", { exact: true }).last().click();
     const runs: string[] = [];
     page.on("request", (r) => {
         if (r.method() === "POST" && r.url().endsWith("/api/agent/runs")) runs.push(r.url());
@@ -1864,6 +1862,7 @@ test("m5:系列图提交首项后取消剩余项，失效房间不允许复用",
     await modal.getByText("确认生成").click();
     const req = await first;
     expect(req.postDataJSON().assetIds).toEqual([run.assetIds[0]]);
+    expect(req.postDataJSON()).not.toHaveProperty("skillIds");
     await page.getByText("取消未开始项").click();
     await expect(page.getByText("核对并继续")).toHaveCount(0);
     const response = await req.response();
@@ -1876,7 +1875,7 @@ test("m5:系列图提交首项后取消剩余项，失效房间不允许复用",
 
 test("m5:房间套用接受纯图片标签但不覆盖正文", async ({ page, request }) => {
     const created = await submitProductScene(page, cases[0]);
-    await waitForRun(request, created.runId, "completed");
+    const original = await waitForRun(request, created.runId, "completed");
     await expectProductResult(page);
     await page.getByRole("button", { name: "更多本轮创作操作" }).last().click();
     await page.getByText("保存房间", { exact: true }).click();
@@ -1884,8 +1883,6 @@ test("m5:房间套用接受纯图片标签但不覆盖正文", async ({ page, re
     await modal.getByLabel("记录名称").fill("测试房间");
     await modal.getByText("保存记录").click();
     await expect(modal).not.toBeVisible();
-    await page.getByRole("button", { name: "选择创作 Skill" }).click();
-    await page.getByText("电商生图", { exact: true }).last().click();
     await page.getByRole("button", { name: "引用当前对话资产" }).click();
     await page.getByRole("button", { name: `选择${cases[0].productFileName}` }).click();
     const editor = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
@@ -1900,4 +1897,14 @@ test("m5:房间套用接受纯图片标签但不覆盖正文", async ({ page, re
     await modal.getByText("电商房间基准").click();
     await modal.getByText("套用房间").click();
     await expect(editor).toHaveValue(/把@图片1的新商品放入@图片2的房间/);
+    const sent = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/agent/runs");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const response = await sent;
+    expect(response.ok(), await response.text()).toBe(true);
+    const { run } = (await response.json()).data;
+    pausedRunForCleanup = { runId: run.id, conversationId: run.conversationId };
+    const input = response.request().postDataJSON();
+    expect(input).not.toHaveProperty("skillIds");
+    expect(input.assetIds).toEqual([expect.any(String), input.roomAssetId]);
+    expect(input.roomAssetId).toBe(original.assetIds[0]);
 });

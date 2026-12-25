@@ -253,23 +253,16 @@ export async function selectCurrentSceneBaseline(conversationId: string, explici
     if (!ids.length) return null;
     const byId = new Map((await getCreativeAssetsByIds(ids, userId)).map((asset) => [asset.id, asset]));
     for (const run of runs) {
+        // An independent brief starts a new lineage. Never substitute a sibling or an older product.
+        if (run.generationPreferences?.mode === "image" && !run.ecommerceSnapshot && !run.ecommerceGenerations && !run.referencedAssetIds.length && run.assetIds.length) {
+            if (run.assetIds.length !== 1) return null;
+            const asset = byId.get(run.assetIds[0]);
+            if (!asset || asset.sourceRunId !== run.id || asset.userId !== userId || asset.conversationId !== conversationId || asset.type !== "image" || asset.status !== "ready") return null;
+            return (await savedNativeResult(asset, run)) ? baselineWithEvidence(asset, run, asset.id) : null;
+        }
         for (const id of [...run.assetIds].reverse()) {
             const asset = byId.get(id);
             const baselineRun = asset && ecommerceBaselineRun(run, asset);
-            // A completed text-to-image brief starts its own lineage, not the previous product's.
-            if (
-                asset &&
-                !run.ecommerceSnapshot &&
-                !run.ecommerceGenerations &&
-                run.selectedSkillIds?.includes("ecommerce-image") &&
-                !run.referencedAssetIds.length &&
-                asset.sourceRunId === run.id &&
-                asset.userId === userId &&
-                asset.conversationId === conversationId &&
-                asset.type === "image" &&
-                asset.status === "ready"
-            )
-                return (await savedNativeResult(asset, run)) ? baselineWithEvidence(asset, run, asset.id) : null;
             if (
                 baselineRun &&
                 validBaselineQuality(baselineRun) &&

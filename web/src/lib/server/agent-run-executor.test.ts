@@ -2552,11 +2552,16 @@ describe("executeAgentRun backend settings", () => {
         });
     });
 
-    it("does not attach an old candidate when the text model plans a new subject", async () => {
-        mocks.run = runFixture({ surface: "chat", prompt: "新建一个完全独立的海边产品主视觉" });
+    it.each([
+        { prompt: "新建一个完全独立的海边产品主视觉", generationPreferences: undefined, settings: generationSettings("image-default", "image-default-channel"), model: "image-default" },
+        { prompt: "新建一张以陶瓷台灯为主体的白底图", generationPreferences: { mode: "image" as const }, settings: ecommerceSettings(), model: "image-model" },
+    ])("starts a fresh brief without importing the prior product: $prompt", async ({ prompt, generationPreferences, settings, model }) => {
+        mocks.run = runFixture({ surface: "chat", prompt, generationPreferences });
         mocks.listRecentCreativeMediaAssets.mockResolvedValue([creativeImageAsset("asset-old", "旧角色", "https://cdn.example.com/old.png")]);
-        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel"));
-        const plan = { ...generationPlan("image-default"), deliverables: [{ ...generationPlan("image-default").deliverables[0], assetIds: [] }] };
+        mocks.selectCurrentSceneBaseline.mockResolvedValue(creativeImageAsset("old-scene", "旧场景", ""));
+        mocks.getAuthSettings.mockResolvedValue(settings);
+        const basePlan = generationPlan(model);
+        const plan = { ...basePlan, deliverables: [{ ...basePlan.deliverables[0], assetIds: [] }] };
         mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(plan) }] });
             if (init?.method === "POST" && url.endsWith("/api/image-tasks")) return Response.json({ task: { id: "child-new-subject" } });
@@ -2567,6 +2572,8 @@ describe("executeAgentRun backend settings", () => {
         await executeAndReview(mocks.run, "http://localhost", "session=test");
 
         const createBody = JSON.parse(String(mocks.fetchInternalApi.mock.calls.find(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"))?.[1]?.body));
+        expect(mocks.run?.status).toBe("completed");
+        expect(mocks.run?.ecommerceSnapshot).toBeUndefined();
         expect(createBody.references).toEqual([]);
         expect(mocks.run?.tasks[0].referenceAssetId).toBeUndefined();
     });
