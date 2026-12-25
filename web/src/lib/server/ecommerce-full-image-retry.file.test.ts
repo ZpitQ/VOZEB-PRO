@@ -49,7 +49,7 @@ describe("historical full-image retry through the File parent and child lock", (
         const [asset] = await runtime.registerCreativeAssets([
             { userId, conversationId: conversation.id, ordinal: 0, type: "image", title: "original.png", sourceRunId: "upload", serverUrl: "/api/reference-assets/original.png", width: 64, height: 48, metadata: {} },
         ]);
-        const { run } = await runs.createAgentRun(userId, { conversationId: conversation.id, surface: "chat", clientRequestId: randomUUID(), prompt: "移除左侧花瓶，其他保持不变", assetIds: [asset.id], skillIds: [], modelIds: [] });
+        const { run } = await runs.createAgentRun(userId, { conversationId: conversation.id, surface: "chat", clientRequestId: randomUUID(), prompt: "移除左侧花瓶，其他保持不变", assetIds: [asset.id], modelIds: [] });
         const { buildEcommercePlanningInput } = await import("./ecommerce-generation-snapshot");
         const { createEcommerceReferenceCheckpoint } = await import("./ecommerce-reference-recovery");
         const checkpoint = createEcommerceReferenceCheckpoint(run, buildEcommercePlanningInput(run, [asset], { summary: "", recentMessages: [] }), [asset]);

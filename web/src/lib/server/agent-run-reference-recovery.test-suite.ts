@@ -316,7 +316,7 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
         }
 
         async function startRun(conversationId: string, assetIds: string[], prompt: string, beforePrepare: (run: AgentRun) => Promise<void> = async () => {}) {
-            const { run } = await runs.createAgentRun(userId, { clientRequestId: "reference-recovery-original-run", conversationId, surface: "chat", prompt, assetIds, skillIds: [], modelIds: [], preferences: { mode: "image" } });
+            const { run } = await runs.createAgentRun(userId, { clientRequestId: "reference-recovery-original-run", conversationId, surface: "chat", prompt, assetIds, modelIds: [], preferences: { mode: "image" } });
             await beforePrepare(run);
             await scheduler.scheduleGenerationTask("agent", run.id, { executionPhase: "created", nextPollAt: Date.now() });
             await claimAndExecute(run.id, "prepare-parent-one");
@@ -704,7 +704,6 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
                         surface: "chat",
                         prompt: "An unrelated original turn",
                         assetIds: [],
-                        skillIds: [],
                         modelIds: [],
                         preferences: { mode: "image" },
                     });

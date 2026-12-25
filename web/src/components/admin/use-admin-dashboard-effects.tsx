@@ -1,6 +1,5 @@
 "use client";
 
-import { localAgentReadiness } from "@/components/admin/admin-generation-settings";
 import type { AdminSectionKey } from "@/components/admin/admin-sections";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
@@ -39,8 +38,6 @@ import type { AdminDashboardState } from "./use-admin-dashboard-state";
 export function useAdminDashboardEffects({ state, data, settingsActions }: { state: AdminDashboardState; data: AdminDashboardDataActions; settingsActions: AdminDashboardSettingsActions }) {
     const {
         initialSection,
-        settings,
-        settingsLoading,
         promptSearch,
         debouncedPromptSearch,
         setDebouncedPromptSearch,
@@ -65,17 +62,9 @@ export function useAdminDashboardEffects({ state, data, settingsActions }: { sta
         setUserPage,
         activeSection,
         setActiveSection,
-        setAgentReadiness,
     } = state;
     const { loadBillingSummary, loadOperationsSummary, loadGenerationAssetStats, loadPrompts, loadGenerationLogs, loadPaymentConfig, loadCdkCodes, loadAnnouncements, loadUsers } = data;
     const {} = settingsActions;
-
-    useEffect(() => {
-        if (activeSection !== "skills" || settingsLoading) return;
-        void fetch("/api/admin/agent-readiness", { cache: "no-store" })
-            .then((response) => (response.ok ? response.json() : null))
-            .then((payload) => setAgentReadiness(payload?.data || localAgentReadiness(settings)));
-    }, [activeSection, settingsLoading]);
 
     useEffect(() => {
         const timer = window.setTimeout(() => setDebouncedPromptSearch(promptSearch.trim()), PROMPT_SEARCH_DEBOUNCE_MS);

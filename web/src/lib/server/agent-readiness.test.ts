@@ -17,13 +17,12 @@ describe("buildAgentReadiness", () => {
                     advancedConfig: { modelCapabilities: { t: "text", i: "image", v: "video", a: "audio" } },
                 },
             ],
-            agentSkills: [{ enabled: true, workspaces: ["image", "video"] }],
             generationDefaults: {},
             generationConcurrency: {},
         } as never;
         const result = buildAgentReadiness(settings);
         expect(result.ready).toBe(true);
-        expect(result.skills).toEqual({ image: 1, video: 1 });
+        expect(result).not.toHaveProperty("skills");
     });
 
     it("reports missing or disabled model channels", () => {
@@ -31,7 +30,6 @@ describe("buildAgentReadiness", () => {
             defaultModels: { textModel: "t", imageModel: "", videoModel: "v", audioModel: "a" },
             logicalModels: [],
             systemChannels: [{ id: "one", name: "停用", enabled: false, baseUrl: "https://api.example.com/v1", apiKey: "test", models: ["t", "v", "a"] }],
-            agentSkills: [],
             generationDefaults: {},
             generationConcurrency: {},
         } as never;
@@ -45,7 +43,6 @@ describe("buildAgentReadiness", () => {
             defaultModels: { textModel: "text-v1", imageModel: "", videoModel: "", audioModel: "" },
             logicalModels: [],
             systemChannels: [{ id: "one", name: "主渠道", enabled: true, baseUrl: "https://api.example.com/v1", apiKey: "test", models: ["models/TEXT-V1"] }],
-            agentSkills: [],
             generationDefaults: {},
             generationConcurrency: {},
         } as never;

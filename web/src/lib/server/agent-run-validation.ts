@@ -7,7 +7,6 @@ export type AgentPlan = {
     objective: string;
     audience?: string;
     reply?: string;
-    skillIds?: string[];
     decisions?: Array<{ label: string; value: string; reason: string }>;
     foundation: CreativeFoundation;
     brand?: { summary?: string; colors?: string[]; visualKeywords?: string[] };
@@ -34,7 +33,6 @@ export type AgentPlan = {
 export function validateAgentPlan(value: unknown): asserts value is AgentPlan {
     const plan = value as AgentPlan;
     if (!plan?.objective?.trim() || !Array.isArray(plan.deliverables)) throw new Error("模型返回的创作计划无效");
-    if (plan.skillIds !== undefined && (!Array.isArray(plan.skillIds) || plan.skillIds.some((id) => typeof id !== "string" || !id.trim()))) throw new Error("模型返回的技能选择无效");
     if (plan.intent === "conversation") {
         if (!plan.reply?.trim() || plan.deliverables.length) throw new Error("模型返回的对话结果无效");
         return;
@@ -86,15 +84,15 @@ export function agentTaskCopies(type: AgentPlan["deliverables"][number]["type"],
     return type === "image" || type === "video" ? Math.max(1, Number.isSafeInteger(Number(count)) ? Math.floor(Number(count)) : 1) : 1;
 }
 
-export function resolveAgentTaskCount(type: AgentPlan["deliverables"][number]["type"], planned: unknown, skillDefault: unknown) {
+export function resolveAgentTaskCount(type: AgentPlan["deliverables"][number]["type"], planned: unknown) {
     if (type !== "image" && type !== "video") return 1;
-    const value = Number(planned) || Number(skillDefault) || 1;
+    const value = Number(planned) || 1;
     return Math.max(1, Number.isSafeInteger(value) ? Math.floor(value) : 1);
 }
 
-export function resolveAgentVideoSeconds(type: AgentPlan["deliverables"][number]["type"], planned: unknown, skillDefault: unknown, backendDefault: unknown) {
+export function resolveAgentVideoSeconds(type: AgentPlan["deliverables"][number]["type"], planned: unknown, backendDefault: unknown) {
     if (type !== "video") return undefined;
-    const value = [planned, skillDefault, backendDefault].map(Number).find((item) => Number.isFinite(item) && item > 0) || 5;
+    const value = [planned, backendDefault].map(Number).find((item) => Number.isFinite(item) && item > 0) || 5;
     return Math.max(1, Math.floor(value));
 }
 

@@ -11,7 +11,6 @@ describe("normalizeCreativeRunRequest", () => {
                 prompt: " @图片1 hello ",
                 publicPrompt: " 图片1 hello ",
                 assetIds: ["a", "a", "b"],
-                skillIds: ["character-design", "character-design"],
                 modelIds: [" image-pro ", "image-pro", "video-pro"],
             }),
         ).toEqual({
@@ -20,7 +19,6 @@ describe("normalizeCreativeRunRequest", () => {
             prompt: "@图片1 hello",
             publicPrompt: "图片1 hello",
             assetIds: ["a", "b"],
-            skillIds: ["character-design"],
             modelIds: ["image-pro", "video-pro"],
         });
     });
@@ -32,7 +30,6 @@ describe("normalizeCreativeRunRequest", () => {
                 surface: "chat",
                 prompt: "生成一条产品视频",
                 assetIds: [],
-                skillIds: [],
                 modelIds: [],
                 preferences: {
                     mode: "video",
@@ -53,7 +50,7 @@ describe("normalizeCreativeRunRequest", () => {
 
     it("keeps all explicitly selected asset IDs instead of silently truncating them", () => {
         const assetIds = Array.from({ length: 24 }, (_, index) => `asset-${index}`);
-        expect(normalizeCreativeRunRequest({ clientRequestId: "req-many-assets", surface: "chat", prompt: "继续使用这些素材", assetIds, skillIds: [], modelIds: [] }).assetIds).toEqual(assetIds);
+        expect(normalizeCreativeRunRequest({ clientRequestId: "req-many-assets", surface: "chat", prompt: "继续使用这些素材", assetIds, modelIds: [] }).assetIds).toEqual(assetIds);
     });
 
     it("normalizes explicit video first and last frame preferences", () => {
@@ -63,7 +60,6 @@ describe("normalizeCreativeRunRequest", () => {
                 surface: "chat",
                 prompt: "让首尾画面自然衔接",
                 assetIds: ["first-image", "last-image"],
-                skillIds: [],
                 modelIds: [],
                 preferences: {
                     mode: "video",
@@ -98,7 +94,6 @@ describe("normalizeCreativeRunRequest", () => {
                 surface: "chat",
                 prompt: "生成视频",
                 assetIds,
-                skillIds: [],
                 modelIds: [],
                 preferences: { mode: "video", video },
             }),

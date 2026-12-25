@@ -9,7 +9,7 @@ description: 当前接口响应事实与管理员敏感配置契约
 
 现有 Next.js Route Handler 按业务返回 JSON，错误通常使用 `{ error: string }` 并配合对应 HTTP 状态码。项目正在渐进统一为 `{ code, data, msg }`，不能一次性改写现有消费者。公共 helper `apiSuccess()`、`apiError()` 和 `apiCompatError()` 分别提供标准成功、标准失败和同时保留旧 `error` 字段的兼容失败响应；新增或修改接口应在契约测试保护下选择对应 helper，并在边界校验身份、权限和外部输入。
 
-`GET /api/auth/session` 使用显式公开 DTO：只返回当前用户公开会话字段、站点展示、注册开关、公开计价与生成默认值、启用逻辑模型，以及指向站内 `/api/ai/system/{channelId}` 的可用渠道摘要。响应禁止包含渠道高级协议、真实上游地址、SMTP、支付密钥、完整 `advancedConfig`、Skill 指令或内部运营策略。
+`GET /api/auth/session` 使用显式公开 DTO：只返回当前用户公开会话字段、站点展示、注册开关、公开计价与生成默认值、启用逻辑模型，以及指向站内 `/api/ai/system/{channelId}` 的可用渠道摘要。响应禁止包含渠道高级协议、真实上游地址、SMTP、支付密钥、完整 `advancedConfig`或内部运营策略。
 
 `POST /api/auth/register` 的公开注册请求必须显式提交 `policyAccepted: true`。服务端不接受客户端提供协议版本，而是在创建用户的同一事务中读取当前站点条款/隐私链接与版本并保存同意时间；未同意时返回 `400`，管理员代建账号不会生成用户同意记录。首次安装管理员仍由一次性安装令牌保护，不属于公开注册协议流程。
 
@@ -37,7 +37,7 @@ description: 当前接口响应事实与管理员敏感配置契约
 
 管理员完成普通登录或可选 TOTP 登录挑战后，后台业务接口统一使用当前 Session、显式职责权限与脱敏审计，不再为支付、用户、系统设置、模型渠道与密钥、对象存储或业务备份逐次要求 `{ currentPassword, totpCode }`。权限注册表包含 13 项职责和 8 个预设；页面入口、可见字段、请求 payload 与 Route Handler 使用同一职责边界。管理员只能授予自身已有的职责，也不能修改或删除职责范围高于自己的管理员。
 
-`GET/PATCH /api/admin/settings` 的返回也按当前职责收敛：没有 `system.manage` 时不下发 SMTP 与数据维护配置，没有 `upstream.manage` 时不下发渠道地址、高级协议、内部 Skill 或成本保护配置；财务计价界面只获得列出模型所需的脱敏渠道摘要。
+`GET/PATCH /api/admin/settings` 的返回也按当前职责收敛：没有 `system.manage` 时不下发 SMTP 与数据维护配置，没有 `upstream.manage` 时不下发渠道地址、高级协议 或成本保护配置；财务计价界面只获得列出模型所需的脱敏渠道摘要。
 
 - `POST /api/admin/backup/export`：要求 `system.manage`，无请求体，返回 `private, no-store` 的脱敏业务备份。
 - `POST /api/admin/backup`：要求 `system.manage`，multipart 只提交 JSON 备份文件；校验后解析和恢复业务数据。

@@ -558,7 +558,7 @@ describe("executeAgentRun backend settings", () => {
             expect(mocks.planEcommerceEdit).toHaveBeenCalledWith(expect.objectContaining({ canvasInput: expect.objectContaining({ baselineSize: { width: 384, height: 216 } }) }), expect.anything(), expect.anything());
         }
     });
-    async function runSelectedScene(options: { prompt?: string; multipleModels?: boolean; unsupportedModel?: boolean; skill?: boolean; skillCount?: number; local?: boolean; complete?: boolean; count?: number }) {
+    async function runSelectedScene(options: { prompt?: string; multipleModels?: boolean; unsupportedModel?: boolean; local?: boolean; complete?: boolean; count?: number }) {
         vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", "internal");
         const source = await sharp({ create: { width: 1200, height: 900, channels: 3, background: "#aaa" } })
             .png()
@@ -572,30 +572,17 @@ describe("executeAgentRun backend settings", () => {
             configured.logicalModels.push(second);
             configured.systemChannels.find((channel) => channel.id === "image-channel")!.models.push(upstreamModel);
         }
-        if (options.skill)
-            configured.agentSkills = [
-                {
-                    id: "audit-image-skill",
-                    name: "Audit style",
-                    description: "Audit selected image style",
-                    instructions: "AUDIT_REQUIRED_STYLE_CYAN_PAPER_CUTOUT",
-                    defaultConfig: { count: options.skillCount ?? 2, quality: "high", size: "1024x768" },
-                    enabled: true,
-                    keywords: [],
-                    workspaces: ["image"],
-                },
-            ];
+        const archivedSettings = { ...configured, agentSkills: [{ id: "ecommerce-image", enabled: true, instructions: "AUDIT_REQUIRED_STYLE_CYAN_PAPER_CUTOUT", defaultConfig: { count: 4 } }] };
         mocks.run = runFixture({
             surface: "chat",
 
             prompt: options.prompt ?? (options.local ? "只加柜面花瓶，保持机位和光照不变" : "把画面改成冬日阳光，其他内容保持不变"),
             requestedModelIds: options.multipleModels ? ["image-model", "image-model-two"] : ["image-model"],
-            selectedSkillIds: options.skill ? ["audit-image-skill"] : [],
             referencedAssetIds: ["asset-scene"],
             generationPreferences: { mode: "image", image: { count: options.count } },
         });
-        mocks.getCreativeAssetsByIds.mockResolvedValue([{ ...creativeImageAsset("asset-scene", "scene.png", ""), serverUrl: "/api/reference-assets/scene.png", sourceRunId: "upload", width: 1200, height: 900 }]);
-        mocks.getAuthSettings.mockResolvedValue(configured);
+        mocks.getCreativeAssetsByIds.mockResolvedValue([{ ...creativeImageAsset("asset-scene", "scene.png", ""), serverUrl: "/api/reference-assets/scene.png", width: 900, height: 900, sourceRunId: "upload" }]);
+        mocks.getAuthSettings.mockResolvedValue(archivedSettings);
         const legacy = ecommerceSceneAnalysis();
         const analysis = {
             ...legacy,
@@ -682,17 +669,6 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run?.status).toBe("completed");
     });
 
-    it.each([
-        { count: undefined, counts: [2, 2], submissions: ["image-model", "image-model", "image-model-two", "image-model-two"] },
-        { count: 2, counts: [1, 1], submissions: ["image-model", "image-model-two"] },
-    ])("distributes the frozen Skill total with UI count $count across selected models", async ({ count, counts, submissions }) => {
-        await runSelectedScene({ multipleModels: true, skill: true, skillCount: 4, count, complete: true });
-        expect(mocks.run?.tasks.map((task) => task.count)).toEqual(counts);
-        const submitted = mocks.fetchInternalApi.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"));
-        expect(submitted.map(([, init]) => JSON.parse(String(init.body)).ecommerceExecution.modelSnapshot.logicalModelId)).toEqual(submissions);
-        expect(mocks.run?.status).toBe("completed");
-    });
-
     it("delivers both the known model and the compatible alias in a multi-model request", async () => {
         await runSelectedScene({ multipleModels: true, unsupportedModel: true, complete: true });
         expect(mocks.run?.tasks.map((task) => [task.model, task.status])).toEqual([
@@ -716,9 +692,9 @@ describe("executeAgentRun backend settings", () => {
         });
     });
 
-    it("retains Skill count and quality when submitting a semantic local scene edit without selection", async () => {
-        await runSelectedScene({ skill: true, local: true });
-        expect(mocks.run?.tasks[0]).toMatchObject({ count: 2, quality: "high", attempts: 1 });
+    it("retains the explicit image count when submitting a semantic local scene edit without selection", async () => {
+        await runSelectedScene({ count: 2, local: true });
+        expect(mocks.run?.tasks[0]).toMatchObject({ count: 2, attempts: 1 });
         const submitted = mocks.fetchInternalApi.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"));
         expect(submitted).toHaveLength(2);
         const body = JSON.parse(String(submitted[0][1]?.body));
@@ -746,12 +722,19 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.analyzeEcommerceReferences).toHaveBeenCalledOnce();
     });
 
-    it("applies selected image Skill instructions and defaults to planning and generation", async () => {
-        await runSelectedScene({ skill: true });
-        expect(mocks.planEcommerceEdit.mock.calls[0][0].planningInput.selectedSkills[0].instructions).toBe("AUDIT_REQUIRED_STYLE_CYAN_PAPER_CUTOUT");
-        const generation = mocks.fetchInternalApi.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks")).map(([, init]) => JSON.parse(String(init.body)));
-        expect(generation).toHaveLength(2);
-        expect(generation[0]).toMatchObject({ config: { quality: "high", size: "1024x768" }, prompt: expect.stringContaining("AUDIT_REQUIRED_STYLE_CYAN_PAPER_CUTOUT") });
+    it("pauses an unplanned legacy selection rather than re-planning or submitting it", async () => {
+        const old = { ...planningRun(), selectedSkillIds: ["old-custom"] };
+        mocks.run = old;
+        await executeAgentRun(old, "http://localhost", "session=test");
+        expect(mocks.run).toMatchObject({ status: "paused", failure: expect.stringContaining("人工核对") });
+        expect(mocks.fetchInternalApi).not.toHaveBeenCalled();
+    });
+    it("does not inject legacy preferences into ecommerce planning or generation", async () => {
+        await runSelectedScene({ prompt: "把画面改成冬日阳光，其他内容保持不变" });
+        expect(mocks.planEcommerceEdit.mock.calls[0][0].planningInput).not.toHaveProperty("selectedSkills");
+        const generation = mocks.fetchInternalApi.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"));
+        expect(generation).toHaveLength(1);
+        expect(JSON.stringify(generation)).not.toContain("AUDIT_REQUIRED_STYLE_CYAN_PAPER_CUTOUT");
     });
 
     beforeEach(() => {
@@ -2025,6 +2008,35 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.events.some((event) => event.type === "run.review.needs_revision")).toBe(true);
     });
 
+    it.each([
+        { second: "unexpected", total: 2, expected: [], refunds: 1 },
+        {
+            second: "image-b",
+            total: 2,
+            refunds: 0,
+            expected: [
+                ["image-a", 1],
+                ["image-b", 1],
+            ],
+        },
+        { second: "image-b", total: 3, expected: [], refunds: 1 },
+    ])("honors the requested image models and total before dispatch: $second / $total", async ({ second, total, expected, refunds }) => {
+        mocks.run = runFixture({ requestedModelIds: ["image-a", "image-b"], generationPreferences: { mode: "image", image: { count: total } }, reviewed: true });
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-a", "one", "image-b", "two"));
+        const plan = generationPlan("image-a");
+        plan.deliverables.push({ ...plan.deliverables[0], id: "other", model: second });
+        mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (url.endsWith("/chat/completions"))
+                return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(plan) }] }, { headers: { "x-vozeb-pro-points-cost": "2", "x-vozeb-pro-points-record-id": "model-plan" } });
+            if (init?.method === "POST" && url.endsWith("/api/image-tasks")) return Response.json({ task: { id: `child-${JSON.parse(String(init.body)).config.model}` } });
+            return Response.json({ task: { status: "success", result: { url: "https://cdn.example.com/planned.png" } } });
+        });
+        await executeAgentRun(mocks.run, "http://localhost", "session=test");
+        expect(mocks.run.tasks.map((task) => [task.model, task.count])).toEqual(expected);
+        expect(mocks.fetchInternalApi.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"))).toHaveLength(expected.length);
+        expect(mocks.refundUserPoints).toHaveBeenCalledTimes(refunds);
+    });
+
     it("plans a chat request before executing every explicitly selected generation model", async () => {
         mocks.run = runFixture({
             surface: "chat",
@@ -2118,8 +2130,8 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run?.status).toBe("completed");
     });
 
-    it("resumes polling an in-flight child task instead of failing the run", async () => {
-        mocks.run = runWithTasks([{ ...imageTask("image-one"), status: "running", attempts: 1, taskId: "child-existing" }]);
+    it.each([{}, { selectedSkillIds: ["old-custom"] }])("resumes polling an in-flight child without resubmission %j", async (archived) => {
+        mocks.run = { ...runWithTasks([{ ...imageTask("image-one"), status: "running", attempts: 1, taskId: "child-existing" }]), ...archived };
         mocks.getAuthSettings.mockResolvedValue(settings("image-model", "image-channel"));
 
         await executeAndReview(mocks.run, "http://localhost", "session=test");
@@ -2407,23 +2419,8 @@ describe("executeAgentRun backend settings", () => {
     });
 
     it("accepts a strict JSON plan and executes the model selected by the Agent", async () => {
-        mocks.run = { ...planningRun(), selectedSkillIds: ["skill-one"] };
-        const nextSettings = generationSettings("image-default", "image-default-channel", "image-creative", "image-creative-channel") as unknown as { agentSkills: Array<Record<string, unknown>> };
-        nextSettings.agentSkills = [
-            {
-                id: "skill-one",
-                name: "商品视觉",
-                description: "商品视觉规划",
-                instructions: "保持商品一致",
-                enabled: true,
-                keywords: ["商品"],
-                workspaces: ["image"],
-                sourceVersion: "1.2.0",
-                sourceCommit: "abcdef",
-                sourceContentHash: "hash",
-            },
-        ];
-        mocks.getAuthSettings.mockResolvedValue(nextSettings as never);
+        mocks.run = planningRun();
+        mocks.getAuthSettings.mockResolvedValue(generationSettings("image-default", "image-default-channel", "image-creative", "image-creative-channel"));
         const plan = generationPlan("image-creative");
         mocks.fetchInternalApi.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/responses")) return new Response("unsupported endpoint", { status: 404 });
@@ -2438,12 +2435,13 @@ describe("executeAgentRun backend settings", () => {
         const planningCall = mocks.fetchInternalApi.mock.calls.find(([url]) => String(url).endsWith("/chat/completions"));
         const planningBody = JSON.parse(String(planningCall?.[1]?.body)) as { messages: Array<{ content: string }> };
         expect(planningBody.messages[0].content).toContain("你是 星河创作 统一创作 Agent");
+        expect(JSON.stringify(planningBody)).not.toMatch(/skill/i);
         const planningInput = JSON.parse(planningBody.messages[1].content) as { availableModels: Array<{ id: string; capability: string }> };
         expect(planningInput.availableModels).toEqual(expect.arrayContaining([expect.objectContaining({ id: "image-default", capability: "image" }), expect.objectContaining({ id: "image-creative", capability: "image" })]));
         expect(mocks.run?.plannerContext).toMatchObject({
             serializedChars: expect.any(Number),
             kept: { modelIds: expect.arrayContaining(["image-default", "image-creative"]) },
-            omitted: { modelIds: [], skillIds: [], assetIds: [], recentMessageSequences: [] },
+            omitted: { modelIds: [], assetIds: [], recentMessageSequences: [] },
         });
         expect(mocks.run?.plannerContext).not.toHaveProperty("maxInputChars");
         expect(mocks.run?.plannerAudit).toMatchObject({
@@ -2456,24 +2454,6 @@ describe("executeAgentRun backend settings", () => {
             elapsedMs: expect.any(Number),
             pointsCost: 1.25,
             pointsRecordId: "points-plan",
-            skills: [
-                {
-                    id: "skill-one",
-                    name: "商品视觉",
-                    description: "商品视觉规划",
-                    plannerSummary: "商品视觉规划",
-                    instructions: "保持商品一致",
-                    enabled: true,
-                    keywords: ["商品"],
-                    workspaces: ["image"],
-                    action: "generate",
-                    requiresReference: false,
-                    defaultConfig: {},
-                    sourceVersion: "1.2.0",
-                    sourceCommit: "abcdef",
-                    sourceContentHash: "hash",
-                },
-            ],
         });
         const createCall = mocks.fetchInternalApi.mock.calls.find(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"));
         const createBody = JSON.parse(String(createCall?.[1]?.body)) as { config: { model: string } };

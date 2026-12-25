@@ -19,15 +19,6 @@ export function AgentPlannerAuditSummary({ task }: { task: AdminGenerationTask }
                 </Tooltip>
             ) : null}
             <AgentPlannerRuntimeSummary task={task} />
-            {audit?.skills.length ? (
-                <div className="flex min-w-0 flex-wrap gap-1">
-                    {audit.skills.map((skill) => (
-                        <Tooltip key={skill.id} title={skillSourceLabel(skill)}>
-                            <Tag className={generationOperationThemeClasses.neutralTag}>{skill.name}</Tag>
-                        </Tooltip>
-                    ))}
-                </div>
-            ) : null}
         </div>
     );
 }
@@ -133,9 +124,4 @@ function operationTimeLabel(value?: number) {
 
 function durationLabel(value: number) {
     return value < 1000 ? `${Math.round(value)}ms` : `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}s`;
-}
-
-function skillSourceLabel(skill: NonNullable<AdminGenerationTask["plannerAudit"]>["skills"][number]) {
-    const source = [skill.sourceVersion ? `版本 ${skill.sourceVersion}` : "", skill.sourceCommit ? `提交 ${skill.sourceCommit}` : "", skill.sourceContentHash ? `内容哈希 ${skill.sourceContentHash}` : ""].filter(Boolean);
-    return source.length ? source.join(" · ") : `Skill ID：${skill.id}`;
 }

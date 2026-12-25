@@ -68,7 +68,6 @@ export const agentPlanTool = {
             objective: { type: "string" },
             audience: { type: "string" },
             reply: { type: "string" },
-            skillIds: { type: "array", items: { type: "string" } },
             decisions: {
                 type: "array",
                 items: {
@@ -178,24 +177,20 @@ export function agentPlanToolForMode(mode?: CreativeGenerationMode) {
 
 export function normalizeTasks(
     plan: AgentPlan,
-    skills: Awaited<ReturnType<typeof getAuthSettings>>["agentSkills"],
     settings: Awaited<ReturnType<typeof getAuthSettings>>,
     requestPrompt: string,
     referencedAssets: CreativeAsset[],
     requestedImageSize?: string,
     generationPreferences?: CreativeGenerationPreferences,
 ): AgentRunTask[] {
-    const defaults = Object.assign({}, ...skills.map((skill) => skill.defaultConfig || {})) as Record<string, unknown>;
-    const skillInstructions = skills
-        .map((skill) => skill.instructions.trim())
-        .filter(Boolean)
-        .join("\n\n");
     const globalDefaults = settings.generationDefaults;
     const assets = new Map(referencedAssets.map((asset) => [asset.id, asset]));
     const referenceAliases = creativeAssetReferenceAliases(
         referencedAssets,
         referencedAssets.map((asset) => asset.id),
     );
+    // A multi-image plan already splits the validated total across models or views.
+    const singleImageTask = plan.deliverables.filter((item) => item.type === "image").length === 1;
     const tasks: AgentRunTask[] = plan.deliverables.map((item, index) => {
         const optimizedPrompt = item.prompt.trim();
         const preferredSize = item.type === "image" ? generationPreferences?.image?.size : item.type === "video" ? generationPreferences?.video?.size : undefined;
@@ -240,12 +235,8 @@ export function normalizeTasks(
             type: item.type,
             model: resolvePlannedModel(settings, item.type, item.model),
             optimizedPrompt,
-            prompt: `${withCreativeFoundation(optimizedPrompt, plan.foundation)}${skillInstructions ? `\n\n执行以下已选 Skill 约束：\n${skillInstructions}` : ""}${textConstraintInstruction(requestPrompt, item.type)}${referenceContext ? `\n\n使用已引用创作资产：${referenceContext}` : ""}`,
-            count: resolveAgentTaskCount(
-                item.type,
-                item.type === "image" ? generationPreferences?.image?.count || item.count : item.type === "video" ? generationPreferences?.video?.count || item.count : item.count,
-                item.type === "video" ? defaults.videoCount || defaults.count : defaults.count,
-            ),
+            prompt: `${withCreativeFoundation(optimizedPrompt, plan.foundation)}${textConstraintInstruction(requestPrompt, item.type)}${referenceContext ? `\n\n使用已引用创作资产：${referenceContext}` : ""}`,
+            count: resolveAgentTaskCount(item.type, item.type === "image" && singleImageTask ? generationPreferences?.image?.count || item.count : item.type === "video" ? generationPreferences?.video?.count || item.count : item.count),
             ratio: resolveAgentTaskRatio({
                 type: item.type,
                 requestPrompt,
@@ -253,17 +244,13 @@ export function normalizeTasks(
                 configuredImageSize: preferredSize,
                 configuredSizeExplicit: preferredSize !== undefined,
                 plannedRatio: item.ratio,
-                defaultSize: textDefault(defaults.size),
                 globalSize: ["image", "video"].includes(item.type) ? globalDefaults.imageSize : undefined,
                 reference: selectedAssets[0]?.type === "image" ? selectedAssets[0] : undefined,
             }),
-            quality:
-                concretePreferredQuality ||
-                concretePlannedQuality ||
-                (!smartQuality ? textDefault(item.type === "video" ? defaults.vquality : defaults.quality) || (item.type === "video" ? globalDefaults.videoQuality : item.type === "image" ? globalDefaults.imageQuality : undefined) : "auto"),
-            seconds: item.type === "video" && generationPreferences?.video?.seconds ? generationPreferences.video.seconds : resolveAgentVideoSeconds(item.type, item.seconds, defaults.videoSeconds, globalDefaults.videoSeconds),
-            voice: item.type === "audio" ? generationPreferences?.audio?.voice || item.voice?.trim() || textDefault(defaults.voice) || globalDefaults.audioVoice : item.voice?.trim() || textDefault(defaults.voice),
-            format: item.type === "audio" ? generationPreferences?.audio?.format || item.format?.trim() || textDefault(defaults.format) || globalDefaults.audioFormat : item.format?.trim() || textDefault(defaults.format),
+            quality: concretePreferredQuality || concretePlannedQuality || (!smartQuality ? (item.type === "video" ? globalDefaults.videoQuality : item.type === "image" ? globalDefaults.imageQuality : undefined) : "auto"),
+            seconds: item.type === "video" && generationPreferences?.video?.seconds ? generationPreferences.video.seconds : resolveAgentVideoSeconds(item.type, item.seconds, globalDefaults.videoSeconds),
+            voice: item.type === "audio" ? generationPreferences?.audio?.voice || item.voice?.trim() || globalDefaults.audioVoice : item.voice?.trim(),
+            format: item.type === "audio" ? generationPreferences?.audio?.format || item.format?.trim() || globalDefaults.audioFormat : item.format?.trim(),
             generateAudio: item.type === "video" ? (generationPreferences?.video?.generateAudio ?? item.generateAudio) : undefined,
             watermark: item.type === "video" ? (generationPreferences?.video?.watermark ?? item.watermark) : undefined,
             speed: item.type === "audio" ? (generationPreferences?.audio?.speed ?? item.speed) : undefined,
@@ -303,7 +290,7 @@ export function directAgentPlan(models: DirectAgentModelOption[], prompt: string
         foundation: {
             complexity: "simple",
             brief: { objective: prompt, ...(assetIds.length ? { referenceStrategy: "使用已引用素材作为生成参考" } : {}) },
-            direction: { summary: "严格执行用户当前描述和所选 Skill 约束" },
+            direction: { summary: "严格执行用户当前描述" },
         },
         deliverables: allocations.map(({ model, count }, index) => ({
             id: `direct-model-task-${index + 1}`,

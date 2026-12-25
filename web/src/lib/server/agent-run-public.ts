@@ -51,7 +51,6 @@ export function publicAgentRun(run: AgentRun) {
         status: run.status,
         prompt: run.publicPrompt || run.prompt,
         referencedAssetIds: run.referencedAssetIds || [],
-        selectedSkillIds: run.selectedSkillIds,
         requestedModelIds: run.requestedModelIds,
         generationPreferences: run.generationPreferences,
         assetIds: blockedEcommerceResult ? [] : run.assetIds || [],
@@ -94,7 +93,7 @@ function publicCanvasFailureMessage(check: Pick<EcommerceQualityCheck, "hardFail
 }
 
 export function publicAgentRunEvent(event: CreativeRunEvent): CreativeRunEvent {
-    if (event.type.startsWith("run.planning.")) return { ...event, data: undefined };
+    if (event.type === "skills.selected" || event.type.startsWith("run.planning.")) return { ...event, data: undefined };
     if (event.type.startsWith("run.review.")) return { ...event, data: undefined };
     if (event.type === "run.cancel.pending") {
         const { pendingTaskIds } = recordValue(event.data);

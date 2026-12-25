@@ -62,6 +62,13 @@ describe("POST /api/agent/runs", () => {
         expect(response.status).toBe(400);
         expect(mocks.createAgentRun).not.toHaveBeenCalled();
     });
+    it.each(["ecommerce-image", "old-custom"])("rejects the retired %s selection before admission", async (id) => {
+        const response = await POST(request({ ...validInput(), skillIds: [id] }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ msg: expect.stringContaining("刷新") });
+        expect(mocks.createAgentRun).not.toHaveBeenCalled();
+        expect(mocks.withGenerationConcurrencyLimit).not.toHaveBeenCalled();
+    });
     it("requires authentication", async () => {
         mocks.getCurrentUser.mockResolvedValue(null);
         const response = await POST(request(validInput()));
@@ -100,7 +107,6 @@ describe("POST /api/agent/runs", () => {
             {
                 ...validInput(),
                 conversationId: undefined,
-                skillIds: [],
                 modelIds: [],
             },
             undefined,

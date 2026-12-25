@@ -21,7 +21,6 @@ export type CreativeAgentRun = {
     surface?: CreativeRunRequest["surface"];
     prompt?: string;
     referencedAssetIds?: string[];
-    selectedSkillIds?: string[];
     requestedModelIds?: string[];
     generationPreferences?: CreativeGenerationPreferences;
     ecommerceQualityStatus?: "passed" | "needs_adjustment" | "needs_review";
@@ -131,11 +130,11 @@ export function seriesQuote(conversationId: string, baseline: string, model: str
 export function seriesStatus(conversationId: string, seriesRequest: string) {
     return request<Pick<CreativeAgentRun, "id" | "status"> | null>(`/api/agent/runs?${new URLSearchParams({ conversationId, seriesRequest })}`, { cache: "no-store" });
 }
-export function createCreativeAgentRun({ skillIds, ...input }: CreativeRunRequest) {
+export function createCreativeAgentRun(input: CreativeRunRequest) {
     return request<{ run: CreativeAgentRun; conversation?: CreativeConversation; created: boolean }>("/api/agent/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(skillIds.length ? { ...input, skillIds } : input),
+        body: JSON.stringify(input),
     });
 }
 
@@ -281,7 +280,6 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
         if (stage === "planning_scene") handlers.onProgress("正在规划场景");
         if (stage === "generating_image") handlers.onProgress("正在生成图片");
     });
-    listen("skills.selected", () => handlers.onProgress("正在挑选更合适的创作方式…"));
     listen("run.planned", ({ data }) => {
         void refreshUserPointsIfSystem("system");
         handlers.onProgress(text(data?.reply) || "方案已确定，正在创建任务");

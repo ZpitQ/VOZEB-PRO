@@ -1,7 +1,4 @@
 import { defaultEcommerceRules } from "@/lib/ecommerce-rules";
-import { ECOMMERCE_IMAGE_SKILL } from "@/lib/server/agent-skills/ecommerce-image";
-import { YANAI_BEAUTY_SKILL } from "@/lib/server/agent-skills/yanai-beauty";
-import { DEFAULT_CREATIVE_SHORTCUT_SKILLS } from "@/lib/server/agent-skills/creative-shortcuts";
 import { EMPTY_ECOMMERCE_MODEL_ROLES } from "@/lib/ecommerce-model-role-config";
 import {
     type UserRole,
@@ -18,7 +15,6 @@ import {
     type LogicalModelBinding,
     type LogicalModel,
     type SystemDefaultModels,
-    type AgentSkill,
     type GenerationConcurrencySettings,
     type GenerationDefaultSettings,
     type GenerationPointMultipliers,
@@ -178,11 +174,6 @@ export const DEFAULT_SETTINGS: AuthSettings = {
     ecommerceVisualQualityCheckEnabled: false,
     ecommerceRules: { ...defaultEcommerceRules },
     ecommerceModelRoles: structuredClone(EMPTY_ECOMMERCE_MODEL_ROLES),
-    agentSkills: [
-        { ...ECOMMERCE_IMAGE_SKILL, keywords: [...ECOMMERCE_IMAGE_SKILL.keywords], workspaces: [...ECOMMERCE_IMAGE_SKILL.workspaces] },
-        { ...YANAI_BEAUTY_SKILL, keywords: [...YANAI_BEAUTY_SKILL.keywords], workspaces: [...YANAI_BEAUTY_SKILL.workspaces] },
-        ...DEFAULT_CREATIVE_SHORTCUT_SKILLS.map((skill) => ({ ...skill, keywords: [...skill.keywords], workspaces: [...skill.workspaces] })),
-    ],
 };
 export const AUTH_DATA_FILE = "auth.json";
 export const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,32}$/;

@@ -33,7 +33,7 @@ describe("ecommerce result continuity store", () => {
 
     it("rejects five actual image assets before creating a run even without a mode hint", async () => {
         mocks.getCreativeAssetsByIds.mockResolvedValue([productAsset("one"), productAsset("two"), productAsset("three"), productAsset("four"), productAsset("five")]);
-        await expect(createAgentRun("user", { surface: "chat", conversationId: "conversation", clientRequestId: "five", prompt: "Create an image", assetIds: ["one", "two", "three", "four", "five"], skillIds: [], modelIds: [] })).rejects.toThrow("4");
+        await expect(createAgentRun("user", { surface: "chat", conversationId: "conversation", clientRequestId: "five", prompt: "Create an image", assetIds: ["one", "two", "three", "four", "five"], modelIds: [] })).rejects.toThrow("4");
         expect(mocks.createCreativeRunBundle).not.toHaveBeenCalled();
     });
 
@@ -1245,7 +1245,6 @@ function frameRunRequest(overrides: { referenceMode?: "first_frame" | "first_las
         surface: "chat" as const,
         prompt: "让首尾画面自然衔接",
         assetIds: overrides.assetIds || ["first-image", "last-image"],
-        skillIds: [],
         modelIds: [],
         preferences: {
             mode: "video" as const,

@@ -109,11 +109,10 @@ describe("validateAgentPlan", () => {
         expect(agentTaskCopies("video", 4)).toBe(4);
     });
 
-    it("uses plan, skill, then a single output", () => {
-        expect(resolveAgentTaskCount("image", 3, 4)).toBe(3);
-        expect(resolveAgentTaskCount("image", undefined, 4)).toBe(4);
-        expect(resolveAgentTaskCount("image", undefined, undefined)).toBe(1);
-        expect(resolveAgentTaskCount("video", 3, 4)).toBe(3);
+    it("uses plan, then a single output", () => {
+        expect(resolveAgentTaskCount("image", 3)).toBe(3);
+        expect(resolveAgentTaskCount("image", undefined)).toBe(1);
+        expect(resolveAgentTaskCount("video", 3)).toBe(3);
     });
 
     it("recognizes child cancellation as a terminal state", () => {
@@ -123,11 +122,10 @@ describe("validateAgentPlan", () => {
     });
 
     it("keeps Agent video duration aligned with the real video task range", () => {
-        expect(resolveAgentVideoSeconds("video", "5", undefined, 10)).toBe(5);
-        expect(resolveAgentVideoSeconds("video", 60, 10, 5)).toBe(60);
-        expect(resolveAgentVideoSeconds("video", undefined, 10, 5)).toBe(10);
-        expect(resolveAgentVideoSeconds("video", undefined, undefined, 6)).toBe(6);
-        expect(resolveAgentVideoSeconds("image", 10, 10, 10)).toBeUndefined();
+        expect(resolveAgentVideoSeconds("video", "5", 10)).toBe(5);
+        expect(resolveAgentVideoSeconds("video", 60, 5)).toBe(60);
+        expect(resolveAgentVideoSeconds("video", undefined, 10)).toBe(10);
+        expect(resolveAgentVideoSeconds("image", 10, 10)).toBeUndefined();
     });
 });
 

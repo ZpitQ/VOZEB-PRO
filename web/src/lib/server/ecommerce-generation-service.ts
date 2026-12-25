@@ -189,7 +189,7 @@ export function createEcommerceProductSceneTask(
     }));
     assertCompiledReferences(references, ecommerceExecution);
     const userPrompt = run.prompt.trim();
-    const preferences = ecommerceImagePreferences(plan, run.generationPreferences?.image);
+    const preferences = ecommerceImagePreferences(run.generationPreferences?.image);
     return {
         id: plan.taskId || "ecommerce-product-scene",
         referenceAssetId: product.id,
@@ -260,7 +260,7 @@ export function createEcommerceLocalEditTask(
     ];
     assertCompiledReferences(references, ecommerceExecution);
     const userPrompt = run.prompt.trim();
-    const preferences = ecommerceImagePreferences(plan, run.generationPreferences?.image);
+    const preferences = ecommerceImagePreferences(run.generationPreferences?.image);
     return {
         id: plan.taskId || "ecommerce-local-edit",
         referenceAssetId: scene.id,
@@ -305,7 +305,7 @@ export function createEcommerceSceneEditTask(
     if (!scene || references[0]?.assetId !== scene.id) throw new Error("整图编辑目标与参考顺序不一致");
     const sceneUrl = references[0].url;
     assertCompiledReferences(references, ecommerceExecution);
-    const preferences = ecommerceImagePreferences(plan, run.generationPreferences?.image);
+    const preferences = ecommerceImagePreferences(run.generationPreferences?.image);
     return {
         id: plan.taskId || "ecommerce-scene-edit",
         referenceAssetId: scene.id,

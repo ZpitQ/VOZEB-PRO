@@ -33,7 +33,7 @@ VOZEB PRO 把统一创作 Agent、素材库和商业运营后台放在同一套 
 
 ## 核心功能
 
-- **统一创作 Agent**：文字问答、图片、视频和音频在同一会话中完成，支持参考素材、首帧/首尾帧、Skill、智能规划、手动逻辑模型、比例/画质/时长/数量、自定义像素、多结果、历史恢复、失败重试、WebP 预览和原件下载。
+- **图片创作**：根据本轮素材展示电商工具，支持智能规划、手动逻辑模型、比例/画质/数量、自定义像素、多结果、历史恢复、失败重试、WebP 预览和原件下载。
 - **作品广场**：作品草稿、版本审核、发布分享、广场检索、作者主页、点赞关注、下架重发和内容治理。
 - **模型与协议**：管理员维护渠道、协议、真实模型、逻辑模型、能力、优先级和默认值，覆盖 OpenAI、Gemini、Seedance 2.0、Stable Diffusion、A1111/Forge 和声明式自定义协议。
 - **持久生成**：独立 Worker 负责图片、视频、音频和 Agent 任务续取，页面关闭或实例切换后继续查询原上游任务，并在生成运维中处理异常任务。
@@ -119,7 +119,7 @@ flowchart TB
 ```mermaid
 flowchart TB
     START["用户输入文字或参考素材"] --> AGENT["统一创作 Agent /create"]
-    AGENT --> CONTROL["选择 Skill、智能规划或逻辑模型"]
+    AGENT --> CONTROL["选择创作工具、智能规划或逻辑模型"]
     CONTROL --> PARAM["设置图片、视频或音频生成偏好"]
     PARAM --> CHECK["能力、素材、参数与积分校验"]
 
@@ -239,7 +239,6 @@ flowchart TB
     UPSTREAM --> CHANNELS["模型渠道<br/>协议、Base URL、API Key 和模型目录"]
     CHANNELS --> LOGICAL["同步逻辑模型、优先级和默认模型"]
     LOGICAL --> VERIFY["在统一 Agent入口发起真实业务请求"]
-    UPSTREAM --> SKILLS["Agent Skills<br/>分类、触发规则、能力约束和启停"]
 
     SYSTEM --> SITE["站点资料<br/>名称、Logo、SEO、首页内容和友情链接"]
     SYSTEM --> SETTINGS["基础设置<br/>注册、SMTP、默认参数、并发和安全"]
@@ -264,7 +263,6 @@ flowchart TB
     ANNOUNCEMENT --> PUBLIC_ANN["用户公告中心"]
     PROMPT --> PUBLIC_PROMPT["用户公共提示词库"]
     LOGICAL --> GENERATION["用户生成任务"]
-    SKILLS --> GENERATION
 ```
 
 </details>

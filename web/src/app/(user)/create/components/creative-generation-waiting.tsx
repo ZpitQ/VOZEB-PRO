@@ -168,7 +168,7 @@ export function creativeGenerationWaitingCopy({
     if (/检查完成|正在整理|创作结果/.test(progress)) return "主人，作品已经生成，我正在整理最后的细节，很快就能交到你手上。";
 
     const activeTask = /正在处理|上游处理中|创作任务|重新生成|正在优化/.test(progress);
-    if (!activeTask && (runStatus === "planning" || /理解需求|匹配创作技能|方案已确定|创建任务/.test(progress))) return planningCopy(mode);
+    if (!activeTask && (runStatus === "planning" || /理解需求|方案已确定|创建任务/.test(progress))) return planningCopy(mode);
 
     const elapsedMinutes = Math.floor(Math.max(0, elapsedSeconds) / 60);
     if (elapsedMinutes === 0) {

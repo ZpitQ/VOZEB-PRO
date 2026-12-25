@@ -1,7 +1,7 @@
 import { normalizeCreativeFoundation, normalizeCreativeReview, type CreativeReview } from "@/lib/creative-agent-contract";
 import type { CreativeGenerationMode } from "@/lib/creative-runtime-contract";
 import type { TextPlanningProtocol } from "./text-planning-runtime";
-import { validateAgentPlan, validateAgentPlanGenerationMode, type AgentPlan } from "./agent-run-validation";
+import { validateAgentPlan, validateAgentPlanGenerationMode, validateAgentPlanRequestedModels, type AgentPlan } from "./agent-run-validation";
 
 export type AgentFunctionCallResult = { arguments: string; protocol?: TextPlanningProtocol; elapsedMs?: number; pointsCost?: number; pointsRemaining?: number; pointsRecordId?: string; transport?: "stream" | "complete"; fallbackReason?: string };
 
@@ -16,7 +16,12 @@ export async function parseValidatedAgentFunctionCall<T>(call: Pick<AgentFunctio
     }
 }
 
-export async function parseAgentPlanCall(call: AgentFunctionCallResult, onInvalid: () => Promise<unknown>, conversationFallback?: { objective: string; reply?: string }, options?: { requiredGenerationMode?: CreativeGenerationMode }): Promise<AgentPlan> {
+export async function parseAgentPlanCall(
+    call: AgentFunctionCallResult,
+    onInvalid: () => Promise<unknown>,
+    conversationFallback?: { objective: string; reply?: string },
+    options?: { requiredGenerationMode?: CreativeGenerationMode; requestedModelIds?: string[]; requestedImageCount?: number },
+): Promise<AgentPlan> {
     try {
         const raw = parsePlanArguments(call.arguments, conversationFallback);
         const conversation = Boolean(conversationFallback) || raw.intent === "conversation";
@@ -36,6 +41,11 @@ export async function parseAgentPlanCall(call: AgentFunctionCallResult, onInvali
         };
         validateAgentPlan(plan);
         validateAgentPlanGenerationMode(plan, options?.requiredGenerationMode);
+        validateAgentPlanRequestedModels(plan, options?.requestedModelIds || []);
+        const images = plan.deliverables.filter((item) => item.type === "image");
+        if (options?.requestedImageCount && images.length > 1 && images.reduce((sum, item) => sum + Number(item.count ?? 1), 0) !== options.requestedImageCount) {
+            throw new Error("模型返回的图片总数与用户选择不一致");
+        }
         return plan;
     } catch (error) {
         await onInvalid();

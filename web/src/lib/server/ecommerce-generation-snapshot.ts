@@ -1,7 +1,6 @@
 import type { CreativeAsset, CreativeConversationContext, CreativeSurface } from "@/lib/creative-runtime-contract";
 import { typedReferenceAliases } from "@/lib/creative-asset-references";
 import type { AgentRun } from "./agent-run-store";
-import type { AgentRunSkillSnapshot } from "./agent-run-audit";
 
 import type { EcommerceEditPlan } from "./ecommerce-edit-plan";
 import type { EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
@@ -42,7 +41,6 @@ export type EcommercePlanningAssetCandidate = {
 };
 
 export type EcommercePlanningInput = {
-    selectedSkills?: AgentRunSkillSnapshot[];
     userRequest: string;
     conversationId: string;
     surface: CreativeSurface;
@@ -182,7 +180,6 @@ export function buildEcommercePlanningInput(
     run: Pick<AgentRun, "prompt" | "conversationId" | "surface" | "referencedAssetIds"> & Partial<Pick<AgentRun, "userId">>,
     assets: CreativeAsset[],
     conversationContext: Pick<CreativeConversationContext, "summary" | "recentMessages">,
-    selectedSkills: AgentRunSkillSnapshot[] = [],
 ): EcommercePlanningInput {
     const assetsById = new Map(assets.filter((asset) => asset.status === "ready" && asset.conversationId === run.conversationId && (!run.userId || asset.userId === run.userId)).map((asset) => [asset.id, asset]));
     const availableAssets = [...assetsById.values()];
@@ -190,7 +187,6 @@ export function buildEcommercePlanningInput(
     const orderedAssets = [...referenceIds.map((id) => assetsById.get(id)!), ...availableAssets.filter((asset) => !referenceIds.includes(asset.id))];
     const referenceAliases = [...typedReferenceAliases(availableAssets, referenceIds)].map(([assetId, alias]) => ({ assetId, alias }));
     return {
-        ...(selectedSkills.length ? { selectedSkills: structuredClone(selectedSkills) } : {}),
         userRequest: run.prompt,
         conversationId: run.conversationId,
         surface: run.surface,

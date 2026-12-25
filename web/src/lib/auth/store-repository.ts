@@ -19,7 +19,6 @@ import {
     type LogicalModelBinding,
     type LogicalModel,
     type SystemDefaultModels,
-    type AgentSkill,
     type GenerationConcurrencySettings,
     type GenerationDefaultSettings,
     type GenerationPointMultipliers,
@@ -96,8 +95,6 @@ import {
     normalizeSettings,
     normalizeLogicalModels,
     deriveLogicalModels,
-    normalizeAgentSkill,
-    normalizeAgentSkills,
     normalizeGenerationDefaults,
     allowedText,
     normalizeEntitlementSettings,
@@ -166,13 +163,14 @@ export async function readAuthDb(): Promise<AuthDatabase> {
 export async function mutateAuthDb<T>(mutator: (db: AuthDatabase) => T | Promise<T>) {
     if (isPostgresDatabaseEnabled()) throw new Error("PostgreSQL auth mutations must use entity repositories");
     const run = mutationQueue.then(async () => {
-        const db = await readAuthDb();
+        const stored = await readJsonDataFile<Partial<AuthDatabase>>(AUTH_DATA_FILE, emptyDb());
+        const db = normalizeDb(stored);
         try {
             const result = await mutator(db);
-            await writeAuthDb(db);
+            await writeAuthDb(db, stored);
             return result;
         } catch (error) {
-            if (error instanceof EmailCodeAttemptError) await writeAuthDb(db);
+            if (error instanceof EmailCodeAttemptError) await writeAuthDb(db, stored);
             throw error;
         }
     });
@@ -183,9 +181,13 @@ export async function mutateAuthDb<T>(mutator: (db: AuthDatabase) => T | Promise
     return run;
 }
 
-export async function writeAuthDb(db: AuthDatabase) {
+export async function writeAuthDb(db: AuthDatabase, previous?: Partial<AuthDatabase>) {
     if (isPostgresDatabaseEnabled()) throw new Error("Full PostgreSQL auth writes are reserved for explicit backup restore");
-    await writeJsonDataFile(AUTH_DATA_FILE, encryptAuthDbSecretsForStorage(db));
+    // Preserve the archive only at the file boundary, including backup restore. Never expose it in runtime settings.
+    const original = (previous ?? (await readJsonDataFile<Partial<AuthDatabase>>(AUTH_DATA_FILE, emptyDb()))).settings;
+    const stored = encryptAuthDbSecretsForStorage(db);
+    if (original && "agentSkills" in original) Object.assign(stored.settings, { agentSkills: original.agentSkills });
+    await writeJsonDataFile(AUTH_DATA_FILE, stored);
 }
 
 /** Full authentication snapshot for the explicit administrator backup transaction only. */
@@ -353,7 +355,6 @@ export function mapPostgresSettings(settingsRow: Record<string, unknown> | undef
         ecommerceVisualQualityCheckEnabled: dbBool(settingsRow?.ecommerce_visual_quality_check_enabled, fallback.ecommerceVisualQualityCheckEnabled),
         ecommerceRules: dbJson(settingsRow?.ecommerce_rules, fallback.ecommerceRules),
         ecommerceModelRoles: dbJson(settingsRow?.ecommerce_model_roles, fallback.ecommerceModelRoles),
-        agentSkills: dbJson(settingsRow?.agent_skills, fallback.agentSkills),
     });
 }
 
@@ -516,9 +517,9 @@ export async function upsertPostgresSettings(db: QueryExecutor, settings: AuthSe
         INSERT INTO app_settings (
             id, site, registration_enabled, email_registration_enabled, free_daily_points_enabled, mail, allow_user_api_config,
             model_point_costs, generation_point_multipliers, generation_cost_control, data_lifecycle, entitlements_enabled, default_plan_id, generation_concurrency, generation_defaults,
-            logical_models, default_models, ecommerce_model_roles, ecommerce_generation_enabled, agent_skills, free_daily_points, ecommerce_visual_quality_check_enabled, ecommerce_rules
+            logical_models, default_models, ecommerce_model_roles, ecommerce_generation_enabled, free_daily_points, ecommerce_visual_quality_check_enabled, ecommerce_rules
         )
-        VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+        VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
         ON CONFLICT (id) DO UPDATE SET
             site = EXCLUDED.site,
             registration_enabled = EXCLUDED.registration_enabled,
@@ -540,7 +541,6 @@ export async function upsertPostgresSettings(db: QueryExecutor, settings: AuthSe
             ecommerce_model_roles = EXCLUDED.ecommerce_model_roles,
             ecommerce_generation_enabled = EXCLUDED.ecommerce_generation_enabled,
             ecommerce_visual_quality_check_enabled = EXCLUDED.ecommerce_visual_quality_check_enabled,
-            agent_skills = EXCLUDED.agent_skills,
             free_daily_points = EXCLUDED.free_daily_points
         `,
         [
@@ -562,7 +562,6 @@ export async function upsertPostgresSettings(db: QueryExecutor, settings: AuthSe
             dbJsonParam(settings.defaultModels),
             dbJsonParam(settings.ecommerceModelRoles),
             settings.ecommerceGenerationEnabled,
-            dbJsonParam(settings.agentSkills),
             settings.freeDailyPoints,
             settings.ecommerceVisualQualityCheckEnabled,
             dbJsonParam(settings.ecommerceRules),

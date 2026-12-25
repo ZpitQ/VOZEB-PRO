@@ -17,16 +17,6 @@ describe("serializePublicSettings", () => {
         settings.allowUserApiConfig = true;
         settings.freeDailyPointsEnabled = true;
         settings.freeDailyPoints = 99;
-        settings.agentSkills = [
-            {
-                id: "secret-skill",
-                name: "内部 Skill",
-                description: "内部说明",
-                instructions: "不得进入公开会话的完整指令",
-                enabled: true,
-                keywords: ["内部"],
-            },
-        ];
         settings.systemChannels = [
             {
                 id: "channel-one",

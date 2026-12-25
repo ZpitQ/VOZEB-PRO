@@ -877,7 +877,6 @@ function expectPublicWhitelist(run: PublicRun) {
             status: string,
             prompt: string,
             referencedAssetIds: array,
-            selectedSkillIds: array,
             requestedModelIds: array,
             generationPreferences: object,
             assetIds: array,
@@ -896,7 +895,7 @@ function expectPublicWhitelist(run: PublicRun) {
         ["id", "conversationId", "inputMessageId", "assistantMessageId", "surface", "status", "prompt", "assetIds", "tasks", "createdAt", "updatedAt"],
     );
     expect(["planning", "running", "paused", "completed", "failed", "cancelled"]).toContain(value.status);
-    for (const key of ["assetIds", "referencedAssetIds", "selectedSkillIds", "requestedModelIds"]) for (const id of (value[key] || []) as unknown[]) expect(id).toEqual(string);
+    for (const key of ["assetIds", "referencedAssetIds", "requestedModelIds"]) for (const id of (value[key] || []) as unknown[]) expect(id).toEqual(string);
     for (const task of value.tasks as unknown[]) {
         const publicTask = expectPublicObject(
             task,

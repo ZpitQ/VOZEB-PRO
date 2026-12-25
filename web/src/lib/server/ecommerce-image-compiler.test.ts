@@ -1,5 +1,4 @@
 import { seriesPrompt } from "@/lib/ecommerce-tools";
-import { ECOMMERCE_IMAGE_SKILL } from "./agent-skills/ecommerce-image";
 import { describe, expect, it } from "vitest";
 
 import type { EcommerceEditPlan } from "./ecommerce-edit-plan";
@@ -65,7 +64,7 @@ describe("ecommerce image compiler", () => {
         const prompt = compileEcommerceImageRequest(edit, profile).prompt;
         expect(prompt).toContain("支撑面");
         expect(prompt).toContain("不复制其中商品");
-        expect(prompt).toContain("白平衡优先于参考图与风格预设");
+        expect(prompt).toContain("白平衡优先于参考图中的光线");
         expect(prompt).not.toContain("不添加陈设");
         expect(prompt).not.toContain("靠垫");
         edit.delta.requestedChanges = ["图片1是白底边柜。请把它放入客厅，图片2的白底仅供参考，不要白底。使用中性光"];
@@ -89,13 +88,12 @@ describe("ecommerce image compiler", () => {
         expect(unselected).toContain("忠实呈现商品材质");
         expect(unselected).not.toMatch(/Codex CLI|device-mockup|VOZEB PRO/);
         expect(compileEcommerceImageRequest(localEditPlan(), profile).prompt).not.toContain("忠实呈现商品材质");
-        edit.selectedSkills = [{ ...ECOMMERCE_IMAGE_SKILL, workspaces: ["image"], keywords: [], plannerSummary: "电商生图" }];
         edit.canvas = { mode: "ratio", size: { width: 2, height: 3 }, source: "user_text", allowReframe: true };
         const prompt = compileEcommerceImageRequest(edit, profile).prompt;
         expect(prompt).not.toMatch(/Codex CLI|device-mockup|VOZEB PRO|（ratio）/);
         expect(prompt.match(/忠实呈现商品材质/g)).toHaveLength(1);
-        edit.selectedSkills[0].instructions = "使用蓝色剪纸风格";
-        expect(compileEcommerceImageRequest(edit, profile).prompt).toContain("使用蓝色剪纸风格");
+        const legacy = { ...edit, selectedSkills: [{ instructions: "使用蓝色剪纸风格", defaultConfig: { count: 6 } }] };
+        expect(compileEcommerceImageRequest(legacy, profile).prompt).toBe(prompt);
     });
     it("keeps the frozen route byte shape when rebuilding a pre-family GPT execution", () => {
         const route = snapshot("gpt-image-2.6-sunburst", "openai");

@@ -1043,7 +1043,6 @@ export function imageTaskNativeCaptureSuite(provider: "file" | "postgres") {
                 conversationId,
                 prompt: "Fence native image association with an ordinary Run",
                 assetIds: [],
-                skillIds: [],
                 modelIds: [],
             });
             const run = status === "planning" ? bundle.run : await runs.setAgentRunStatus(bundle.run, status);

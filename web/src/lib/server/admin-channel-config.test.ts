@@ -66,7 +66,6 @@ describe("admin channel config", () => {
                     },
                 },
             ],
-            agentSkills: [{ id: "private-skill", name: "内部 Skill", description: "内部", instructions: "内部规则", keywords: [], workspaces: ["image"], enabled: true }],
         };
 
         const systemView = serializeAdminSettingsForUser(fullSettings, { role: "admin", status: "active", adminPermissions: ["system.manage"] });
@@ -74,7 +73,7 @@ describe("admin channel config", () => {
         expect(systemView.dataLifecycle.maintenanceBatchSize).toBe(81);
         expect(systemView.systemChannels[0]).toMatchObject({ id: "saved", baseUrl: "", apiKey: "" });
         expect(systemView.systemChannels[0].advancedConfig).toBeUndefined();
-        expect(systemView.agentSkills).toEqual([]);
+        expect(systemView).not.toHaveProperty("agentSkills");
         expect(systemView.generationCostControl).toEqual(DEFAULT_SETTINGS.generationCostControl);
 
         const upstreamView = serializeAdminSettingsForUser(fullSettings, { role: "admin", status: "active", adminPermissions: ["upstream.manage"] });
@@ -82,7 +81,7 @@ describe("admin channel config", () => {
         expect(upstreamView.dataLifecycle).toEqual(DEFAULT_SETTINGS.dataLifecycle);
         expect(upstreamView.systemChannels[0]).toMatchObject({ id: "saved", baseUrl: savedChannel.baseUrl, apiKey: "", hasApiKey: true });
         expect(upstreamView.systemChannels[0].advancedConfig).toMatchObject({ protocol: "openai" });
-        expect(upstreamView.agentSkills).toHaveLength(1);
+        expect(upstreamView).not.toHaveProperty("agentSkills");
         expect(upstreamView.generationCostControl.maxPointsPerTask).toBe(9);
     });
 

@@ -446,6 +446,8 @@ async function toolArguments(name, payload) {
                 ],
             };
         }
+        const selected = plannerGenerationMode(payload) === "image" ? JSON.parse(plannerRequestText(payload)).requestedModelIds : undefined;
+        const models = selected?.length ? selected : ["mock-image"];
         return {
             intent: "generation",
             objective: "验证统一创作 Agent 稳定生成链路",
@@ -457,7 +459,17 @@ async function toolArguments(name, payload) {
                 brief: { objective: "验证统一创作 Agent 稳定生成链路" },
                 direction: { summary: "清晰的蓝色横版测试画面" },
             },
-            deliverables: [{ id: "fixture-image", title: "协议测试图片", type: "image", model: "mock-image", prompt: "生成一张蓝色横版协议测试图片", count: 1, ratio: "16:9", quality: "high", dependencies: [] }],
+            deliverables: models.map((model, index) => ({
+                id: index ? `fixture-image-${index}` : "fixture-image",
+                title: "协议测试图片",
+                type: "image",
+                model,
+                prompt: "生成一张蓝色横版协议测试图片",
+                count: 1,
+                ratio: "16:9",
+                quality: "high",
+                dependencies: [],
+            })),
         };
     }
     if (name === "plan_workbench_action") {

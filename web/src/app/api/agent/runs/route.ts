@@ -76,7 +76,6 @@ export async function POST(request: Request) {
         if (
             input.clientRequestId.startsWith("series-") &&
             (input.surface !== "chat" ||
-                input.skillIds.some((id) => id !== "ecommerce-image") ||
                 input.preferences?.mode !== "image" ||
                 input.modelIds.length !== 1 ||
                 input.assetIds.length !== 1 ||

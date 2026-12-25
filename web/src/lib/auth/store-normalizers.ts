@@ -3,9 +3,6 @@ import { randomUUID } from "node:crypto";
 
 import { formatAccountId, parseAccountId } from "@/lib/account-id";
 import { decryptSecretValue, encryptSecretValue, isEncryptedSecretValue } from "@/lib/server/secret-crypto";
-import { ECOMMERCE_IMAGE_SKILL } from "@/lib/server/agent-skills/ecommerce-image";
-import { YANAI_BEAUTY_SKILL } from "@/lib/server/agent-skills/yanai-beauty";
-import { DEFAULT_CREATIVE_SHORTCUT_SKILLS } from "@/lib/server/agent-skills/creative-shortcuts";
 import { deriveLogicalModelsConfig, normalizeDefaultModelsConfig, normalizeLogicalModelsConfig } from "@/lib/model-routing-config";
 import { applyChannelProtocol } from "@/lib/channel-protocol-registry";
 import { resolveConfiguredModelPointCost } from "@/lib/model-point-cost";
@@ -21,7 +18,6 @@ import {
     type LogicalModelBinding,
     type LogicalModel,
     type SystemDefaultModels,
-    type AgentSkill,
     type GenerationConcurrencySettings,
     type GenerationDefaultSettings,
     type GenerationPointMultipliers,
@@ -262,7 +258,6 @@ export function normalizeSettings(settings: AuthSettings): AuthSettings {
         ecommerceVisualQualityCheckEnabled: settings.ecommerceVisualQualityCheckEnabled === true,
         ecommerceRules: readEcommerceRules(settings.ecommerceRules) || { ...defaultEcommerceRules },
         ecommerceModelRoles: normalizeEcommerceModelRoles(settings.ecommerceModelRoles, logicalModels),
-        agentSkills: normalizeAgentSkills(settings.agentSkills),
     };
 }
 
@@ -272,78 +267,6 @@ export function normalizeLogicalModels(models: LogicalModel[] | undefined, chann
 
 export function deriveLogicalModels(channels: SystemModelChannel[]): LogicalModel[] {
     return deriveLogicalModelsConfig(channels);
-}
-
-export function normalizeAgentSkill(skill: AgentSkill): AgentSkill {
-    if (skill.id === ECOMMERCE_IMAGE_SKILL.id && !skill.sourceUrl) return { ...ECOMMERCE_IMAGE_SKILL, keywords: [...ECOMMERCE_IMAGE_SKILL.keywords], workspaces: [...ECOMMERCE_IMAGE_SKILL.workspaces], enabled: skill.enabled !== false };
-    const instructions = String(skill.instructions || "")
-        .trim()
-        .slice(0, 8000);
-    return {
-        id: String(skill.id || randomUUID()),
-        name: String(skill.name || "")
-            .trim()
-            .slice(0, 60),
-        description: String(skill.description || "")
-            .trim()
-            .slice(0, 240),
-        plannerSummary:
-            String(skill.plannerSummary || skill.description || instructions)
-                .trim()
-                .slice(0, 240) || undefined,
-        instructions,
-        enabled: skill.enabled !== false,
-        keywords: Array.isArray(skill.keywords)
-            ? skill.keywords
-                  .map(String)
-                  .map((item) => item.trim())
-                  .filter(Boolean)
-                  .slice(0, 30)
-            : [],
-        workspaces: Array.isArray(skill.workspaces) ? skill.workspaces.filter((item): item is "image" | "video" => ["image", "video"].includes(item)) : ["image"],
-        action: skill.action === "edit" ? "edit" : "generate",
-        requiresReference: Boolean(skill.requiresReference),
-        defaultConfig: skill.defaultConfig && typeof skill.defaultConfig === "object" ? skill.defaultConfig : {},
-        sourceUrl:
-            String(skill.sourceUrl || "")
-                .trim()
-                .slice(0, 500) || undefined,
-        sourceRepository:
-            String(skill.sourceRepository || "")
-                .trim()
-                .slice(0, 160) || undefined,
-        sourcePath:
-            String(skill.sourcePath || "")
-                .trim()
-                .slice(0, 500) || undefined,
-        sourceVersion:
-            String(skill.sourceVersion || "")
-                .trim()
-                .slice(0, 40) || undefined,
-        sourceCommit:
-            String(skill.sourceCommit || "")
-                .trim()
-                .slice(0, 40) || undefined,
-        sourceContentHash:
-            String(skill.sourceContentHash || "")
-                .trim()
-                .slice(0, 64) || undefined,
-        license:
-            String(skill.license || "")
-                .trim()
-                .slice(0, 120) || undefined,
-    };
-}
-
-export function normalizeAgentSkills(skills: AgentSkill[] | undefined) {
-    const normalized = Array.isArray(skills) ? skills.map(normalizeAgentSkill).filter((skill) => skill.name && skill.instructions) : [...DEFAULT_SETTINGS.agentSkills];
-    if (!normalized.some((skill) => skill.id === YANAI_BEAUTY_SKILL.id)) normalized.push({ ...YANAI_BEAUTY_SKILL, keywords: [...YANAI_BEAUTY_SKILL.keywords], workspaces: [...YANAI_BEAUTY_SKILL.workspaces] });
-    for (const skill of DEFAULT_CREATIVE_SHORTCUT_SKILLS) {
-        const index = normalized.findIndex((item) => item.id === skill.id);
-        if (index < 0) normalized.push({ ...skill, keywords: [...skill.keywords], workspaces: [...skill.workspaces] });
-        else normalized[index] = { ...normalized[index], workspaces: [...new Set([...skill.workspaces, ...(normalized[index].workspaces || [])])] };
-    }
-    return normalized;
 }
 
 export function normalizeGenerationDefaults(settings: Partial<GenerationDefaultSettings> | undefined): GenerationDefaultSettings {

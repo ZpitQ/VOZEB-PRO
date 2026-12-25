@@ -1,6 +1,5 @@
 "use client";
 
-import type { AgentReadiness } from "@/components/admin/admin-generation-settings";
 import { adminSectionHref, type AdminSectionKey } from "@/components/admin/admin-sections";
 import { uniqueList } from "@/components/admin/admin-values";
 import { App, Form } from "antd";
@@ -146,7 +145,6 @@ export function useAdminDashboardState({ initialUsers, initialUserSummary, initi
         setActiveSectionState(section);
         window.history.replaceState(window.history.state, "", adminSectionHref(section, window.location.href));
     }, []);
-    const [agentReadiness, setAgentReadiness] = useState<AgentReadiness | null>(null);
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [desktopNavCollapsed, setDesktopNavCollapsed] = useState(false);
     const [customPointModel, setCustomPointModel] = useState("");
@@ -340,8 +338,6 @@ export function useAdminDashboardState({ initialUsers, initialUserSummary, initi
         setCreatingUser,
         activeSection,
         setActiveSection,
-        agentReadiness,
-        setAgentReadiness,
         mobileNavOpen,
         setMobileNavOpen,
         desktopNavCollapsed,

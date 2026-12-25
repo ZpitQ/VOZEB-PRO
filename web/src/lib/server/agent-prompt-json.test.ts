@@ -19,7 +19,6 @@ describe("agent prompt JSON", () => {
                 surface: "chat",
                 prompt: "继续当前一集",
                 referencedAssetIds: ["asset-one", "asset-one"],
-                selectedSkillIds: ["skill-one"],
                 requestedModelIds: ["planner-one"],
             },
             {
@@ -32,7 +31,7 @@ describe("agent prompt JSON", () => {
         expect(prompt).toMatchObject({
             schema: AGENT_PROMPT_SCHEMA,
             request: { runId: "run-one", conversationId: "conversation-one", surface: "chat" },
-            references: { assetIds: ["asset-one"], selectedNodeIds: ["node-one"], selectedSkillIds: ["skill-one"] },
+            references: { assetIds: ["asset-one"], selectedNodeIds: ["node-one"] },
         });
         expect(JSON.parse(serializeAgentPromptJson(prompt))).toEqual(prompt);
     });

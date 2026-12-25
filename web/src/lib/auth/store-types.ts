@@ -152,29 +152,6 @@ export type EcommerceLogicalModelRole = "vision_analysis" | "edit_planning" | "i
 
 export type EcommerceModelRoles = Record<EcommerceLogicalModelRole, string[]>;
 
-export type AgentSkillWorkspace = "image" | "video";
-
-export type AgentSkill = {
-    id: string;
-    name: string;
-    description: string;
-    plannerSummary?: string;
-    instructions: string;
-    enabled: boolean;
-    keywords: string[];
-    workspaces?: AgentSkillWorkspace[];
-    action?: "generate" | "edit";
-    requiresReference?: boolean;
-    defaultConfig?: Record<string, string | number | boolean>;
-    sourceUrl?: string;
-    sourceRepository?: string;
-    sourcePath?: string;
-    sourceVersion?: string;
-    sourceCommit?: string;
-    sourceContentHash?: string;
-    license?: string;
-};
-
 export type GenerationConcurrencySettings = {
     agent: number;
     image: number;
@@ -487,7 +464,6 @@ export type AuthSettings = {
     ecommerceVisualQualityCheckEnabled: boolean;
     ecommerceRules: import("@/lib/ecommerce-rules").EcommerceRules;
     ecommerceModelRoles: EcommerceModelRoles;
-    agentSkills: AgentSkill[];
 };
 
 export type AuthDatabase = {

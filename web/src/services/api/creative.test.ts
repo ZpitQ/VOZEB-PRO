@@ -454,6 +454,6 @@ describe("创作会话来源", () => {
             vi.fn(async () => Response.json({ code: status, data: null, msg: message }, { status })),
         );
 
-        await expect(createCreativeAgentRun({ clientRequestId: `request-${status}`, surface: "chat", prompt: "生成一张图片", assetIds: [], skillIds: [], modelIds: [] })).rejects.toThrow(message);
+        await expect(createCreativeAgentRun({ clientRequestId: `request-${status}`, surface: "chat", prompt: "生成一张图片", assetIds: [], modelIds: [] })).rejects.toThrow(message);
     });
 });

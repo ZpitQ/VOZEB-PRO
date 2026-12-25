@@ -274,6 +274,12 @@ describe("admin settings model routing", () => {
         expect(mocks.setAuthSettings).toHaveBeenCalledWith({ generationConcurrency });
     });
 
+    it("rejects a retired settings write without applying adjacent fields", async () => {
+        const response = await PATCH(request({ agentSkills: [], ecommerceGenerationEnabled: true }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ error: expect.stringContaining("刷新") });
+        expect(mocks.setAuthSettings).not.toHaveBeenCalled();
+    });
     it("rejects a mixed settings patch when the administrator lacks one required duty", async () => {
         mocks.getCurrentUser.mockResolvedValue({ id: "system-admin", role: "admin", status: "active", adminPermissions: ["system.manage"] });
 
@@ -298,12 +304,12 @@ describe("admin settings model routing", () => {
         mocks.getCurrentUser.mockResolvedValue({ id: "system-admin", role: "admin", status: "active", adminPermissions: ["system.manage"] });
 
         const response = await GET();
-        const payload = (await response.json()) as { settings: { systemChannels: Array<{ baseUrl: string; advancedConfig?: unknown }>; agentSkills: unknown[] } };
+        const payload = (await response.json()) as { settings: { systemChannels: Array<{ baseUrl: string; advancedConfig?: unknown }> } };
 
         expect(response.status).toBe(200);
         expect(payload.settings.systemChannels[0]).toMatchObject({ baseUrl: "" });
         expect(payload.settings.systemChannels[0].advancedConfig).toBeUndefined();
-        expect(payload.settings.agentSkills).toEqual([]);
+        expect(payload.settings).not.toHaveProperty("agentSkills");
     });
 
     it("does not return system mail configuration to an upstream-only administrator", async () => {

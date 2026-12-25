@@ -30,6 +30,7 @@ export async function PATCH(request: Request) {
 
     try {
         const body = await readJsonBody<Partial<AuthSettings>>(request);
+        if (Object.hasOwn(body, "agentSkills")) throw new AuthInputError("旧版创作工具已停用，请刷新页面后再保存");
         const requiredPermissions = settingsPermissionsForPatch(body);
         if (!hasAllAdminPermissions(currentUser, requiredPermissions)) return NextResponse.json({ error: "当前管理员没有修改这些设置的职责权限" }, { status: 403 });
         const socialValidationError = siteSocialValidationError(body.site?.socials);
@@ -80,7 +81,6 @@ export async function PATCH(request: Request) {
             if (errors.length) throw new AuthInputError(errors[0]);
             patch.ecommerceModelRoles = normalizeEcommerceModelRoles(body.ecommerceModelRoles, logicalModels);
         }
-        if (Array.isArray(body.agentSkills)) patch.agentSkills = body.agentSkills;
         if (!Object.keys(patch).length) return NextResponse.json({ error: "没有可更新的设置" }, { status: 400 });
 
         const saved = await setAuthSettings(patch);
@@ -128,7 +128,6 @@ const SETTINGS_PERMISSION_BY_FIELD = {
     ecommerceVisualQualityCheckEnabled: "upstream.manage",
     ecommerceRules: "upstream.manage",
     ecommerceModelRoles: "upstream.manage",
-    agentSkills: "upstream.manage",
 } as const satisfies Partial<Record<keyof AuthSettings, AdminPermission>>;
 
 function settingsPermissionsForPatch(patch: Partial<AuthSettings>) {

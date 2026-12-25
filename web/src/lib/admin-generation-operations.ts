@@ -43,7 +43,6 @@ export type AdminGenerationTask = {
         protocol?: "responses" | "chat" | "gemini" | "custom";
         elapsedMs?: number;
         pointsCost?: number;
-        skills: Array<{ id: string; name: string; sourceVersion?: string; sourceCommit?: string; sourceContentHash?: string }>;
     };
     plannerRuntime?: {
         transport?: "stream" | "complete";

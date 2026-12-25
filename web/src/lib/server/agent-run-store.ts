@@ -92,7 +92,6 @@ export type AgentRun = {
     prompt: string;
     publicPrompt?: string;
     referencedAssetIds: string[];
-    selectedSkillIds?: string[];
     roomAssetId?: string;
     requestedModelIds?: string[];
     requestedImageSize?: string;
@@ -132,8 +131,8 @@ export type AgentRunCancellation = {
 };
 export type AgentRunPlannerContextSummary = {
     serializedChars: number;
-    kept: { modelIds: string[]; skillIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
-    omitted: { modelIds: string[]; skillIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
+    kept: { modelIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
+    omitted: { modelIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
 };
 export type AgentRunTimings = {
     requestAcceptedAt: number;
@@ -193,7 +192,6 @@ export async function createAgentRun(userId: string, input: CreativeRunRequest, 
         ...(input.roomAssetId ? { roomAssetId: input.roomAssetId } : {}),
         ...(rules && input.surface === "chat" && (input.assetIds.length || input.conversationId) && (!input.preferences || input.preferences.mode === "image") ? { creationRules: { photography: rules.photography, scene: rules.scene } } : {}),
         referencedAssetIds: input.assetIds,
-        selectedSkillIds: input.skillIds,
         ...(input.modelIds.length ? { requestedModelIds: input.modelIds } : {}),
         requestedImageSize: extractImageSizeFromPrompt(input.prompt) || undefined,
         ...(input.preferences ? { generationPreferences: input.preferences } : {}),

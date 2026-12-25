@@ -1,11 +1,10 @@
 "use client";
 
 import { Button, Popover, Tooltip } from "antd";
-import { Boxes, Check, FileAudio, FileVideo, ImageIcon, Lightbulb, Orbit, Sparkles, X } from "lucide-react";
+import { Check, FileAudio, FileVideo, ImageIcon, Lightbulb, Orbit } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ModelIcon } from "@/components/model-picker";
-import type { AgentSkillSummary } from "@/services/api/agent-skills";
 import { cn } from "@/lib/utils";
 import { CREATIVE_RUN_MODEL_LIMIT } from "@/lib/creative-runtime-contract";
 import type { CreativeModelCapabilityOption } from "@/lib/creative-model-capabilities";
@@ -14,39 +13,10 @@ export type CreativeAgentModelOption = CreativeModelCapabilityOption;
 export type CreativeAgentControlTheme = { panel: string; border: string; text: string; muted: string; activeBackground: string; activeText: string };
 export const creativeAgentModelCapabilities = ["image", "video", "audio"] as const;
 
-export function CreativeAgentSkillCard({ skill, onRemove, theme, className }: { skill: AgentSkillSummary; onRemove: () => void; theme?: CreativeAgentControlTheme; className?: string }) {
-    return (
-        <div className={cn("flex px-1 pt-0.5", className)}>
-            <span
-                className={cn("flex h-8 max-w-full items-center gap-2 rounded-lg border px-2.5 text-xs font-medium", !theme && "border-amber-200/80 bg-amber-50/70 text-stone-700 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-stone-100")}
-                style={theme ? { background: theme.activeBackground, borderColor: theme.border, color: theme.text } : undefined}
-            >
-                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-amber-200/45 text-amber-800 dark:bg-amber-300/10 dark:text-amber-300">
-                    <Sparkles className="size-3" />
-                </span>
-                <span className="truncate">Skill · {skill.name}</span>
-                <button
-                    type="button"
-                    className="grid size-5 shrink-0 place-items-center rounded text-stone-500 transition hover:bg-black/5 hover:text-stone-950 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white"
-                    style={theme ? { color: theme.muted } : undefined}
-                    onClick={onRemove}
-                    aria-label={`移除 Skill ${skill.name}`}
-                >
-                    <X className="size-3" />
-                </button>
-            </span>
-        </div>
-    );
-}
-
 export function CreativeAgentControls({
-    skills,
-    skillsLoading,
-    selectedSkill,
     models,
     selectedModels,
     smartPlanning,
-    onSelectSkill,
     onToggleModel,
     onClearModels,
     onSmartPlanningChange,
@@ -58,13 +28,9 @@ export function CreativeAgentControls({
     defaultModelCapability = "image",
     modelCapabilities,
 }: {
-    skills: AgentSkillSummary[];
-    skillsLoading?: boolean;
-    selectedSkill?: AgentSkillSummary;
     models: CreativeAgentModelOption[];
     selectedModels: CreativeAgentModelOption[];
     smartPlanning: boolean;
-    onSelectSkill: (skill: AgentSkillSummary) => void;
     onToggleModel: (model: CreativeAgentModelOption) => void;
     onClearModels: () => void;
     onSmartPlanningChange: (enabled: boolean) => void;
@@ -76,7 +42,6 @@ export function CreativeAgentControls({
     defaultModelCapability?: CreativeAgentModelOption["capability"];
     modelCapabilities?: readonly CreativeAgentModelOption["capability"][];
 }) {
-    const [skillOpen, setSkillOpen] = useState(false);
     const [modelOpen, setModelOpen] = useState(false);
     const [capability, setCapability] = useState<CreativeAgentModelOption["capability"]>(defaultModelCapability);
     const modelsByCapability = useMemo(() => groupCreativeAgentModels(models), [models]);
@@ -91,44 +56,6 @@ export function CreativeAgentControls({
         setModelOpen(true);
     }, [modelPickerRequest, preferredCapability]);
 
-    const skillContent = (
-        <div className="w-[calc(100vw-48px)] max-w-[320px] p-1 sm:w-80">
-            <div className="px-2 pb-2 pt-1">
-                <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">选择创作 Skill</p>
-                <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">Skill 作为执行能力提交，不会改写输入内容。</p>
-            </div>
-            <div className="thin-scrollbar max-h-60 space-y-1 overflow-y-auto">
-                {skills.map((skill) => {
-                    const active = selectedSkill?.id === skill.id;
-                    return (
-                        <button
-                            key={skill.id}
-                            type="button"
-                            className={cn(
-                                "flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition",
-                                active ? "bg-stone-100 text-stone-950 dark:bg-stone-800 dark:text-white" : "text-stone-600 hover:bg-stone-50 hover:text-stone-950 dark:text-stone-300 dark:hover:bg-stone-800/70 dark:hover:text-white",
-                            )}
-                            onClick={() => {
-                                onSelectSkill(skill);
-                                setSkillOpen(false);
-                            }}
-                        >
-                            <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md bg-amber-50 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300">
-                                <Sparkles className="size-3.5" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                                <span className="block truncate text-xs font-medium">{skill.name}</span>
-                                <span className="mt-0.5 line-clamp-2 block text-[11px] leading-4 text-stone-500 dark:text-stone-400">{skill.description}</span>
-                            </span>
-                            {active ? <Check className="mt-1 size-3.5 shrink-0" /> : null}
-                        </button>
-                    );
-                })}
-                {skillsLoading ? <p className="px-2 py-5 text-center text-xs text-stone-500 dark:text-stone-400">正在加载 Skill...</p> : null}
-                {!skillsLoading && !skills.length ? <p className="px-2 py-5 text-center text-xs text-stone-500 dark:text-stone-400">暂无可用 Skill</p> : null}
-            </div>
-        </div>
-    );
     const modelContent = (
         <div className={cn("w-[calc(100vw-48px)]", compact ? "max-w-[280px]" : "max-w-[330px] p-1 sm:w-[340px]")} data-creative-agent-model-picker={compact ? "compact" : "default"}>
             <div className={cn("flex items-center justify-between", compact ? "gap-2 px-1 pb-1.5" : "gap-3 px-2 pb-2 pt-1")}>
@@ -234,17 +161,6 @@ export function CreativeAgentControls({
 
     return (
         <div className={cn(compact ? "flex w-full min-w-0 items-center gap-1" : "flex min-w-0 items-center gap-1.5", className)} data-creative-agent-controls={compact ? "compact" : "default"}>
-            <Popover trigger="click" placement="topLeft" open={skillOpen} onOpenChange={setSkillOpen} content={skillContent}>
-                <Button
-                    type="text"
-                    className={cn("!shrink-0 !gap-1.5", compact ? "!h-9 !w-9 !min-w-9 !rounded-lg !p-0" : "!h-8 !min-w-8 !px-2", selectedSkill && !theme && "!bg-amber-50 !text-amber-800 dark:!bg-amber-400/10 dark:!text-amber-300")}
-                    style={selectedSkill ? activeStyle : mutedStyle}
-                    icon={<Boxes className="size-4" />}
-                    aria-label={selectedSkill ? `当前 Skill：${selectedSkill.name}` : "选择创作 Skill"}
-                >
-                    {compact ? null : <span className="text-xs">Skill</span>}
-                </Button>
-            </Popover>
             <Tooltip title={smartPlanning ? "智能规划：已开启" : "智能规划：已关闭"}>
                 <Button
                     type="text"

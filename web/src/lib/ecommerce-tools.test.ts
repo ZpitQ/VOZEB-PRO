@@ -6,7 +6,10 @@ const room = { clientRequestId: "r1", surface: "chat", conversationId: "c", asse
 it("换品房间必须仍为第二张且只有一个新商品", () => {
     expect(() => normalizeCreativeRunRequest({ ...room, assetIds: ["room", "new"] })).toThrow("重新选择");
 });
-it.each([{ skillIds: ["other"] }, { conversationId: "" }, { preferences: { mode: "video" } }, { assetIds: ["new", "room", "extra"] }, { roomAssetId: "other" }])("拒绝失效房间契约 %j", (patch) => {
+it("旧版房间请求包含工具选择时要求刷新", () => {
+    expect(() => normalizeCreativeRunRequest({ ...room, skillIds: ["ecommerce-image"] })).toThrow("刷新");
+});
+it.each([{ conversationId: "" }, { preferences: { mode: "video" } }, { assetIds: ["new", "room", "extra"] }, { roomAssetId: "other" }])("拒绝失效房间契约 %j", (patch) => {
     expect(() => normalizeCreativeRunRequest({ ...room, ...patch })).toThrow("重新选择");
 });
 it("不选 Skill 也能解析本轮商品与房间的用途", () => {

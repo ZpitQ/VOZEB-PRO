@@ -9,11 +9,10 @@ export function resolveAgentTaskRatio(input: {
     configuredImageSize?: string;
     configuredSizeExplicit?: boolean;
     plannedRatio?: string;
-    defaultSize?: string;
     globalSize?: string;
     reference?: { type: AgentRunTask["type"]; width?: number; height?: number };
 }) {
-    if (input.type !== "image" && input.type !== "video") return input.plannedRatio?.trim() || input.defaultSize?.trim() || input.globalSize?.trim() || undefined;
+    if (input.type !== "image" && input.type !== "video") return input.plannedRatio?.trim() || input.globalSize?.trim() || undefined;
     const explicitValue = normalizeImageSizeValue(input.requestedImageSize);
     const configuredValue = normalizeImageSizeValue(input.configuredImageSize);
     const smart = isCreativeAutoValue(explicitValue) || isCreativeAutoValue(configuredValue);
@@ -28,7 +27,7 @@ export function resolveAgentTaskRatio(input: {
         const directed = [custom, planned, configured, reference].find((value) => value && !isCreativeAutoValue(value) && imageSizeMatchesOrientation(value, requestedOrientation));
         return explicit || directed || "auto";
     }
-    const fallback = smart ? "auto" : normalizeImageSizeValue(input.defaultSize) || normalizeImageSizeValue(input.globalSize) || "auto";
+    const fallback = smart ? "auto" : normalizeImageSizeValue(input.globalSize) || "auto";
     return explicit || custom || (input.configuredSizeExplicit === true ? configuredFixed : "") || reference || (input.configuredSizeExplicit !== true ? configuredFixed : "") || (isCreativeAutoValue(planned) ? "" : planned) || fallback;
 }
 

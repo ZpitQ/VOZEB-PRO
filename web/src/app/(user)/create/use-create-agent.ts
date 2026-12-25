@@ -41,7 +41,6 @@ type PendingCreateSubmission = {
     executionPrompt: string;
     assetIds: string[];
     selection?: DraftSelection;
-    skillIds: string[];
     modelIds: string[];
     preferences?: CreativeGenerationPreferences;
     temporaryUserId: string;
@@ -54,7 +53,6 @@ type CreateSubmitOptions = {
     publicPrompt?: string;
     assetIds?: string[];
     selection?: DraftSelection;
-    skillIds?: string[];
     modelIds?: string[];
     preferences?: CreativeGenerationPreferences;
 };
@@ -398,7 +396,6 @@ export function useCreateAgent() {
                     prompt: snapshot.executionPrompt,
                     publicPrompt: snapshot.content,
                     assetIds: snapshot.assetIds,
-                    skillIds: snapshot.skillIds,
                     modelIds: snapshot.modelIds,
                     preferences: snapshot.preferences,
                 });
@@ -500,7 +497,6 @@ export function useCreateAgent() {
                 executionPrompt,
                 assetIds,
                 selection: options?.selection && assetIds.length === 1 ? { ...options.selection, baselineAssetId: assetIds[0] } : undefined,
-                skillIds: options?.skillIds || [],
                 modelIds: options?.modelIds || [],
                 preferences,
                 temporaryUserId,
