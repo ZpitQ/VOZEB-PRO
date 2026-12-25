@@ -306,7 +306,7 @@ test("creative composer controls return to a neutral palette after selection", a
         const neutralPalette = await readPalette(page.getByRole("button", { name: "生成模型：智能模型" }));
         const preferenceTrigger = page.getByRole("button", { name: /^生成参数：/ });
         await expect.poll(() => readPalette(preferenceTrigger)).toEqual(neutralPalette);
-        await expect.poll(() => readPalette(page.getByRole("button", { name: "选择创作 Skill" }))).toEqual(neutralPalette);
+        await expect.poll(() => readPalette(page.getByRole("button", { name: "创作工具" }))).toEqual(neutralPalette);
         await expect(page.getByText("视频生成", { exact: true })).toHaveCount(0);
         await expect(page.getByText("音频生成", { exact: true })).toHaveCount(0);
 
@@ -742,6 +742,7 @@ test("switching conversations keeps the previous Agent run isolated and resumabl
     await waitForCreativeComposerReady(page);
     await expect(page.getByText("A 对话正在生成海报", { exact: true })).toBeVisible();
     await fixture.delayedRunRequested;
+    await expect(page.getByRole("group", { name: "推荐工具" })).toBeHidden();
 
     let history = await openCreativeHistory(page);
     await history.getByText("空闲对话 B", { exact: true }).click();

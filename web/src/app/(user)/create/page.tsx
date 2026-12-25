@@ -2,9 +2,9 @@
 
 import { EcommerceSeries } from "./components/ecommerce-series";
 import { EcommerceTools } from "./components/ecommerce-tools";
-import { App, Button, Drawer, Grid } from "antd";
+import { App, Button, Drawer, Grid, Image, Modal } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { ChevronsDown, Clapperboard, FolderOpen, History, Play, Plus, ScanFace, ShoppingBag, Sparkles, X } from "lucide-react";
+import { ChevronsDown, FolderOpen, History, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -12,10 +12,10 @@ import { CREATIVE_UPLOAD_MAX_BYTES, isCreativeUploadMimeType } from "@/lib/creat
 import type { CreateOverviewAsset } from "@/lib/create-workbench-overview";
 import type { CreativeAsset, CreativeGenerationPreferences, CreativeMessage } from "@/lib/creative-runtime-contract";
 import { creativeImageReferenceLimit, reconcileCreativeGenerationPreferences } from "@/lib/creative-model-capabilities";
-import { requestedImageCount, strictMaskIntent } from "@/lib/ecommerce-tools";
+import { requestedImageCount, seriesPrompt, seriesViews, strictMaskIntent } from "@/lib/ecommerce-tools";
 import { cn } from "@/lib/utils";
 import { useCreativeAgentModels } from "@/hooks/use-creative-agent-options";
-import { listAgentSkills, type AgentSkillSummary } from "@/services/api/agent-skills";
+import { imagePreviewUrl } from "@/lib/media-image-url";
 import { getCreativeAgentRun, type CreativeAgentRun } from "@/services/api/creative";
 import { optimizePrompt } from "@/services/api/prompt-optimization";
 import { usePublicSessionStore } from "@/stores/use-public-session-store";
@@ -23,7 +23,8 @@ import type { PublicGalleryItem } from "@/services/api/work-governance";
 import { createAgentDraftFromHash } from "@/lib/create-agent-prompt";
 import { resolveSiteTitle } from "@/lib/site-brand";
 
-import { EcommerceStylePicker, styledRequest, type StyleSelection } from "./components/ecommerce-style-picker";
+import { creationTools, drafts, hasBody, referenceRoles } from "./creation-tools";
+import { ReferenceRoles } from "./components/reference-roles";
 import { CreativeComposer } from "./components/creative-composer";
 import { CreativeAssetsPanel } from "./components/creative-assets-panel";
 import { CreativeConversationList } from "./components/creative-conversation-list";
@@ -35,13 +36,9 @@ import { createConversationHref, createConversationIdFromSearch } from "./create
 import { creativeConversationScrollTransition } from "./create-conversation-scroll";
 import { useCreateAgent } from "./use-create-agent";
 
-const SKILL_VISUALS = [
-    { icon: ShoppingBag, iconClass: "text-sky-600 dark:text-sky-300", surfaceClass: "bg-sky-50 dark:bg-sky-400/10" },
-    { icon: ScanFace, iconClass: "text-violet-600 dark:text-violet-300", surfaceClass: "bg-violet-50 dark:bg-violet-400/10" },
-    { icon: Play, iconClass: "text-emerald-600 dark:text-emerald-300", surfaceClass: "bg-emerald-50 dark:bg-emerald-400/10" },
-    { icon: Clapperboard, iconClass: "text-red-500 dark:text-red-300", surfaceClass: "bg-red-50 dark:bg-red-400/10" },
-] as const;
-
+function isReferenceTool(name: string): name is keyof typeof referenceRoles {
+    return Object.hasOwn(referenceRoles, name);
+}
 export default function CreatePage() {
     const { message } = App.useApp();
     const router = useRouter();
@@ -63,9 +60,6 @@ export default function CreatePage() {
     const optimizingRef = useRef(false);
     const [prompt, setPrompt] = useState("");
     const [optimizingPrompt, setOptimizingPrompt] = useState(false);
-    const [skills, setSkills] = useState<AgentSkillSummary[]>([]);
-    const [skillsLoading, setSkillsLoading] = useState(true);
-    const [selectedSkillId, setSelectedSkillId] = useState<string>();
     const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
     const [smartPlanning, setSmartPlanning] = useState(true);
     const creationMode = "image" as const;
@@ -75,8 +69,15 @@ export default function CreatePage() {
     const [awayFromLatest, setAwayFromLatest] = useState(false);
     const [composerExpanded, setComposerExpanded] = useState(true);
     const owner = usePublicSessionStore((state) => state.payload?.user?.id);
+    const previousOwner = useRef(owner);
     const [strictMask, setStrictMask] = useState(false);
-    const [style, setStyle] = useState<StyleSelection>();
+    const [baselineId, setBaselineId] = useState<string>();
+    const [pickingBase, setPickingBase] = useState(false);
+    const [pickingAngle, setPickingAngle] = useState<string>();
+    const [referenceTool, setReferenceTool] = useState<keyof typeof referenceRoles>();
+    const [failedImages, setFailedImages] = useState<string[]>([]);
+    const [needsRebind, setNeedsRebind] = useState(false);
+    const [tool, setTool] = useState<{ name: string; ids: string[]; added?: string; before: string; filled: string }>();
     const publicSettings = usePublicSessionStore((state) => state.payload?.settings);
     const siteTitle = resolveSiteTitle(publicSettings?.site?.title);
     const [series, setSeries] = useState<string>();
@@ -87,7 +88,6 @@ export default function CreatePage() {
     const newAgentConversation = agent.newConversation;
     const hasConversation = agent.messages.length > 0;
     const showConversation = hasConversation || agent.conversationLoading;
-    const selectedSkill = skills.find((skill) => skill.id === selectedSkillId);
     const modelOptions = useCreativeAgentModels();
     const selectedModels = modelOptions.filter((model) => selectedModelIds.includes(model.id));
     // 多模型要求每个模型至少一张，临时下限不能写回用户的选择。
@@ -99,28 +99,28 @@ export default function CreatePage() {
         setPrompt(value);
     }, []);
 
-    useEffect(() => {
-        let active = true;
-        void listAgentSkills("image")
-            .then((items) => {
-                if (active) setSkills(items);
-            })
-            .catch(() => {
-                if (active) setSkills([]);
-            })
-            .finally(() => {
-                if (active) setSkillsLoading(false);
-            });
-        return () => {
-            active = false;
-        };
+    const clearTools = useCallback(() => {
+        setTool(undefined);
+        setNeedsRebind(false);
+        setBaselineId(undefined);
+        setPickingBase(false);
+        setPickingAngle(undefined);
+        setReferenceTool(undefined);
+        setStrictMask(false);
+        setRoom(undefined);
+        setSeries(undefined);
+        setRoomBase(undefined);
     }, []);
-
+    const clearDraft = useCallback(() => {
+        clearTools();
+        setFailedImages([]);
+        updatePrompt("");
+    }, [clearTools, updatePrompt]);
     useEffect(() => {
         const restore = () => {
             const conversationId = createConversationIdFromSearch(window.location.search);
             navigationConversationRef.current = conversationId;
-            promptRevisionRef.current += 1;
+            clearDraft();
             if (!conversationId) return newAgentConversation();
             void openAgentConversation(conversationId).catch((error) => {
                 if (navigationConversationRef.current !== conversationId) return;
@@ -131,7 +131,7 @@ export default function CreatePage() {
         restore();
         window.addEventListener("popstate", restore);
         return () => window.removeEventListener("popstate", restore);
-    }, [message, newAgentConversation, openAgentConversation, router]);
+    }, [clearDraft, message, newAgentConversation, openAgentConversation, router]);
 
     useEffect(() => {
         if (initialPromptRestoredRef.current) return;
@@ -150,16 +150,23 @@ export default function CreatePage() {
     }, [agent.conversationId, router]);
 
     useEffect(() => {
-        setSeries(undefined);
-        setRoomBase(undefined);
-        setRoom(undefined);
+        // 首次加载用户信息不是账号切换，不能抹掉已经点选的草稿。
+        if (previousOwner.current && previousOwner.current !== owner) {
+            clearDraft();
+            newAgentConversation();
+        }
+        previousOwner.current = owner;
+    }, [owner, clearDraft, newAgentConversation]);
+
+    useEffect(() => {
+        clearTools();
         previousScrollTopRef.current = 0;
         awayFromLatestRef.current = false;
         scrollingAwayFromLatestRef.current = false;
         touchScrollYRef.current = undefined;
         setAwayFromLatest(false);
         setComposerExpanded(true);
-    }, [agent.conversationId]);
+    }, [agent.conversationId, clearTools]);
 
     useEffect(() => {
         const wasLoading = conversationWasLoadingRef.current;
@@ -189,10 +196,8 @@ export default function CreatePage() {
 
     const openConversation = (id: string) => {
         navigationConversationRef.current = id;
-        promptRevisionRef.current += 1;
         router.push(createConversationHref(id));
-        setStyle(undefined);
-        setStrictMask(false);
+        clearDraft();
         void openAgentConversation(id).catch((error) => {
             message.error(error instanceof Error ? error.message : "打开对话失败");
             router.replace("/create");
@@ -201,15 +206,17 @@ export default function CreatePage() {
 
     const newConversation = () => {
         navigationConversationRef.current = undefined;
-        promptRevisionRef.current += 1;
-        setStyle(undefined);
-        setStrictMask(false);
+        clearDraft();
         newAgentConversation();
         router.replace("/create");
     };
 
-    const activeStyle = selectedSkillId === "ecommerce-image" && style && owner === style.owner && style.conversation === agent.conversationId ? style : undefined;
     const submit = async () => {
+        if (toolsBusy) return;
+        if (unavailable || invalidTool || needsRebind) {
+            message.warning("引用失效，请移除不可用图片并重新选择工具");
+            return;
+        }
         if (!prompt.trim()) {
             message.warning("请先描述你的创作需求");
             inputRef.current?.focus();
@@ -244,7 +251,7 @@ export default function CreatePage() {
                 message.warning("房间引用已变化，请取消套用后重新选择");
                 return;
             }
-            const requestText = styledRequest(strictMask ? `${prompt}\n严格保护选区外像素，保持原尺寸。` : prompt, activeStyle?.values);
+            const requestText = strictMask ? `${prompt}\n严格保护选区外像素，保持原尺寸。` : prompt;
             const preferences = { ...generationPreferences, mode: "image" as const, ...(count !== undefined ? { image: { ...generationPreferences.image, count } } : {}) };
             const assetIds = agent.selectedAssets.filter((asset) => asset.type === "image").map((asset) => asset.id);
             if (
@@ -252,17 +259,12 @@ export default function CreatePage() {
                     roomAssetId: room,
                     publicPrompt: publicCreativeAssetPrompt(requestText),
                     assetIds,
-                    skillIds: selectedSkillId ? [selectedSkillId] : [],
                     ...(!smartPlanning && selectedModelIds.length ? { modelIds: selectedModelIds } : {}),
                     ...(Object.keys(preferences).length ? { preferences } : {}),
                 })
             ) {
                 if (promptRevisionRef.current === revision) {
-                    setRoom(undefined);
-                    updatePrompt("");
-                    setStyle(undefined);
-                    setStrictMask(false);
-                    setSelectedSkillId(undefined);
+                    clearDraft();
                 }
             }
         } catch (error) {
@@ -291,6 +293,7 @@ export default function CreatePage() {
     };
 
     const adjustQualityReview = (userMessage: CreativeMessage, run?: CreativeAgentRun) => {
+        clearTools();
         updatePrompt(run?.prompt?.trim() || userMessage.content);
         agent.restoreAttachments((run?.referencedAssetIds || []).filter((id) => agent.assets.some((asset) => asset.id === id && asset.type === "image")));
         window.requestAnimationFrame(() => inputRef.current?.focus());
@@ -313,6 +316,7 @@ export default function CreatePage() {
             return [] as CreativeAsset[];
         }
         try {
+            promptRevisionRef.current++;
             const items = await agent.uploadAttachments(files);
             if (items.length) message.success(successMessage || `已添加 ${items.length} 份素材`);
             return items;
@@ -380,18 +384,6 @@ export default function CreatePage() {
         await importReferenceMedia({ url: asset.url, fileStem: asset.id });
     };
 
-    const selectSkill = (skill: AgentSkillSummary) => {
-        if (room && skill.id !== "ecommerce-image") {
-            message.warning("请先取消套用房间，再选择其他 Skill");
-            return;
-        }
-        promptRevisionRef.current += 1;
-        setStyle(undefined);
-        setStrictMask(false);
-        setSelectedSkillId(skill.id);
-        window.requestAnimationFrame(() => inputRef.current?.focus());
-    };
-
     const toggleModel = (model: (typeof modelOptions)[number]) => {
         const next = selectedModelIds.includes(model.id) ? selectedModelIds.filter((id) => id !== model.id) : [...selectedModelIds, model.id];
         setSelectedModelIds(next);
@@ -404,25 +396,29 @@ export default function CreatePage() {
     };
 
     const removeAttachment = (id: string) => {
+        promptRevisionRef.current++;
+        setStrictMask(false);
         const currentAssetIds = agent.selectedAssetIds;
         const nextAssetIds = currentAssetIds.filter((assetId) => assetId !== id);
-        const nextPrompt = remapCreativeAssetReferences(promptValueRef.current, [...agent.assets, ...agent.selectedAssets], currentAssetIds, nextAssetIds);
+        const nextPrompt = remapCreativeAssetReferences(tool?.ids.includes(id) && tool.filled === promptValueRef.current ? tool.before : promptValueRef.current, [...agent.assets, ...agent.selectedAssets], currentAssetIds, nextAssetIds);
         agent.removeAttachment(id);
         if (nextPrompt !== promptValueRef.current) updatePrompt(nextPrompt);
     };
 
     const toggleReferencedAsset = (id: string): boolean => {
-        if (!agent.assets.some((asset) => asset.id === id && asset.type === "image")) {
-            message.warning("图片创作入口只支持引用图片");
+        if (!agent.selectedAssetIds.includes(id) && !agent.assets.some((asset) => asset.id === id && asset.type === "image" && validImage(asset))) {
+            message.warning("图片不可用，请重新选择");
             return false;
         }
+        promptRevisionRef.current++;
         const currentAssetIds = agent.selectedAssetIds;
+        if (currentAssetIds.includes(id)) setStrictMask(false);
         if (!currentAssetIds.includes(id) && currentAssetIds.length >= referenceLimit) {
             message.warning(`一次最多引用 ${referenceLimit} 张图片`);
             return false;
         }
         const nextAssetIds = currentAssetIds.includes(id) ? currentAssetIds.filter((assetId) => assetId !== id) : [...currentAssetIds, id];
-        const nextPrompt = remapCreativeAssetReferences(promptValueRef.current, [...agent.assets, ...agent.selectedAssets], currentAssetIds, nextAssetIds);
+        const nextPrompt = remapCreativeAssetReferences(tool?.ids.includes(id) && tool.filled === promptValueRef.current ? tool.before : promptValueRef.current, [...agent.assets, ...agent.selectedAssets], currentAssetIds, nextAssetIds);
         agent.toggleAsset(id);
         if (nextPrompt !== promptValueRef.current) updatePrompt(nextPrompt);
         return true;
@@ -438,22 +434,18 @@ export default function CreatePage() {
                 message.warning("系列图请选一个图片模型或智能规划");
                 return;
             }
-            if (agent.sending || agent.selectedAssetIds.length || promptValueRef.current.trim()) {
+            if (toolsBusy || agent.selectedAssetIds.length || hasBody(promptValueRef.current)) {
                 message.warning("请先处理当前任务、输入和引用");
                 return;
             }
             setSeries(id);
             return;
         }
-        if (agent.sending || promptValueRef.current.trim() || agent.selectedAssetIds.some((value) => value !== id) || (selectedSkillId && selectedSkillId !== "ecommerce-image")) {
-            message.warning("请先处理当前输入、其他引用或已选 Skill，再选择基准图视角");
+        if (toolsBusy || hasBody(promptValueRef.current) || agent.selectedAssetIds.some((value) => value !== id)) {
+            message.warning("请先处理当前输入或其他引用，再选择基准图视角");
             return;
         }
-        if (!agent.selectedAssetIds.includes(id) && !toggleReferencedAsset(id)) return;
-        setStyle(undefined);
-        setStrictMask(false);
-        updatePrompt(`@图片1 以这张图为基准，只调整摄影机位至${view}。保持商品结构、开合状态、房间、软装和光线不变。`);
-        window.requestAnimationFrame(() => inputRef.current?.focus());
+        fillTool("换角度", seriesPrompt(view), id);
     };
 
     const setAwayFromLatestState = (away: boolean) => {
@@ -518,6 +510,54 @@ export default function CreatePage() {
     const imageAssets = agent.assets.filter((asset) => asset.type === "image");
     const selectedImageAssets = agent.selectedAssets.filter((asset) => asset.type === "image");
     const selectedImageAssetIds = selectedImageAssets.map((asset) => asset.id);
+    const validImage = (asset: CreativeAsset) => asset.status === "ready" && !!(asset.serverUrl || asset.remoteUrl) && !failedImages.includes(asset.id);
+    const unavailable = agent.selectedAssetIds.length !== selectedImageAssets.length || !selectedImageAssets.every(validImage);
+    const results = imageAssets.filter((asset) => {
+        const run = asset.sourceRunId && agent.runDetails[asset.sourceRunId];
+        return run && run.status === "completed" && run.assetIds.includes(asset.id) && validImage(asset);
+    });
+    const baseline = baselineId ? results.find((asset) => asset.id === baselineId) : results.length === 1 && !agent.hasOlderMessages ? results[0] : undefined;
+    const toolsBusy =
+        agent.sending || agent.conversationLoading || agent.messages.some((item) => item.role === "assistant" && item.status === "running") || Object.values(agent.runDetails).some((run) => run.status === "planning" || run.status === "running");
+    const invalidTool = tool && (unavailable || tool.ids.some((id, i) => selectedImageAssetIds[i] !== id));
+    useEffect(() => {
+        if (!invalidTool || toolsBusy) return;
+        setTool(undefined);
+        setNeedsRebind(true);
+        message.warning("引用已变化，请重新选择工具或确认改用普通输入");
+    }, [invalidTool, toolsBusy, message]);
+    const canUseSingleModel = smartPlanning || selectedModelIds.length === 1;
+    const tools = creationTools({ busy: toolsBusy || unavailable || !!room, images: selectedImageAssets.length, results: results.length, baseline: !!baseline, canUseSingleModel });
+
+    function fillTool(name: string, text: string, base?: string) {
+        const before = tool && tool.filled === promptValueRef.current ? tool.before : promptValueRef.current;
+        const filled = hasBody(before) ? `${before}\n${text}` : text;
+        if (filled.length > 4000) {
+            message.warning("草稿超过 4000 字，请先精简正文");
+            return;
+        }
+        const added = base && !agent.selectedAssetIds.includes(base) ? base : undefined;
+        if (added && !toggleReferencedAsset(added)) return;
+        setNeedsRebind(false);
+        setTool({ name, ids: added ? [added] : selectedImageAssetIds, added: added || (tool?.added && selectedImageAssetIds.includes(tool.added) ? tool.added : undefined), before, filled });
+        updatePrompt(filled);
+        window.requestAnimationFrame(() => inputRef.current?.focus());
+    }
+    function cancelTool() {
+        if (!tool) return;
+        setTool(undefined);
+        if (tool.added && agent.selectedAssetIds.includes(tool.added)) removeAttachment(tool.added);
+        if (prompt === tool.filled) updatePrompt(tool.before);
+    }
+    function chooseTool(name: string) {
+        if (name === "选择基准图") return setPickingBase(true);
+        if (name === "保存房间" && baseline) return prepareShot(baseline.id, name);
+        if (name === "系列生图" && baseline) return prepareShot(baseline.id, "系列图");
+        if (name === "换角度" || name === "多角度拍摄") return setPickingAngle(name);
+        if (isReferenceTool(name)) return setReferenceTool(name);
+        const draft = Object.entries(drafts).find(([key]) => name === key);
+        if (draft) fillTool(name, draft[1], selectedImageAssets.length ? undefined : baseline?.id);
+    }
     const composer = (
         <CreativeComposer
             inputRef={inputRef}
@@ -530,12 +570,17 @@ export default function CreatePage() {
             onSubmit={() => void submit()}
             onCancel={() => void agent.cancel().catch((error) => message.error(error instanceof Error ? error.message : "停止任务失败"))}
             attachments={selectedImageAssets}
-            skills={skills}
-            skillsLoading={skillsLoading}
-            selectedSkill={selectedSkill}
-            stylePicker={
-                owner && (!selectedSkillId || selectedSkillId === "ecommerce-image") ? (
-                    <>
+            tools={tools}
+            onTool={chooseTool}
+            onPreviewError={(id) => {
+                setReferenceTool(undefined);
+                setPickingAngle(undefined);
+                setFailedImages((current) => [...current, id]);
+                message.warning("图片加载失败，请移除后重新选择");
+            }}
+            accessories={
+                <>
+                    {owner && (
                         <EcommerceTools
                             key={`tools:${owner}:${agent.conversationId}`}
                             agent={agent}
@@ -543,19 +588,60 @@ export default function CreatePage() {
                             close={() => setRoomBase(undefined)}
                             fill={(value, id) => {
                                 setRoom(id);
-                                setStyle(undefined);
+                                setNeedsRebind(false);
+                                setTool(undefined);
                                 setStrictMask(false);
                                 updatePrompt(value);
                             }}
                         />
-                        <Button size="small" type={strictMask ? "primary" : "default"} aria-pressed={strictMask} title="发送后框选修改区域，保留原图尺寸和框外像素" onClick={() => setStrictMask(!strictMask)}>
+                    )}
+                    {!toolsBusy && (strictMask || (selectedImageAssets.length === 1 && !unavailable && canUseSingleModel)) && (
+                        <Button
+                            size="small"
+                            type={strictMask ? "primary" : "default"}
+                            aria-pressed={strictMask}
+                            title="发送后框选修改区域，保留原图尺寸和框外像素"
+                            onClick={() => {
+                                promptRevisionRef.current++;
+                                setStrictMask(!strictMask);
+                            }}
+                        >
                             严格蒙版
                         </Button>
-                        {selectedSkillId === "ecommerce-image" && (
-                            <EcommerceStylePicker key={`${owner}:${agent.conversationId}`} prompt={prompt} selected={activeStyle} onChange={(choice) => setStyle(choice ? { ...choice, owner, conversation: agent.conversationId } : undefined)} />
-                        )}
-                    </>
-                ) : null
+                    )}
+                    {!toolsBusy && needsRebind && (
+                        <Button size="small" danger onClick={() => setNeedsRebind(false)}>
+                            解除绑定，改用普通输入
+                        </Button>
+                    )}
+                    {!toolsBusy && tool && !invalidTool && (
+                        <Button size="small" onClick={cancelTool} aria-label="取消工具">
+                            {tool.name} ×
+                        </Button>
+                    )}
+                    {!hasBody(prompt) && !!tools.length && (
+                        <div role="group" aria-label="推荐工具" className="flex flex-wrap items-center gap-1">
+                            {baseline && !selectedImageAssets.length && (
+                                <Image
+                                    width={30}
+                                    height={30}
+                                    alt="当前基准图"
+                                    className="rounded-md object-cover"
+                                    src={imagePreviewUrl(baseline.serverUrl || baseline.remoteUrl || "", 320)}
+                                    onError={() => {
+                                        setFailedImages((current) => [...current, baseline.id]);
+                                        message.warning("基准图不可用，请重新选择");
+                                    }}
+                                />
+                            )}
+                            {tools.map((name) => (
+                                <Button key={name} size="small" type="text" className="!text-xs" onClick={() => chooseTool(name)}>
+                                    {name}
+                                </Button>
+                            ))}
+                        </div>
+                    )}
+                </>
             }
             models={modelOptions}
             selectedModels={selectedModels}
@@ -568,13 +654,6 @@ export default function CreatePage() {
                 window.requestAnimationFrame(() => inputRef.current?.focus());
             }}
             onRemoveAttachment={removeAttachment}
-            onSelectSkill={selectSkill}
-            onRemoveSkill={() => {
-                setStyle(undefined);
-                setStrictMask(false);
-                promptRevisionRef.current += 1;
-                setSelectedSkillId(undefined);
-            }}
             onToggleModel={toggleModel}
             onClearModels={() => {
                 setSelectedModelIds([]);
@@ -643,6 +722,55 @@ export default function CreatePage() {
 
     return (
         <main className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[linear-gradient(180deg,#ffffff_0%,#fcfdff_100%)] text-[#20242a] dark:bg-[linear-gradient(180deg,#111316_0%,#12151a_100%)] dark:text-[#f3f5f7]">
+            {pickingBase && (
+                <Modal open title="选择基准图" footer={null} onCancel={() => setPickingBase(false)}>
+                    <div className="grid max-h-[55vh] grid-cols-3 gap-3 overflow-auto">
+                        {results.map((asset, i) => (
+                            <button
+                                type="button"
+                                className="rounded-lg border p-1 hover:border-current"
+                                key={asset.id}
+                                onClick={() => {
+                                    setBaselineId(asset.id);
+                                    setPickingBase(false);
+                                }}
+                            >
+                                <Image preview={false} src={imagePreviewUrl(asset.serverUrl || asset.remoteUrl || "", 320)} alt="" className="aspect-square object-contain" onError={() => setFailedImages((current) => [...current, asset.id])} />
+                                结果 {i + 1}
+                            </button>
+                        ))}
+                    </div>
+                </Modal>
+            )}
+            {pickingAngle && (
+                <Modal open title={pickingAngle} footer={null} onCancel={() => setPickingAngle(undefined)}>
+                    <div className="flex flex-wrap gap-2">
+                        {seriesViews.slice(0, 3).map((view) => (
+                            <Button
+                                key={view}
+                                onClick={() => {
+                                    fillTool(pickingAngle, seriesPrompt(view), selectedImageAssets.length ? undefined : baseline?.id);
+                                    setPickingAngle(undefined);
+                                }}
+                            >
+                                {view}
+                            </Button>
+                        ))}
+                    </div>
+                </Modal>
+            )}
+            {referenceTool && !unavailable && selectedImageAssets.length >= 2 && (
+                <ReferenceRoles
+                    key={selectedImageAssetIds.join(":")}
+                    title={referenceTool}
+                    images={selectedImageAssets}
+                    close={() => setReferenceTool(undefined)}
+                    fill={(text) => {
+                        fillTool(referenceTool, text);
+                        setReferenceTool(undefined);
+                    }}
+                />
+            )}
             {owner && agent.conversationId && (
                 <EcommerceSeries
                     key={`${owner}:${agent.conversationId}`}
@@ -660,8 +788,7 @@ export default function CreatePage() {
                 <Button
                     onClick={() => {
                         setRoom(undefined);
-                        updatePrompt("");
-                        agent.removeAttachment(room);
+                        removeAttachment(room);
                     }}
                 >
                     取消套用房间
@@ -776,26 +903,6 @@ export default function CreatePage() {
                                 <div ref={composerHostRef} data-testid="creative-composer-dock" data-compact="false" className="mt-5 w-full sm:mt-8">
                                     {composer}
                                 </div>
-                                <div className="mt-2 flex w-full min-w-0 flex-wrap justify-center gap-1.5 sm:mt-3 sm:gap-2">
-                                    {skillsLoading ? <span className="px-2 py-2 text-xs text-[#9aa2ad]">正在加载创作 Skill...</span> : null}
-                                    {skills.map((skill, index) => {
-                                        const visual = skillVisual(skill, index);
-                                        const Icon = visual.icon;
-                                        return (
-                                            <button
-                                                key={skill.id}
-                                                type="button"
-                                                aria-label={`使用 ${skill.name} Skill`}
-                                                title={skill.description}
-                                                className="inline-flex h-9 items-center gap-2 rounded-full border border-[#e3e7eb] bg-white px-3 text-sm font-medium text-[#343b44] transition hover:border-[#cfd6dd] hover:bg-[#f7f8fa] dark:border-[#343a42] dark:bg-[#181b20] dark:text-[#dce1e7] dark:hover:border-[#4a525d] dark:hover:bg-[#20242a]"
-                                                onClick={() => selectSkill(skill)}
-                                            >
-                                                <Icon className={`size-4 ${visual.iconClass}`} />
-                                                <span>{skill.name}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
                                 <CreateWorkbenchOverview onUseAsset={useRecentAsset} />
                                 <CreateInspirationGallery onUsePrompt={usePublicPrompt} onUseImage={usePublicImage} />
                             </div>
@@ -854,11 +961,4 @@ export default function CreatePage() {
             </Drawer>
         </main>
     );
-}
-
-function skillVisual(skill: AgentSkillSummary, index: number) {
-    if (skill.id === "ecommerce-image") return SKILL_VISUALS[0];
-    if (skill.id === "character-design") return SKILL_VISUALS[1];
-    if (skill.id === "image-motion") return SKILL_VISUALS[2];
-    return { ...SKILL_VISUALS[index % SKILL_VISUALS.length], icon: Sparkles };
 }

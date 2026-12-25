@@ -1,9 +1,9 @@
 "use client";
 
-import { Button, Image, Input, Popover, Tooltip } from "antd";
+import { Button, Dropdown, Image, Input, Popover, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { ArrowUp, AtSign, Boxes, Check, ChevronLeft, ChevronRight, FileAudio, FileVideo, ImageIcon, Plus, Sparkles, Square, WandSparkles, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type MouseEventHandler, type PointerEventHandler, type RefObject, type WheelEvent } from "react";
+import { ArrowUp, AtSign, Boxes, FileAudio, FileVideo, ImageIcon, Plus, Sparkles, Square, WandSparkles, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import type { CreativeAsset, CreativeGenerationPreferences } from "@/lib/creative-runtime-contract";
 import { creativeAssetReferenceAliases } from "@/lib/creative-asset-references";
@@ -26,15 +26,6 @@ import {
 import { CreativeAssetMentionPicker } from "./creative-asset-mention-picker";
 import { CreativeGenerationControls, type CreativeModelOption } from "./creative-generation-controls";
 
-type SkillOption = {
-    id: string;
-    name: string;
-    description: string;
-    action?: "generate" | "edit";
-    workspaces?: Array<"image" | "video">;
-};
-type SkillCategory = "all" | "image" | "video" | "edit";
-
 export function CreativeComposer({
     inputRef,
     value,
@@ -49,10 +40,10 @@ export function CreativeComposer({
     attachments,
     referenceAssets,
     selectedAssetIds,
-    skills,
-    skillsLoading,
-    stylePicker,
-    selectedSkill,
+    tools,
+    onTool,
+    accessories,
+    onPreviewError,
     models,
     selectedModels,
     smartPlanning,
@@ -60,8 +51,6 @@ export function CreativeComposer({
     uploading,
     onRemoveAttachment,
     onReferenceAsset,
-    onSelectSkill,
-    onRemoveSkill,
     onToggleModel,
     onClearModels,
     onToggleSmartPlanning,
@@ -83,10 +72,10 @@ export function CreativeComposer({
     attachments: CreativeAsset[];
     referenceAssets: CreativeAsset[];
     selectedAssetIds: string[];
-    skills: SkillOption[];
-    skillsLoading: boolean;
-    stylePicker?: React.ReactNode;
-    selectedSkill?: SkillOption;
+    tools: string[];
+    onTool: (name: string) => void;
+    accessories: React.ReactNode;
+    onPreviewError: (id: string) => void;
     models: CreativeModelOption[];
     selectedModels: CreativeModelOption[];
     smartPlanning: boolean;
@@ -94,8 +83,6 @@ export function CreativeComposer({
     uploading: boolean;
     onRemoveAttachment: (id: string) => void;
     onReferenceAsset: (id: string) => boolean;
-    onSelectSkill: (skill: SkillOption) => void;
-    onRemoveSkill: () => void;
     onToggleModel: (model: CreativeModelOption) => void;
     onClearModels: () => void;
     onToggleSmartPlanning: () => void;
@@ -105,15 +92,10 @@ export function CreativeComposer({
     onExpand?: () => void;
 }) {
     const [ready, setReady] = useState(false);
-    const [skillPickerOpen, setSkillPickerOpen] = useState(false);
+    const [toolsOpen, setToolsOpen] = useState(false);
     const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-    const [skillCategory, setSkillCategory] = useState<SkillCategory>("all");
     const caretRef = useRef(0);
     const mentionHighlightRef = useRef<HTMLDivElement>(null);
-    const { scrollRef: skillCategoryScrollRef, dragScrollProps: skillCategoryDragScrollProps } = useHorizontalMouseDragScroll<HTMLDivElement>();
-
-    const skillCategories = skillCategoryOptions(skills);
-    const visibleSkills = skills.filter((skill) => matchesSkillCategory(skill, skillCategory));
     const popoverPlacement = centered ? "bottomLeft" : "topLeft";
     const composerPopoverPlacement = useCreativeComposerPopoverPlacement(popoverPlacement);
     const referenceAliasAssets = useMemo(() => mergeCreativeAssetMentionSources(referenceAssets, attachments), [attachments, referenceAssets]);
@@ -131,7 +113,7 @@ export function CreativeComposer({
 
     useEffect(() => {
         if (!compact) return;
-        setSkillPickerOpen(false);
+        setToolsOpen(false);
         setMentionQuery(null);
     }, [compact]);
 
@@ -267,26 +249,9 @@ export function CreativeComposer({
                 )}
                 onClick={compact ? onExpand : undefined}
             >
-                {stylePicker || selectedSkill || otherAttachments.length ? (
-                    <div className={cn("gap-2 overflow-hidden px-2 pb-1 pt-1", compact ? "hidden" : "flex")}>
-                        {selectedSkill ? (
-                            <span className="flex h-9 max-w-60 shrink-0 items-center gap-2 rounded-lg border border-[#d6dee8] bg-[#f1f4f8] px-2.5 text-xs font-medium text-[#344152] shadow-[0_2px_8px_rgba(38,49,65,0.07)] dark:border-[#3b4653] dark:bg-[#252b33] dark:text-[#edf1f5] dark:shadow-black/20">
-                                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-[#d3a44f]/16 text-[#95681d] dark:bg-[#e4bb70]/14 dark:text-[#e4bb70]">
-                                    <Sparkles className="size-3.5" />
-                                </span>
-                                <span className="truncate">Skill · {selectedSkill.name}</span>
-                                <button
-                                    type="button"
-                                    className="grid size-5 shrink-0 place-items-center rounded-md text-[#7c8795] transition hover:bg-[#dfe5ec] hover:text-[#263141] dark:text-[#aab3bf] dark:hover:bg-[#343c46] dark:hover:text-white"
-                                    onClick={onRemoveSkill}
-                                    aria-label={`移除 Skill ${selectedSkill.name}`}
-                                    title="移除 Skill"
-                                >
-                                    <X className="size-3" />
-                                </button>
-                            </span>
-                        ) : null}
-                        {stylePicker}
+                {accessories || otherAttachments.length ? (
+                    <div className={cn("flex-wrap items-center gap-2 px-2 pb-1 pt-1", compact ? "hidden" : "flex")}>
+                        {accessories}
                         {otherAttachments.map((asset) => {
                             const Icon = asset.type === "image" ? ImageIcon : asset.type === "video" ? FileVideo : FileAudio;
                             return (
@@ -309,7 +274,7 @@ export function CreativeComposer({
                 <div data-testid="creative-composer-input-row" className={cn("flex min-w-0 items-center gap-2 sm:gap-3", compact ? "h-11 min-h-11 max-h-11" : centered ? "min-h-[112px] items-start" : "min-h-[64px] items-start")}>
                     <div className={cn("hide-scrollbar flex shrink-0 gap-1.5 overflow-x-auto", compact ? "max-w-[42%] items-center overflow-y-hidden pl-1" : "max-w-[46%] items-start px-1 pb-1 pt-1 sm:max-w-[320px]")}>
                         {inputMediaAttachments.map((asset) => {
-                            return <ComposerMediaThumbnail key={asset.id} asset={asset} compact={compact} onRemove={onRemoveAttachment} />;
+                            return <ComposerMediaThumbnail key={asset.id} asset={asset} compact={compact} onRemove={onRemoveAttachment} onPreviewError={onPreviewError} />;
                         })}
                         <Tooltip title={mediaAttachments.length ? "继续添加参考图片" : "添加参考图片"}>
                             <Button
@@ -400,104 +365,24 @@ export function CreativeComposer({
                                 <span className="hidden text-xs font-medium sm:inline">引用</span>
                             </Button>
                         </Tooltip>
-                        <Popover
-                            trigger="click"
+                        <Dropdown
+                            trigger={["click"]}
                             placement={composerPopoverPlacement}
-                            autoAdjustOverflow={creativeComposerPopoverOverflow(composerPopoverPlacement)}
-                            arrow={false}
-                            open={skillPickerOpen}
-                            onOpenChange={setSkillPickerOpen}
-                            content={
-                                <div className="w-[calc(100vw-56px)] max-w-[300px] py-1 sm:w-80 sm:max-w-none">
-                                    <p className="px-2 pb-2 text-sm font-semibold text-[#20242a] dark:text-[#f3f5f7]">选择创作 Skill</p>
-                                    {skillsLoading ? <p className="px-2 py-3 text-xs text-[#8b949f] dark:text-[#7f8996]">正在加载...</p> : null}
-                                    {!skillsLoading && !skills.length ? <p className="px-2 py-3 text-xs text-[#8b949f] dark:text-[#7f8996]">暂无可用 Skill</p> : null}
-                                    {skills.length ? (
-                                        <div className="mb-2 grid grid-cols-[28px_minmax(0,1fr)_28px] items-center gap-1">
-                                            <button
-                                                type="button"
-                                                className="grid size-7 place-items-center rounded-md text-[#7c8794] transition hover:bg-[#eef1f4] hover:text-[#20242a] disabled:cursor-default disabled:opacity-30 dark:text-[#929ca8] dark:hover:bg-[#292f37] dark:hover:text-white"
-                                                onClick={() => skillCategoryScrollRef.current?.scrollBy({ left: -180, behavior: "smooth" })}
-                                                aria-label="向左查看更多 Skill 分类"
-                                            >
-                                                <ChevronLeft className="size-4" />
-                                            </button>
-                                            <div
-                                                ref={skillCategoryScrollRef}
-                                                className="hide-scrollbar flex min-w-0 cursor-grab snap-x gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 [touch-action:pan-x] active:cursor-grabbing"
-                                                onWheel={scrollHorizontalCategories}
-                                                {...skillCategoryDragScrollProps}
-                                                role="tablist"
-                                                aria-label="Skill 分类，可左右滑动查看更多"
-                                            >
-                                                {skillCategories.map((category) => (
-                                                    <button
-                                                        key={category.id}
-                                                        type="button"
-                                                        role="tab"
-                                                        aria-selected={skillCategory === category.id}
-                                                        className={cn(
-                                                            "h-8 min-w-[72px] shrink-0 snap-start whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition",
-                                                            skillCategory === category.id
-                                                                ? "border-[#c9d7e2] bg-[#edf3f7] text-[#315d78] dark:border-[#466175] dark:bg-[#273742] dark:text-[#a8c8dc]"
-                                                                : "border-[#e0e4e8] bg-white text-[#66717e] hover:border-[#cbd2d9] hover:bg-[#f5f7f8] hover:text-[#20242a] dark:border-[#343a42] dark:bg-[#1d2127] dark:text-[#a3acb7] dark:hover:border-[#49515b] dark:hover:bg-[#292f37] dark:hover:text-white",
-                                                        )}
-                                                        onClick={() => setSkillCategory(category.id)}
-                                                    >
-                                                        {category.label} · {category.count}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                            <button
-                                                type="button"
-                                                className="grid size-7 place-items-center rounded-md text-[#7c8794] transition hover:bg-[#eef1f4] hover:text-[#20242a] dark:text-[#929ca8] dark:hover:bg-[#292f37] dark:hover:text-white"
-                                                onClick={() => skillCategoryScrollRef.current?.scrollBy({ left: 180, behavior: "smooth" })}
-                                                aria-label="向右查看更多 Skill 分类"
-                                            >
-                                                <ChevronRight className="size-4" />
-                                            </button>
-                                        </div>
-                                    ) : null}
-                                    <div className="relative">
-                                        <div className="hide-scrollbar max-h-[142px] space-y-1 overflow-y-auto overscroll-contain [scrollbar-width:none] sm:max-h-[154px] [&::-webkit-scrollbar]:hidden">
-                                            {!skillsLoading && skills.length && !visibleSkills.length ? <p className="px-2 py-5 text-center text-xs text-[#8b949f] dark:text-[#7f8996]">当前分类暂无可用 Skill</p> : null}
-                                            {visibleSkills.map((skill) => {
-                                                const selected = selectedSkill?.id === skill.id;
-                                                const visual = skillOptionVisual(skill);
-                                                const Icon = visual.icon;
-                                                return (
-                                                    <button
-                                                        key={skill.id}
-                                                        type="button"
-                                                        className={cn(
-                                                            "flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition",
-                                                            selected ? "bg-[#eef1f4] text-[#20242a] dark:bg-[#292f37] dark:text-white" : "text-[#4d5662] hover:bg-[#f4f6f8] dark:text-[#c2c9d1] dark:hover:bg-[#242930]",
-                                                        )}
-                                                        onClick={() => {
-                                                            onSelectSkill(skill);
-                                                            setSkillPickerOpen(false);
-                                                        }}
-                                                    >
-                                                        <span className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", visual.surfaceClass)}>
-                                                            <Icon className={cn("size-3.5", visual.iconClass)} />
-                                                        </span>
-                                                        <span className="min-w-0 flex-1">
-                                                            <span className="block truncate text-xs font-medium">{skill.name}</span>
-                                                            <span className="mt-0.5 line-clamp-2 block text-[11px] leading-4 text-[#8b949f] dark:text-[#7f8996]">{skill.description}</span>
-                                                        </span>
-                                                        {selected ? <Check className="mt-0.5 size-4 shrink-0" /> : null}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                </div>
-                            }
+                            disabled={!tools.length}
+                            open={toolsOpen && !!tools.length}
+                            onOpenChange={setToolsOpen}
+                            menu={{
+                                items: tools.map((key) => ({ key, label: key })),
+                                onClick: ({ key }) => {
+                                    setToolsOpen(false);
+                                    onTool(key);
+                                },
+                            }}
                         >
-                            <Button type="text" className={creativeComposerToolButtonClass(skillPickerOpen)} icon={<Boxes className="size-4" />} aria-label="选择创作 Skill" aria-haspopup="menu" aria-expanded={skillPickerOpen}>
-                                <span className="hidden text-xs font-medium sm:inline">使用 Skill</span>
+                            <Button type="text" className={creativeComposerToolButtonClass(toolsOpen)} icon={<Boxes className="size-4" />} aria-label="创作工具" aria-haspopup="menu" aria-expanded={toolsOpen}>
+                                <span className="hidden text-xs font-medium sm:inline">创作工具</span>
                             </Button>
-                        </Popover>
+                        </Dropdown>
                         <Tooltip title="优化提示词">
                             <Button
                                 type="text"
@@ -561,7 +446,7 @@ function ComposerMentionPreview({ segments, assetsById, previewRef }: { segments
     );
 }
 
-function ComposerMediaThumbnail({ asset, compact = false, onRemove }: { asset: CreativeAsset; compact?: boolean; onRemove: (id: string) => void }) {
+function ComposerMediaThumbnail({ asset, compact = false, onRemove, onPreviewError }: { onPreviewError: (id: string) => void; asset: CreativeAsset; compact?: boolean; onRemove: (id: string) => void }) {
     const previewUrl = asset.serverUrl || asset.remoteUrl || "";
     return (
         <div
@@ -572,6 +457,7 @@ function ComposerMediaThumbnail({ asset, compact = false, onRemove }: { asset: C
             <div className="size-full overflow-hidden rounded-[7px]">
                 {asset.type === "image" ? (
                     <Image
+                        onError={() => onPreviewError(asset.id)}
                         src={imagePreviewUrl(previewUrl, 320)}
                         alt={asset.title}
                         className="!size-full object-cover"
@@ -603,82 +489,4 @@ function ComposerMediaThumbnail({ asset, compact = false, onRemove }: { asset: C
             </button>
         </div>
     );
-}
-
-function scrollHorizontalCategories(event: WheelEvent<HTMLDivElement>) {
-    if (event.currentTarget.scrollWidth <= event.currentTarget.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-    event.preventDefault();
-    event.currentTarget.scrollLeft += event.deltaY;
-}
-
-function useHorizontalMouseDragScroll<T extends HTMLElement>() {
-    const scrollRef = useRef<T>(null);
-    const dragRef = useRef({ pointerId: -1, startX: 0, startScrollLeft: 0, moved: false });
-    const suppressClickRef = useRef(false);
-
-    const onPointerDown: PointerEventHandler<T> = (event) => {
-        if (event.pointerType !== "mouse" || event.button !== 0) return;
-        dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: event.currentTarget.scrollLeft, moved: false };
-    };
-
-    const onPointerMove: PointerEventHandler<T> = (event) => {
-        const drag = dragRef.current;
-        if (drag.pointerId !== event.pointerId) return;
-        const distance = event.clientX - drag.startX;
-        if (!drag.moved && Math.abs(distance) < 4) return;
-        if (!drag.moved) {
-            drag.moved = true;
-            event.currentTarget.setPointerCapture(event.pointerId);
-        }
-        event.preventDefault();
-        event.currentTarget.scrollLeft = drag.startScrollLeft - distance;
-    };
-
-    const finishDrag: PointerEventHandler<T> = (event) => {
-        const drag = dragRef.current;
-        if (drag.pointerId !== event.pointerId) return;
-        if (drag.moved) {
-            suppressClickRef.current = true;
-            window.setTimeout(() => {
-                suppressClickRef.current = false;
-            }, 0);
-        }
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        dragRef.current.pointerId = -1;
-    };
-
-    const onClickCapture: MouseEventHandler<T> = (event) => {
-        if (!suppressClickRef.current) return;
-        event.preventDefault();
-        event.stopPropagation();
-        suppressClickRef.current = false;
-    };
-
-    return {
-        scrollRef,
-        dragScrollProps: { onPointerDown, onPointerMove, onPointerUp: finishDrag, onPointerCancel: finishDrag, onClickCapture },
-    };
-}
-
-function skillCategoryOptions(skills: SkillOption[]) {
-    const categories: Array<{ id: SkillCategory; label: string }> = [
-        { id: "all", label: "全部" },
-        { id: "image", label: "图片" },
-        { id: "video", label: "视频" },
-        { id: "edit", label: "编辑" },
-    ];
-    return categories.map((category) => ({ ...category, count: skills.filter((skill) => matchesSkillCategory(skill, category.id)).length })).filter((category) => category.id === "all" || category.count > 0);
-}
-
-function matchesSkillCategory(skill: SkillOption, category: SkillCategory) {
-    if (category === "all") return true;
-    if (category === "edit") return skill.action === "edit";
-    return skill.workspaces?.includes(category) === true;
-}
-
-function skillOptionVisual(skill: SkillOption) {
-    if (skill.action === "edit") return { icon: Sparkles, surfaceClass: "bg-violet-50 dark:bg-violet-400/10", iconClass: "text-violet-600 dark:text-violet-300" };
-    if (skill.workspaces?.includes("video")) return { icon: FileVideo, surfaceClass: "bg-emerald-50 dark:bg-emerald-400/10", iconClass: "text-emerald-600 dark:text-emerald-300" };
-    if (skill.workspaces?.includes("image")) return { icon: ImageIcon, surfaceClass: "bg-sky-50 dark:bg-sky-400/10", iconClass: "text-sky-600 dark:text-sky-300" };
-    return { icon: Boxes, surfaceClass: "bg-slate-100 dark:bg-slate-400/10", iconClass: "text-slate-600 dark:text-slate-300" };
 }

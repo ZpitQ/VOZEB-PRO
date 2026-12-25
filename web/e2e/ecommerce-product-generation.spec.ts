@@ -1025,38 +1025,106 @@ test("large-product-reference:四千二百多万像素商品整图生成并刷�
     }
 });
 
-test("style-preset:个人风格保存、改名、优先级和取消", async ({ page }) => {
+test("creation-tools:草稿按素材变化，逐张指定用途，引用失效不误发", async ({ page }) => {
+    const writes: string[] = [];
+    page.on("request", (r) => {
+        if (r.method() === "POST" && /\/api\/(creative|agent)\//.test(r.url())) writes.push(new URL(r.url()).pathname);
+    });
     await page.goto("/create");
-    await page.getByRole("button", { name: "选择创作 Skill" }).click();
-    await page.getByText("电商生图", { exact: true }).last().click();
-    const button = page.getByRole("button", { name: "电商风格预设" });
     const editor = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
-    await editor.fill("为客厅设计暖光氛围");
-    await button.click();
-    const modal = page.getByRole("dialog");
-    await expect(modal.getByText(/环境材质偏好/)).not.toContainText("中性日光");
-    await modal.getByText("应用到本轮").click();
-    await editor.fill("仅借图片2的留白，使用自然中性光");
-    await button.click();
-    await expect(modal.getByText(/环境材质偏好/)).not.toContainText("色调偏好");
-    await modal.getByLabel("预设名称").fill("测试风格");
-    await modal.getByText("保存预设").click();
-    await expect(modal.getByText("保存修改")).toBeVisible();
-    await modal.getByLabel("预设名称").fill("客厅样式");
-    const renamed = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().includes("/api/my-prompts/"));
-    await modal.getByText("保存修改").click();
-    expect((await renamed).ok()).toBe(true);
-    await modal.getByText("应用到本轮").click();
-    await expect(button).toContainText("客厅样式");
-    await editor.fill("只把右侧椅子改为红色");
-    await expect(button).toContainText("风格已暂停");
-    await button.click();
-    await expect(modal.getByLabel("预设名称")).toHaveValue("客厅样式");
-    await modal.getByText("删除预设").click();
-    await page.getByText("确认删除", { exact: true }).click();
-    await expect(modal.getByText("删除预设")).toHaveCount(0);
-    await modal.getByText("不使用风格").click();
-    await expect(button).toHaveText("风格预设");
+    const group = page.getByRole("group", { name: "推荐工具" });
+    const actions = group.getByRole("button");
+    const menu = page.getByRole("button", { name: "创作工具", exact: true });
+    await expect(actions).toHaveText(["商品主图", "场景图", "详情特写", "营销海报"]);
+    await actions.first().click();
+    await expect(editor).toHaveValue(/主图/);
+    await expect(page.getByRole("button", { name: "常用与房间" })).toBeVisible();
+    await expect(group).toBeHidden();
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(editor).toHaveValue("");
+    const file = uploadFixture(cases[0].fixturePath, "a.webp", cases[0].fixtureSha256);
+    const input = page.locator('input[type="file"][multiple]');
+    await input.setInputFiles(file);
+    await editor.fill(" @图片1 ");
+    await expect(actions).toHaveText(["换场景", "白底图", "细节特写", "多角度拍摄"]);
+    await editor.fill("保留我的原文");
+    await expect(group).toBeHidden();
+    await menu.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "白底图" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.click();
+    await page.getByRole("menuitem", { name: "换场景" }).click();
+    await expect(editor).toHaveValue(/^保留我的原文\n@图片1/);
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(editor).toHaveValue("保留我的原文");
+    await editor.fill("");
+    await input.setInputFiles([
+        { ...file, name: "b.webp" },
+        { ...file, name: "c.webp" },
+    ]);
+    await expect(actions).toHaveText(["商品融入场景", "参考风格", "参考构图", "多角度参考"]);
+    await group.getByText("参考构图").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "填入草稿" })).toBeDisabled();
+    async function role(i: number, text: string) {
+        await dialog.getByLabel(`图片${i}用途`).click();
+        await page
+            .locator(".ant-select-dropdown:visible .ant-select-item-option-content")
+            .filter({ hasText: new RegExp(`^${text}$`) })
+            .click();
+        await expect(page.locator(".ant-select-dropdown:visible")).toHaveCount(0);
+    }
+    await role(2, "商品");
+    await role(1, "构图");
+    await role(3, "光线");
+    await dialog.getByText("填入草稿").click();
+    await expect(editor).toHaveValue("参考@图片1的构图，修改@图片2，参考@图片3的光线。");
+    await editor.fill((await editor.inputValue()) + "用户补充");
+    await page.getByRole("button", { name: "移除a.webp" }).click();
+    await expect(page.getByText("解除绑定，改用普通输入")).toBeVisible();
+    await expect(editor).toHaveValue(/用户补充$/);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(page.getByText("引用失效，请移除不可用图片并重新选择工具")).toBeVisible();
+    expect(writes).toEqual([]);
+});
+
+test("creation-tools:旧风格条目保留但不读取、不拼接，显式参数不变", async ({ page, request }) => {
+    const legacy = { category: "电商风格预设", title: "历史风格", prompt: "美式中性日光、自然木质、主体居中、少量点缀" };
+    expect((await request.post("/api/my-prompts", { data: legacy })).ok()).toBe(true);
+    const reads: string[] = [];
+    page.on("request", (r) => {
+        if (r.url().includes("/api/agent/skills") || decodeURIComponent(r.url()).includes(legacy.category)) reads.push(r.url());
+    });
+    await page.route("**/api/agent/runs", (route) => route.fulfill({ status: 503, json: { code: 503, msg: "Fixture captured request" } }));
+    await page.goto("/create");
+    await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+    await expect(page.getByRole("button", { name: /Skill|风格预设/ })).toHaveCount(0);
+    await switchImageModel(page);
+    const settings = page.getByRole("button", { name: /^生成参数：/ });
+    await settings.click();
+    const preferences = page.locator("[data-creative-generation-preferences]");
+    await preferences.getByRole("button", { name: "选择图片比例 1:1", exact: true }).click();
+    await preferences.getByRole("tab", { name: "输出", exact: true }).click();
+    await preferences.getByRole("button", { name: "选择图片画质 中画质", exact: true }).click();
+    await preferences.getByRole("group", { name: "选择图片生成数量" }).getByRole("button", { name: /2/ }).click();
+    await settings.click();
+    await page.locator('input[type="file"][multiple]').setInputFiles(uploadFixture(cases[0].fixturePath, "product.webp", cases[0].fixtureSha256));
+    await page.getByRole("group", { name: "推荐工具" }).getByText("换场景").click();
+    await page.getByRole("button", { name: "取消工具" }).click();
+    const prompt = "生成暖光日式风格的商品图";
+    await page.getByRole("textbox", { name: "描述你想生成或修改的图片" }).fill(prompt);
+    const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/agent/runs"));
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const body = (await sent).postDataJSON();
+    expect(body.prompt).toBe(prompt);
+    expect(body.modelIds).toHaveLength(1);
+    expect(body.preferences.image).toMatchObject({ size: "1:1", quality: "medium", count: 2 });
+    expect(body.assetIds).toHaveLength(1);
+    expect(body).not.toHaveProperty("skillIds");
+    expect(reads).toEqual([]);
+    const list = await request.get("/api/my-prompts", { params: { category: legacy.category } });
+    expect((await list.json()).items).toContainEqual(expect.objectContaining(legacy));
 });
 
 test("historical-branch:关闭质检仍可下载连续编辑并从较早结果建立分支", async ({ page, request }, testInfo) => {
@@ -1095,7 +1163,9 @@ test("historical-branch:关闭质检仍可下载连续编辑并从较早结果�
     const draft = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
     await expect(draft).toHaveValue(/@图片1 .*露出商品左侧约10°/);
     await expect(page.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
-    await draft.fill("");
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(draft).toHaveValue("");
+    await expect(page.getByRole("button", { name: "添加参考图片", exact: true })).toBeVisible();
 
     const secondPrompt = "让场景光线再亮一点。";
     const second = await submitPrompt(page, secondPrompt, { reusePage: true });
@@ -1123,6 +1193,21 @@ test("historical-branch:关闭质检仍可下载连续编辑并从较早结果�
         name: "更多本轮创作操作",
     });
     await expect(roundActionButtons).toHaveCount(2);
+    const group = page.getByRole("group", { name: "推荐工具" });
+    await expect(group.getByRole("button")).toHaveText(["选择基准图"]);
+    await group.getByText("选择基准图").click();
+    await page.getByRole("dialog").getByRole("button", { name: "结果 2" }).click();
+    const base = group.getByRole("img", { name: "当前基准图" });
+    await expect(base).toBeVisible();
+    const src = await base.getAttribute("src");
+    await page.locator('input[type="file"][multiple]').setInputFiles(uploadFixture(cases[0].fixturePath, "next.webp", cases[0].fixtureSha256));
+    await expect(group.getByText("白底图")).toBeVisible();
+    await page.getByRole("button", { name: "移除next.webp" }).click();
+    await expect(base).toHaveAttribute("src", src!);
+    await group.getByText("局部修改").click();
+    await expect(draft).toHaveValue(/@图片1/);
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(draft).toHaveValue("");
     await roundActionButtons.first().click();
     await page.getByRole("menuitem", { name: "引用结果" }).click();
     const branchPrompt = "从这张较早结果把背景改成现代厨房。";
@@ -1878,7 +1963,7 @@ test("m5:房间套用接受纯图片标签但不覆盖正文", async ({ page, re
     const original = await waitForRun(request, created.runId, "completed");
     await expectProductResult(page);
     await page.getByRole("button", { name: "更多本轮创作操作" }).last().click();
-    await page.getByText("保存房间", { exact: true }).click();
+    await page.getByRole("menuitem", { name: "保存房间", exact: true }).click();
     const modal = page.getByRole("dialog");
     await modal.getByLabel("记录名称").fill("测试房间");
     await modal.getByText("保存记录").click();

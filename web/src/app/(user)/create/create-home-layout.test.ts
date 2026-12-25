@@ -12,7 +12,7 @@ describe("create Agent home layout", () => {
         expect(page).not.toContain("CREATIVE_UPLOAD_ACCEPT");
         expect(page).not.toContain("frameInputRef");
         expect(page).not.toContain("onSelectVideoFrame");
-        expect(page).toContain('void listAgentSkills("image")');
+        expect(page).not.toContain("listAgentSkills");
         expect(page).toContain('!file.type.startsWith("image/")');
         expect(page).toContain('agent.selectedAssets.filter((asset) => asset.type === "image")');
         expect(composer).not.toContain("creativeModeOptions");
@@ -77,7 +77,7 @@ describe("create Agent home layout", () => {
         expect(composer).toContain("<ComposerMediaThumbnail key={asset.id} asset={asset} compact={compact}");
         expect(composer).toContain("autoSize={compactMode ? { minRows: 1, maxRows: 1 }");
         expect(composer).toContain("<CreativeGenerationControls");
-        expect(composer).toContain("使用 Skill");
+        expect(composer).toContain("创作工具");
         expect(composer).toContain('aria-label={optimizing ? "正在优化提示词" : "优化提示词"}');
         expect(composer).toContain("disabled:!bg-none");
         expect(page).toContain("optimizePrompt");
@@ -111,10 +111,6 @@ describe("create Agent home layout", () => {
         expect(preferences).not.toContain("修改后立即生效，例如 1024 × 1536");
         expect(preferences).not.toContain("恢复智能");
         expect(composer).not.toContain("CreativeImageSizeControl");
-        const pointerDownHandler = composer.slice(composer.indexOf("const onPointerDown"), composer.indexOf("const onPointerMove"));
-        const pointerMoveHandler = composer.slice(composer.indexOf("const onPointerMove"), composer.indexOf("const finishDrag"));
-        expect(pointerDownHandler).not.toContain("setPointerCapture");
-        expect(pointerMoveHandler).toContain("setPointerCapture");
         expect(inspiration).toContain("灵感发现");
         expect(inspiration).toContain("使用提示词");
         expect(inspiration).toContain("复制提示词");
