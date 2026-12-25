@@ -4,14 +4,14 @@ import type { CreativeAsset } from "@/lib/creative-runtime-contract";
 import { imagePreviewUrl } from "@/lib/media-image-url";
 import { referenceDraft, referenceRoles } from "../creation-tools";
 
-export function ReferenceRoles({ title, images, close, fill }: { title: keyof typeof referenceRoles; images: CreativeAsset[]; close: () => void; fill: (draft: string) => void }) {
+export function ReferenceRoles({ title, images, close, fill }: { title: keyof typeof referenceRoles; images: CreativeAsset[]; close: () => void; fill: (draft: string, roles: string[]) => void }) {
     const [roles, setRoles] = useState<string[]>(() => images.map(() => ""));
     const transfer = title === "商品融入场景";
     const choices = ["商品", ...(transfer ? ["场景"] : []), "构图", "风格", "光线", "商品身份"];
     const valid = roles.every(Boolean) && roles.filter((r) => r === "商品").length === 1 && (!transfer || roles.filter((r) => r === "场景").length === 1);
     const draft = valid ? referenceDraft(roles) : "";
     return (
-        <Modal open title={title} onCancel={close} okText="填入草稿" okButtonProps={{ disabled: !valid }} onOk={() => fill(draft)}>
+        <Modal open title={title} onCancel={close} okText="填入草稿" okButtonProps={{ disabled: !valid }} onOk={() => fill(draft, roles)}>
             <p className="mb-3">请选择一张商品图{transfer ? "和一张场景图" : ""}，逐张核对用途。其他角度的同款商品请选择「商品身份」。</p>
             <div className="grid max-h-[46vh] gap-3 overflow-auto">
                 {images.map((asset, i) => (

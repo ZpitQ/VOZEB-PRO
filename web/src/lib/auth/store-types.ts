@@ -485,6 +485,7 @@ export type AuthSettings = {
     defaultModels: SystemDefaultModels;
     ecommerceGenerationEnabled: boolean;
     ecommerceVisualQualityCheckEnabled: boolean;
+    ecommerceRules: import("@/lib/ecommerce-rules").EcommerceRules;
     ecommerceModelRoles: EcommerceModelRoles;
     agentSkills: AgentSkill[];
 };

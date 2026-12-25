@@ -1,3 +1,4 @@
+import { backgroundIntent } from "@/lib/ecommerce-rules";
 import { resolveEcommerceRoleCandidates } from "@/lib/server/ecommerce-model-routing";
 import { resolveConfiguredModelPointCost } from "@/lib/model-point-cost";
 import { selectCurrentSceneBaseline } from "@/lib/server/agent-run-store";
@@ -68,6 +69,10 @@ export async function POST(request: Request) {
         const input = normalizeCreativeRunRequest(await readJsonBody<unknown>(request));
         const existing = await getAgentRunByClientRequestId(user.id, input.clientRequestId);
         if (existing) return NextResponse.json({ code: 0, data: { run: await publicAgentRunForRequest(existing, request), created: false }, msg: "Agent 任务已存在" });
+        if (input.surface === "chat" && (!input.preferences || input.preferences.mode === "image")) {
+            const intent = backgroundIntent(input.prompt);
+            if (intent.studio && intent.keep) throw new CreativeRuntimeInputError("请选择纯白背景或保留原房间，不能同时使用两种背景");
+        }
         if (
             input.clientRequestId.startsWith("series-") &&
             (input.surface !== "chat" ||
@@ -89,7 +94,7 @@ export async function POST(request: Request) {
             10 * 60 * 1000,
             settings.generationConcurrency.agent,
             async () => {
-                const created = await createAgentRun(user.id, input);
+                const created = await createAgentRun(user.id, input, settings.ecommerceRules);
                 if (created.created) {
                     const origin = resolveInternalOrigin(new URL(request.url).origin);
                     after(() => runGenerationTaskRecoveryBatch({ origin, cookie: request.headers.get("cookie") || "", limit: 1, taskIds: [created.run.id] }));

@@ -218,6 +218,7 @@ export type EcommerceManualRegion = {
 
 export type EcommerceEditPlan = {
     taskId?: string;
+    creationRules?: import("@/lib/ecommerce-rules").ImageRules;
     selectedSkills?: import("./agent-run-audit").AgentRunSkillSnapshot[];
     planVersion: typeof ECOMMERCE_EDIT_PLAN_V7_VERSION | typeof ECOMMERCE_EDIT_PLAN_V6_VERSION | typeof ECOMMERCE_EDIT_PLAN_VERSION | "ecommerce-edit.v4" | "ecommerce-edit.v3" | "ecommerce-edit.v2" | "ecommerce-edit.v1";
     photography?: EcommercePhotographyPlan;

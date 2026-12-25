@@ -23,6 +23,7 @@ test("public session omits internal configuration fields", async ({ request }) =
     const serialized = JSON.stringify(payload.settings);
     expect(serialized).not.toContain("advancedConfig");
     expect(serialized).not.toContain("agentSkills");
+    expect(serialized).not.toContain("ecommerceRules");
     expect(serialized).not.toContain('"mail"');
     expect(serialized).not.toContain("VOZEB_PRO_");
 });

@@ -1,3 +1,4 @@
+import { optimizationContext } from "@/lib/prompt-optimization-context";
 import { NextResponse } from "next/server";
 
 import { readJsonBody } from "@/lib/auth/request";
@@ -13,7 +14,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 2400;
 
-type PromptOptimizationBody = { requestId?: unknown; prompt?: unknown; mode?: unknown };
+type PromptOptimizationBody = { requestId?: unknown; prompt?: unknown; mode?: unknown; context?: unknown };
 const modes = new Set(["agent", "image", "video", "audio"]);
 
 export async function POST(request: Request) {
@@ -30,9 +31,10 @@ export async function POST(request: Request) {
         throw error;
     }
     const requestId = text(body.requestId, 160);
-    const prompt = text(body.prompt, CREATE_AGENT_PROMPT_MAX_LENGTH);
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+    if (prompt.length > CREATE_AGENT_PROMPT_MAX_LENGTH) return NextResponse.json({ code: 400, data: null, msg: `提示词不能超过 ${CREATE_AGENT_PROMPT_MAX_LENGTH} 字` }, { status: 400 });
     const mode = modes.has(String(body.mode || "")) ? (body.mode as "agent" | CreativeGenerationMode) : "agent";
-    if (!requestId || !prompt) return NextResponse.json({ code: 400, data: null, msg: "请先输入需要优化的提示词" }, { status: 400 });
+    if (!requestId || !prompt.replace(/@图片\d+/gu, "").trim()) return NextResponse.json({ code: 400, data: null, msg: "请先输入需要优化的提示词" }, { status: 400 });
 
     try {
         const optimizedPrompt = await optimizeCreativePrompt({
@@ -41,6 +43,7 @@ export async function POST(request: Request) {
             userId: user.id,
             requestId,
             prompt,
+            context: mode === "image" ? optimizationContext(body.context) : undefined,
             mode,
         });
         return NextResponse.json({ code: 0, data: { prompt: optimizedPrompt }, msg: "OK" });

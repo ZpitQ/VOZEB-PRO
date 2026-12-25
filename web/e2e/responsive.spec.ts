@@ -355,7 +355,15 @@ test("creative composer optimizes the current prompt without sending it", async 
     await optimize.click();
 
     await expect(input).toHaveValue("生成一张国风人物海报，突出人物主体与传统服饰细节。");
+    const undo = page.getByRole("button", { name: "撤销优化" });
+    await undo.click();
+    await expect(input).toHaveValue("做个国风人物海报");
     expect(optimizationRequests).toBe(1);
+    await optimize.click();
+    await expect(undo).toBeVisible();
+    await input.fill("继续手动修改");
+    await expect(undo).toHaveCount(0);
+    await expect(input).toHaveValue("继续手动修改");
     expect(runCreates).toBe(0);
     await expectNoHorizontalOverflow(page, "creative prompt optimizer");
 });

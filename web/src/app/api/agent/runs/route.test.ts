@@ -84,17 +84,27 @@ describe("POST /api/agent/runs", () => {
         expect(mocks.createAgentRun).not.toHaveBeenCalled();
     });
 
+    it("asks for a single background before scheduling contradictory instructions", async () => {
+        const response = await POST(request({ ...validInput(), prompt: "换成纯白背景，同时完整保留原客厅" }));
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("请选择");
+        expect(mocks.createAgentRun).not.toHaveBeenCalled();
+    });
     it("creates a pre-scheduled run and queues recovery without a second task update", async () => {
         const run = { id: "new-run", userId: "user", clientRequestId: "request-one" };
         mocks.createAgentRun.mockResolvedValue({ run, conversation: { id: "conversation" }, created: true });
         const response = await POST(request(validInput()));
         expect(await response.json()).toMatchObject({ data: { run: { id: "new-run" }, conversation: { id: "conversation" }, created: true } });
-        expect(mocks.createAgentRun).toHaveBeenCalledWith("user", {
-            ...validInput(),
-            conversationId: undefined,
-            skillIds: [],
-            modelIds: [],
-        });
+        expect(mocks.createAgentRun).toHaveBeenCalledWith(
+            "user",
+            {
+                ...validInput(),
+                conversationId: undefined,
+                skillIds: [],
+                modelIds: [],
+            },
+            undefined,
+        );
         expect(mocks.after).toHaveBeenCalledWith(expect.any(Function));
     });
 });

@@ -136,6 +136,7 @@ export type AppSettingsRecord = {
     defaultModels: JsonValue;
     ecommerceGenerationEnabled: boolean;
     ecommerceVisualQualityCheckEnabled: boolean;
+    ecommerceRules: JsonValue;
     ecommerceModelRoles: JsonValue;
     agentSkills: JsonValue;
     createdAt: string;

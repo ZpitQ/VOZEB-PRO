@@ -1,3 +1,4 @@
+import { readEcommerceRules } from "@/lib/ecommerce-rules";
 import { NextResponse } from "next/server";
 
 import { AuthInputError, getFreshAuthSettings, isAuthInputError, setAuthSettings, type AuthSettings, type SiteSocialKey, type SiteSocialSettings } from "@/lib/auth/store";
@@ -68,6 +69,11 @@ export async function PATCH(request: Request) {
             patch.logicalModels = logicalModels;
             patch.defaultModels = normalizedDefaults;
         }
+        if (body.ecommerceRules !== undefined) {
+            const rules = readEcommerceRules(body.ecommerceRules);
+            if (!rules) throw new AuthInputError("请填写内容或恢复默认");
+            patch.ecommerceRules = rules;
+        }
         if (body.ecommerceModelRoles && typeof body.ecommerceModelRoles === "object") {
             const logicalModels = patch.logicalModels || currentSettings.logicalModels;
             const errors = ecommerceModelRoleValidationErrors(body.ecommerceModelRoles, logicalModels);
@@ -77,7 +83,8 @@ export async function PATCH(request: Request) {
         if (Array.isArray(body.agentSkills)) patch.agentSkills = body.agentSkills;
         if (!Object.keys(patch).length) return NextResponse.json({ error: "没有可更新的设置" }, { status: 400 });
 
-        const settings = await setAuthSettings(patch);
+        const saved = await setAuthSettings(patch);
+        const settings = patch.ecommerceRules ? await getFreshAuthSettings() : saved;
         if (patch.site) invalidatePublicSiteSettings();
         await safeRecordAuditLog({
             action: "admin.settings.update",
@@ -119,6 +126,7 @@ const SETTINGS_PERMISSION_BY_FIELD = {
     defaultModels: "upstream.manage",
     ecommerceGenerationEnabled: "upstream.manage",
     ecommerceVisualQualityCheckEnabled: "upstream.manage",
+    ecommerceRules: "upstream.manage",
     ecommerceModelRoles: "upstream.manage",
     agentSkills: "upstream.manage",
 } as const satisfies Partial<Record<keyof AuthSettings, AdminPermission>>;

@@ -1,3 +1,4 @@
+import { defaultEcommerceRules, readEcommerceRules } from "@/lib/ecommerce-rules";
 import { randomUUID } from "node:crypto";
 
 import { formatAccountId, parseAccountId } from "@/lib/account-id";
@@ -259,6 +260,7 @@ export function normalizeSettings(settings: AuthSettings): AuthSettings {
         defaultModels: normalizeDefaultModelsConfig(settings.defaultModels, logicalModels, systemChannels),
         ecommerceGenerationEnabled: settings.ecommerceGenerationEnabled === true,
         ecommerceVisualQualityCheckEnabled: settings.ecommerceVisualQualityCheckEnabled === true,
+        ecommerceRules: readEcommerceRules(settings.ecommerceRules) || { ...defaultEcommerceRules },
         ecommerceModelRoles: normalizeEcommerceModelRoles(settings.ecommerceModelRoles, logicalModels),
         agentSkills: normalizeAgentSkills(settings.agentSkills),
     };

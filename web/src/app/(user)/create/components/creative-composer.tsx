@@ -1,4 +1,5 @@
 "use client";
+import { hasBody } from "../creation-tools";
 
 import { Button, Dropdown, Image, Input, Popover, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
@@ -116,6 +117,11 @@ export function CreativeComposer({
         setToolsOpen(false);
         setMentionQuery(null);
     }, [compact]);
+
+    const optimize = () => {
+        setMentionQuery(null);
+        onOptimize();
+    };
 
     const updateComposerValue = (next: string, cursor: number) => {
         caretRef.current = cursor;
@@ -318,10 +324,10 @@ export function CreativeComposer({
                                     className="!size-11 !min-w-11 !rounded-xl !text-[#66717e] hover:!bg-[#f2f4f6] hover:!text-[#20242a] disabled:!bg-transparent disabled:!text-[#b3bac4] dark:!text-[#a3acb7] dark:hover:!bg-[#292f37] dark:hover:!text-white"
                                     icon={<WandSparkles className="size-4" />}
                                     loading={optimizing}
-                                    disabled={busy || !value.trim()}
+                                    disabled={busy || !hasBody(value)}
                                     onClick={(event) => {
                                         event.stopPropagation();
-                                        onOptimize();
+                                        optimize();
                                     }}
                                     aria-label={optimizing ? "正在优化提示词" : "优化提示词"}
                                 />
@@ -389,8 +395,8 @@ export function CreativeComposer({
                                 className={creativeComposerToolButtonClass(false)}
                                 icon={<WandSparkles className="size-4" />}
                                 loading={optimizing}
-                                disabled={busy || !value.trim()}
-                                onClick={onOptimize}
+                                disabled={busy || !hasBody(value)}
+                                onClick={optimize}
                                 aria-label={optimizing ? "正在优化提示词" : "优化提示词"}
                             >
                                 <span className="hidden text-xs font-medium sm:inline">优化</span>

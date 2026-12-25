@@ -299,10 +299,15 @@ function selectedToolName(payload) {
     const explicit = tool?.name || tool?.function?.name || "";
     if (explicit) return explicit;
     const source = JSON.stringify(payload);
-    return ["create_agent_plan", "plan_workbench_action", "review_creative_outputs", "analyze_ecommerce_references", "plan_ecommerce_edit", "check_ecommerce_results", "decompose_ecommerce_image", "make_plan"].find((name) => source.includes(name)) || "";
+    return (
+        ["optimize_creative_prompt", "create_agent_plan", "plan_workbench_action", "review_creative_outputs", "analyze_ecommerce_references", "plan_ecommerce_edit", "check_ecommerce_results", "decompose_ecommerce_image", "make_plan"].find((name) =>
+            source.includes(name),
+        ) || ""
+    );
 }
 
 async function toolArguments(name, payload) {
+    if (name === "optimize_creative_prompt") return { optimizedPrompt: `${plannerRequestText(payload)}，保持其余部分不变。` };
     if (name === "analyze_ecommerce_references") return ecommerceVisualAnalysisArguments(payload);
     if (name === "plan_ecommerce_edit") return ecommerceEditPlanArguments(payload);
     if (name === "check_ecommerce_results") return ecommerceQualityArguments(payload);
@@ -478,7 +483,7 @@ async function ecommerceVisualAnalysisArguments(payload) {
     const imageEvidence = await Promise.all(ecommerceImageDataUrls(payload).map(fixtureImageBackgroundEvidence));
     const userRequest = String(input.userRequest || "");
     const ambiguous = /无法判断角色/.test(userRequest) || assets.some((asset) => /ambiguous/i.test(String(asset?.title || "")));
-    const localEdit = /再亮一点|较早结果|背景改成|局部|去掉|移除/.test(userRequest);
+    const localEdit = /再亮一点|较早结果|背景改成|局部|去掉|移除|调整摄影机位|只把墙面改成/.test(userRequest);
     const version = ecommerceToolProperties(payload).analysisVersion?.enum?.[0] || "ecommerce-visual-analysis.v1";
     const sceneOnly = /只加柜面花瓶|无商品锚点|场景只加花瓶/.test(userRequest);
     return {

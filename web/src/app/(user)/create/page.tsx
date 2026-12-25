@@ -58,7 +58,9 @@ export default function CreatePage() {
     const promptValueRef = useRef("");
     const promptRevisionRef = useRef(0);
     const optimizingRef = useRef(false);
+    const optimizationContextRevision = useRef(0);
     const [prompt, setPrompt] = useState("");
+    const [undoPrompt, setUndoPrompt] = useState<string>();
     const [optimizingPrompt, setOptimizingPrompt] = useState(false);
     const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
     const [smartPlanning, setSmartPlanning] = useState(true);
@@ -77,7 +79,7 @@ export default function CreatePage() {
     const [referenceTool, setReferenceTool] = useState<keyof typeof referenceRoles>();
     const [failedImages, setFailedImages] = useState<string[]>([]);
     const [needsRebind, setNeedsRebind] = useState(false);
-    const [tool, setTool] = useState<{ name: string; ids: string[]; added?: string; before: string; filled: string }>();
+    const [tool, setTool] = useState<{ name: string; ids: string[]; roles?: string[]; added?: string; before: string; filled: string }>();
     const publicSettings = usePublicSessionStore((state) => state.payload?.settings);
     const siteTitle = resolveSiteTitle(publicSettings?.site?.title);
     const [series, setSeries] = useState<string>();
@@ -96,6 +98,7 @@ export default function CreatePage() {
     const updatePrompt = useCallback((value: string) => {
         promptValueRef.current = value;
         promptRevisionRef.current += 1;
+        setUndoPrompt(undefined);
         setPrompt(value);
     }, []);
 
@@ -333,18 +336,31 @@ export default function CreatePage() {
     };
 
     const optimizeCurrentPrompt = async () => {
-        const source = promptValueRef.current.trim();
-        if (!source || optimizingRef.current) return;
+        const source = promptValueRef.current;
+        if (!hasBody(source) || optimizingRef.current) return;
         const revision = promptRevisionRef.current;
+        const contextRevision = optimizationContextRevision.current;
         optimizingRef.current = true;
         setOptimizingPrompt(true);
         try {
-            const optimized = await optimizePrompt({ requestId: `prompt-${crypto.randomUUID()}`, prompt: source, mode: creationMode });
-            if (promptRevisionRef.current !== revision) {
+            const optimized = await optimizePrompt({
+                requestId: `prompt-${crypto.randomUUID()}`,
+                prompt: source.trim(),
+                mode: creationMode,
+                context: {
+                    tool: room ? "套用房间" : tool?.name,
+                    references: room ? ["商品", "场景"] : selectedImageAssets.map((asset, index) => tool?.roles?.[index] || (asset.sourceRunId && asset.sourceRunId !== "upload" ? "基准图" : "未指定")),
+                    continuation: !!room || (selectedImageAssets.length ? selectedImageAssets.some((asset) => asset.sourceRunId && asset.sourceRunId !== "upload") : !!baseline),
+                    strictMask: strictMask || strictMaskIntent(source) === true,
+                    image: requestedPreferences.image,
+                },
+            });
+            if (promptRevisionRef.current !== revision || contextRevision !== optimizationContextRevision.current) {
                 message.info("输入内容已变化，未覆盖当前提示词");
                 return;
             }
             updatePrompt(optimized);
+            setUndoPrompt(source);
             window.requestAnimationFrame(() => inputRef.current?.focus());
             message.success("提示词已优化");
         } catch (error) {
@@ -519,6 +535,11 @@ export default function CreatePage() {
     const baseline = baselineId ? results.find((asset) => asset.id === baselineId) : results.length === 1 && !agent.hasOlderMessages ? results[0] : undefined;
     const toolsBusy =
         agent.sending || agent.conversationLoading || agent.messages.some((item) => item.role === "assistant" && item.status === "running") || Object.values(agent.runDetails).some((run) => run.status === "planning" || run.status === "running");
+    // Submission itself replaces local references and can create a conversation. Only invalidate optimization here, not the pending submit's draft cleanup.
+    useEffect(() => {
+        optimizationContextRevision.current++;
+        setUndoPrompt(undefined);
+    }, [agent.conversationId, agent.selectedAssetIds, tool, strictMask, baselineId, room, requestedPreferences.image, failedImages]);
     const invalidTool = tool && (unavailable || tool.ids.some((id, i) => selectedImageAssetIds[i] !== id));
     useEffect(() => {
         if (!invalidTool || toolsBusy) return;
@@ -529,7 +550,7 @@ export default function CreatePage() {
     const canUseSingleModel = smartPlanning || selectedModelIds.length === 1;
     const tools = creationTools({ busy: toolsBusy || unavailable || !!room, images: selectedImageAssets.length, results: results.length, baseline: !!baseline, canUseSingleModel });
 
-    function fillTool(name: string, text: string, base?: string) {
+    function fillTool(name: string, text: string, base?: string, roles?: string[]) {
         const before = tool && tool.filled === promptValueRef.current ? tool.before : promptValueRef.current;
         const filled = hasBody(before) ? `${before}\n${text}` : text;
         if (filled.length > 4000) {
@@ -539,7 +560,7 @@ export default function CreatePage() {
         const added = base && !agent.selectedAssetIds.includes(base) ? base : undefined;
         if (added && !toggleReferencedAsset(added)) return;
         setNeedsRebind(false);
-        setTool({ name, ids: added ? [added] : selectedImageAssetIds, added: added || (tool?.added && selectedImageAssetIds.includes(tool.added) ? tool.added : undefined), before, filled });
+        setTool({ name, roles, ids: added ? [added] : selectedImageAssetIds, added: added || (tool?.added && selectedImageAssetIds.includes(tool.added) ? tool.added : undefined), before, filled });
         updatePrompt(filled);
         window.requestAnimationFrame(() => inputRef.current?.focus());
     }
@@ -607,6 +628,11 @@ export default function CreatePage() {
                             }}
                         >
                             严格蒙版
+                        </Button>
+                    )}
+                    {undoPrompt !== undefined && !optimizingPrompt && (
+                        <Button size="small" onClick={() => updatePrompt(undoPrompt)}>
+                            撤销优化
                         </Button>
                     )}
                     {!toolsBusy && needsRebind && (
@@ -765,8 +791,8 @@ export default function CreatePage() {
                     title={referenceTool}
                     images={selectedImageAssets}
                     close={() => setReferenceTool(undefined)}
-                    fill={(text) => {
-                        fillTool(referenceTool, text);
+                    fill={(text, roles) => {
+                        fillTool(referenceTool, text, undefined, roles);
                         setReferenceTool(undefined);
                     }}
                 />

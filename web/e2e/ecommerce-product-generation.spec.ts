@@ -261,6 +261,121 @@ test("image-family:后台保存手动家族并恢复自动识别", async ({ page
     await expect(page.getByText(/GPT Image（上游名称/).first()).toBeVisible();
 });
 
+test("creation-rules:保存失败、迟到响应、恢复草稿与回读", async ({ page, request }) => {
+    const read = async () => (await (await request.get("/api/admin/settings")).json()).settings;
+    const original = await read();
+    const open = async () => {
+        await page.goto("/admin?section=channels");
+        await page.getByRole("tab", { name: "电商流程", exact: true }).click();
+    };
+    await open();
+    const section = page.getByRole("region", { name: "电商创作规则" });
+    const photo = section.getByLabel("商业摄影要求", { exact: true });
+    const save = section.getByRole("button", { name: "保存创作规则" });
+    await expect(section.getByRole("textbox")).toHaveCount(3);
+    await photo.fill("  ");
+    await expect(save).toBeDisabled();
+    await expect(section.getByRole("alert")).toBeVisible();
+    await photo.fill("A-one");
+    await page.route("**/api/admin/settings", async (route) => {
+        if (route.request().method() !== "PATCH") return route.continue();
+        expect(Object.keys(route.request().postDataJSON())).toEqual(["ecommerceRules"]);
+        await route.fulfill({ status: 503, json: { error: "保存失败" } });
+    });
+    await save.click();
+    await expect(section.getByRole("status")).toContainText("未生效");
+    await expect(photo).toHaveValue("A-one");
+    expect((await read()).ecommerceRules).toEqual(original.ecommerceRules);
+    await page.unroute("**/api/admin/settings");
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/admin/settings", async (route) => {
+        if (route.request().method() !== "PATCH") return route.continue();
+        const response = await route.fetch();
+        await gate.promise;
+        await route.fulfill({ response });
+    });
+    try {
+        await save.click();
+        await expect.poll(async () => (await read()).ecommerceRules.photography).toBe("A-one");
+        await photo.fill("A-two");
+        gate.resolve();
+        await expect(page.getByText("电商创作规则已保存")).toBeVisible();
+        await expect(photo).toHaveValue("A-two");
+        await section.getByLabel("恢复默认商业摄影要求").click();
+        await open();
+        await expect(photo).toHaveValue("A-one");
+        await section.getByLabel("恢复默认商业摄影要求").click();
+        await save.click();
+        await expect.poll(read).toEqual(original);
+        expect((await protocolFixtureState(request)).requests.filter((item) => item.method === "POST")).toHaveLength(0);
+    } finally {
+        gate.resolve();
+        await request.patch("/api/admin/settings", { data: { ecommerceRules: original.ecommerceRules } });
+    }
+});
+
+test("creation-rules:本地引用仅发文本优化，发送最终编辑稿并冻结本轮规则", async ({ page, request }) => {
+    const before = (await (await request.get("/api/admin/settings")).json()).settings.ecommerceRules;
+    const patch = async (photography: string) => expect((await request.patch("/api/admin/settings", { data: { ecommerceRules: { photography, scene: "SCENE_TAG", optimization: "OPT_TAG" }, ecommerceVisualQualityCheckEnabled: false } })).ok()).toBe(true);
+    try {
+        await patch("PHOTO_TAG");
+        const writes: string[] = [];
+        page.on("request", (r) => {
+            if (r.method() === "POST" && /\/api\/(creative|agent)\//.test(r.url())) writes.push(new URL(r.url()).pathname);
+        });
+        await page.goto("/create");
+        await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+        await page.locator('input[type="file"][multiple]').setInputFiles(uploadFixture(cases[0].fixturePath, "product.webp", cases[0].fixtureSha256));
+        await page.getByRole("group", { name: "推荐工具" }).getByText("换场景").click();
+        const next = page.waitForRequest("**/api/agent/prompt-optimization");
+        await page.getByRole("button", { name: "优化提示词" }).click();
+        const body = (await next).postDataJSON();
+        expect(body.context).toMatchObject({ tool: "换场景", references: ["未指定"], strictMask: false });
+        expect(JSON.stringify(body)).not.toMatch(/product.webp|data:image|blob:|https?:|_TAG/);
+        await expect(page.getByRole("button", { name: "撤销优化" })).toBeVisible();
+        expect(writes).toEqual(["/api/agent/prompt-optimization"]);
+        const finalText = "@图片1 将商品放入简约客厅，保持原有材质和颜色。";
+        const created = await submitPrompt(page, finalText, { reusePage: true });
+        await patch("NEXT_TAG");
+        await expect(page.getByRole("textbox", { name: "描述你想生成或修改的图片" })).toHaveValue("");
+        const run = await waitForRun(request, created.runId, "completed");
+        expect(JSON.stringify(run)).not.toContain("_TAG");
+        const trace = await expectAdminTrace(request, created.runId, "not_run");
+        const prompt = traceStage(trace, "image_generation").output.executionPrompt!;
+        expect(prompt).toContain("简约客厅");
+        expect(prompt.match(/\w+_TAG/g)).toEqual(["PHOTO_TAG", "SCENE_TAG"]);
+        expect(writes.filter((path) => path.endsWith("prompt-optimization"))).toHaveLength(1);
+    } finally {
+        await request.patch("/api/admin/settings", { data: { ecommerceRules: before } });
+    }
+});
+
+for (const [change, tags] of [
+    ["只调整摄影机位至露出商品左侧约10°，保留原房间", ["PHOTO_TAG"]],
+    ["只把墙面改成浅灰，别动沙发", []],
+] as const) {
+    test(`creation-rules:连续编辑 ${change}`, async ({ page, request }) => {
+        const before = (await (await request.get("/api/admin/settings")).json()).settings.ecommerceRules;
+        try {
+            const ecommerceRules = { photography: "PHOTO_TAG", scene: "SCENE_TAG 增加绿植", optimization: "OPT_TAG" };
+            expect((await request.patch("/api/admin/settings", { data: { ecommerceRules } })).ok()).toBe(true);
+            const first = await submitProductScene(page, cases[0]);
+            await waitForRun(request, first.runId, "completed");
+            await expectProductResult(page);
+            await expectAdminTrace(request, first.runId, "passed");
+            const next = await submitPrompt(page, change, { reusePage: true });
+            await waitForRun(request, next.runId, "completed");
+            const trace = await expectAdminTrace(request, next.runId, "passed");
+            const prompt = traceStage(trace, "image_generation").output.executionPrompt!;
+            expect(prompt).toContain(change);
+            expect(prompt.match(/\w+_TAG/g) || []).toEqual(tags);
+            expect(prompt).not.toContain("增加绿植");
+        } finally {
+            await request.patch("/api/admin/settings", { data: { ecommerceRules: before } });
+        }
+    });
+}
+
 test("optional-quality-toggle:后台双向保存立即回读并刷新保持", async ({ page, request }) => {
     await request.patch("/api/admin/settings", { data: { ecommerceVisualQualityCheckEnabled: false } });
     await page.goto("/admin?section=channels", { waitUntil: "domcontentloaded" });

@@ -652,6 +652,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                       }
                     : { planVersion: ECOMMERCE_EDIT_PLAN_V7_VERSION }),
                 ...(canvas ? { canvas } : {}),
+                ...(claimed.creationRules ? { creationRules: claimed.creationRules } : {}),
                 ...(planningInput.selectedSkills?.length ? { selectedSkills: planningInput.selectedSkills } : {}),
             };
             if (!(await canContinue(run.id, executionId))) return;

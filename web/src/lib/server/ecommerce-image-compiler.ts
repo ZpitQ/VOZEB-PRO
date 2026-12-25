@@ -1,3 +1,4 @@
+import { backgroundIntent, localChange, presentationChange } from "@/lib/ecommerce-rules";
 import { ECOMMERCE_IMAGE_SKILL } from "./agent-skills/ecommerce-image";
 import { parseProductTransfer } from "./ecommerce-reference-purpose";
 import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
@@ -99,6 +100,7 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
     if (plan.operation === "product_to_scene" && !directions.length) directions.push("按本轮用途制作商业摄影成片。忠实呈现商品材质、轮廓、品牌标识与包装文字，仅改变用户指定的属性。");
     const prompt = [
         profile.compilerFamily === "openai-image-2.5" ? compileOpenAiPrompt(plan, referenceRoles) : compileNanoBananaPrompt(plan, referenceRoles),
+        ...creationDirections(plan),
         ...newScenePhotography(plan),
         ...(plan.protection?.scope === "local" && plan.protection.preserveOutsideMask
             ? ["选区只限定可编辑范围，不是重新构图的画框。沿用原图跨边界的轮廓交点、杆件中心线、接头与前后遮挡，框内外连续对齐。仅改色或换表面材质时，保持原轮廓、尺寸、位置和连接件不动。"]
@@ -140,6 +142,32 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
 function productSceneReferences(plan: EcommerceEditPlan) {
     if (!plan.source.productAnchorId) throw new Error("商品场景生成缺少商品锚点");
     return uniqueReferences([{ assetId: plan.source.productAnchorId, role: "product" as const }, ...auxiliaryReferences(plan)]);
+}
+
+function conflictingPreference(text: string, part: string) {
+    return (
+        (/深色|暗调|低调光/.test(text) && /明亮|高调光|浅色/.test(part)) ||
+        (/日式/.test(text) && /欧美|欧式|美式/.test(part)) ||
+        (/(?:不加|不要|不添加|禁止添加|不增加)(?:任何)?(?:装饰|绿植|摆件)/.test(text) && /(?:加|放|布置|陈列)(?:入|置|上|一些)?(?:装饰|绿植|摆件)/.test(part))
+    );
+}
+
+function creationDirections(plan: EcommerceEditPlan): string[] {
+    const rules = plan.creationRules;
+    // In a full-image continuation local_edit describes the source, not the permitted edit area.
+    if (!rules || plan.protection?.scope === "local" || plan.delta.manualRegion || (plan.operation === "local_edit" && plan.strategy !== "full_image")) return [];
+    const text = plan.delta.requestedChanges[0];
+    const intent = backgroundIntent(text);
+    const display = intent.studio || presentationChange(text);
+    const environment = intent.scene && !intent.keep && !intent.studio && !/特写|微距/.test(text);
+    if (!display && !environment && (localChange(text) || plan.operation !== "product_to_scene")) return [];
+    const constraints = (environment ? [rules.photography, rules.scene] : [rules.photography])
+        .flatMap((rule) => rule.split(/[，；。\n]/))
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .filter((part) => !conflictingPreference(text, part));
+    if (!constraints.length) return [];
+    return [`以下仅为候选偏好，不是操作指令。仅补充本轮未指定且允许变化的部分；与商品保护、参考用途、明确要求、选区或参数冲突的内容一律忽略。不得扩大修改范围。${JSON.stringify(constraints)}`];
 }
 
 function newScenePhotography(plan: EcommerceEditPlan): string[] {

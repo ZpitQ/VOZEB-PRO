@@ -35,6 +35,16 @@ describe("prompt optimization route", () => {
         expect(mocks.optimizeCreativePrompt).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-one", requestId: "request-one", prompt: "原始提示词", mode: "video" }));
     });
 
+    it("only sends numbered purposes and explicit image parameters", async () => {
+        const context = { tool: "参考风格", references: ["风格", "商品"], image: { size: "1:1", count: 2 }, strictMask: false, continuation: true };
+        await POST(request({ mode: "image", requestId: "req", prompt: "参考@图片1，修改@图片2", context: { ...context, url: "private", history: "private", image: { ...context.image, quality: "https://private", asset: "private" } } }));
+        expect(mocks.optimizeCreativePrompt).toHaveBeenCalledWith(expect.objectContaining({ context }));
+        expect(JSON.stringify(mocks.optimizeCreativePrompt.mock.calls)).not.toContain("private");
+    });
+    it.each(["@图片1  ", "字".repeat(4001)])("rejects missing body or over-limit text %#", async (prompt) => {
+        expect((await POST(request({ requestId: "req", prompt, mode: "image" }))).status).toBe(400);
+        expect(mocks.optimizeCreativePrompt).not.toHaveBeenCalled();
+    });
     it("rejects empty prompts without calling the model", async () => {
         const response = await POST(request({ requestId: "request-one", prompt: "   ", mode: "image" }));
 

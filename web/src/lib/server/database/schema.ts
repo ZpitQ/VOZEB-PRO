@@ -101,6 +101,7 @@ ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS agent_skills jsonb NOT NULL DE
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS logical_models jsonb NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS ecommerce_generation_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS ecommerce_visual_quality_check_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS ecommerce_rules jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS ecommerce_model_roles jsonb NOT NULL DEFAULT '{"vision_analysis":[],"edit_planning":[],"image_generation":[],"quality_check":[]}'::jsonb;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS free_daily_points_enabled boolean NOT NULL DEFAULT true;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS free_daily_points numeric(18, 2) NOT NULL DEFAULT 0;

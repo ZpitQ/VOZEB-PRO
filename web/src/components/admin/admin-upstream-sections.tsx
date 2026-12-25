@@ -1,5 +1,6 @@
 "use client";
 
+import { EcommerceRulesEditor } from "./channels/ecommerce-rules-editor";
 import { Panel, PanelHeader } from "@/components/admin/admin-panel";
 import { AgentSkillCreateModal } from "@/components/admin/agent-skill-create-modal";
 import { AdminChannelWorkspace } from "@/components/admin/channels/admin-channel-workspace";
@@ -53,6 +54,7 @@ export function AdminChannelsSection({ controller }: { controller: AdminDashboar
                         ecommerceVisualQualityCheckEnabled: settings.ecommerceVisualQualityCheckEnabled,
                         ecommerceModelRoles: settings.ecommerceModelRoles,
                     }}
+                    rulesEditor={<EcommerceRulesEditor rules={settings.ecommerceRules} saving={settingsLoading} save={(ecommerceRules) => saveSettings({ ecommerceRules }, "电商创作规则已保存")} />}
                     fetchingModelId={fetchingModelId}
                     saving={settingsLoading}
                     onChange={(next) => setSettings((current) => ({ ...current, ...next }))}

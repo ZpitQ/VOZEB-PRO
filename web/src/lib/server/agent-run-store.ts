@@ -1,3 +1,4 @@
+import type { ImageRules } from "@/lib/ecommerce-rules";
 import { getAuthSettings } from "@/lib/auth/store";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { creativeImageReferenceLimit, creativeModelProfileForLogicalModel } from "@/lib/creative-model-capabilities";
@@ -113,6 +114,7 @@ export type AgentRun = {
     plannerStreamMode?: "stream" | "complete";
     plannerStreamFallbackReason?: string;
     plannerAudit?: AgentRunPlannerAudit;
+    creationRules?: ImageRules;
     ecommerceSnapshot?: EcommerceGenerationSnapshotRecord;
     ecommerceGenerations?: Array<{ snapshot: EcommerceGenerationSnapshotRecord; task?: AgentRunTask }>;
     cancellation?: AgentRunCancellation;
@@ -147,7 +149,7 @@ export type AgentRunTimings = {
 const TTL = 365 * 24 * 60 * 60 * 1000;
 export const AGENT_RUN_TTL_MS = TTL;
 
-export async function createAgentRun(userId: string, input: CreativeRunRequest) {
+export async function createAgentRun(userId: string, input: CreativeRunRequest, rules?: ImageRules) {
     await assertVideoFrameAssets(userId, input);
     if (input.surface === "chat" && input.assetIds.length) {
         const assets = await getCreativeAssetsByIds(input.assetIds, userId);
@@ -189,6 +191,7 @@ export async function createAgentRun(userId: string, input: CreativeRunRequest) 
         promptTransport: "json",
         ...(input.publicPrompt ? { publicPrompt: input.publicPrompt } : {}),
         ...(input.roomAssetId ? { roomAssetId: input.roomAssetId } : {}),
+        ...(rules && input.surface === "chat" && (input.assetIds.length || input.conversationId) && (!input.preferences || input.preferences.mode === "image") ? { creationRules: { photography: rules.photography, scene: rules.scene } } : {}),
         referencedAssetIds: input.assetIds,
         selectedSkillIds: input.skillIds,
         ...(input.modelIds.length ? { requestedModelIds: input.modelIds } : {}),
