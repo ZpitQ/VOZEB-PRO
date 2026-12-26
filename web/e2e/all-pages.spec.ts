@@ -4,7 +4,7 @@ import { expect, test, type Page, type Response } from "@playwright/test";
 
 import { ADMIN_SECTION_KEYS } from "../src/components/admin/admin-sections";
 import { expectNoHorizontalOverflow, expectVisibleControlsWithinViewport } from "./responsive-helpers";
-import { E2E_ADMIN } from "./support";
+import { E2E_ADMIN, E2E_PROTOCOL_ORIGIN } from "./support";
 
 const PROFILE_SECTIONS = ["overview", "profile", "billing", "coupons", "orders", "points", "consume", "referrals", "security"] as const;
 const BASE_URL = `http://127.0.0.1:${Number(process.env.VOZEB_PRO_E2E_PORT || 3100)}`;
@@ -19,6 +19,8 @@ type RouteCase = { path: string; expectedPath?: RegExp; expectedStatus?: number;
 type ApiFailure = { path: string; status: number; body: string };
 
 test.beforeEach(async ({ page }) => {
+    // The library list is real. Serve third-party thumbnails from the same local media fixture as generation, not GitHub.
+    await page.route(`${BASE_URL}/api/public/prompt-images?*`, (route) => route.continue({ url: `${E2E_PROTOCOL_ORIGIN}/media/fixture.png` }));
     await mockReleaseFiles(page);
 });
 

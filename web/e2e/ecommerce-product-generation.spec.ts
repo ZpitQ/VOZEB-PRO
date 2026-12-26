@@ -2115,6 +2115,16 @@ test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page 
     const file = uploadFixture(cases[0].fixturePath, "chair.webp", cases[0].fixtureSha256);
     await page.locator('input[type="file"][multiple]').setInputFiles([file, { ...file, name: "second.webp" }]);
     const reopen = page.getByRole("button", { name: "常用与房间", exact: true });
+    await page.getByRole("button", { name: "继续添加参考图片", exact: true }).hover();
+    await expect(page.getByRole("tooltip", { name: "继续添加参考图片" })).toBeVisible();
+    await expect
+        .poll(() =>
+            reopen.evaluate((button) => {
+                const rect = button.getBoundingClientRect();
+                return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+            }),
+        )
+        .toBe(true);
     await expect(reopen).toBeEnabled();
     await reopen.click();
     await modal.getByLabel("选择个人记录").click();

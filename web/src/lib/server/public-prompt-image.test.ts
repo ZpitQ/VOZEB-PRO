@@ -16,6 +16,11 @@ describe("public prompt images", () => {
         vi.unstubAllGlobals();
     });
 
+    it("does not present a failed upstream as a successful thumbnail", async () => {
+        mocks.fetchSafeOutbound.mockResolvedValueOnce(new Response(null, { status: 503 }));
+        await expect(createPublicPromptImage("images/portrait_case1/output.jpg", "320")).rejects.toThrow("上游提示词图片不可用：HTTP 503");
+    });
+
     it("only accepts image paths inside a known upstream case directory", () => {
         expect(normalizePublicPromptImagePath("images/portrait_case1/output.jpg")).toBe("images/portrait_case1/output.jpg");
         expect(normalizePublicPromptImagePath("images/portrait_case323/323391.jpeg")).toBe("images/portrait_case323/323391.jpeg");

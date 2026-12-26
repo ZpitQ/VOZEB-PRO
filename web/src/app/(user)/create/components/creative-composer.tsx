@@ -282,7 +282,7 @@ export function CreativeComposer({
                         {inputMediaAttachments.map((asset) => {
                             return <ComposerMediaThumbnail key={asset.id} asset={asset} compact={compact} onRemove={onRemoveAttachment} onPreviewError={onPreviewError} />;
                         })}
-                        <Tooltip title={mediaAttachments.length ? "继续添加参考图片" : "添加参考图片"}>
+                        <Tooltip styles={{ root: { pointerEvents: "none" } }} title={mediaAttachments.length ? "继续添加参考图片" : "添加参考图片"}>
                             <Button
                                 type="text"
                                 className={cn(
