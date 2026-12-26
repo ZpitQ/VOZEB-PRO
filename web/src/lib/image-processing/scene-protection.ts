@@ -115,12 +115,11 @@ export async function compositePreparedScene(
         for (let x = 0; x < sourceSize.width; x++) {
             const offset = (y * sourceSize.width + x) * 4;
             if (original.editable(x, y)) {
-                if (wallColor) {
-                    // Smoothstep over the inner edge, with a full-strength central half on the shorter axis.
-                    const distance = Math.min(x - r.x, r.x + r.width - 1 - x, y - r.y, r.y + r.height - 1 - y);
-                    const feather = Math.floor(Math.min(r.width, r.height) / 4);
-                    const t = feather ? Math.min(1, distance / feather) : 1;
-                    const weight = t * t * (3 - 2 * t);
+                if (wallColor && r.width >= 4 && r.height >= 4) {
+                    // A constant-width feather still leaves a visible rectangular patch on a continuous wall.
+                    const dx = (2 * (x - r.x) + 1 - r.width) / (r.width - 1);
+                    const dy = (2 * (y - r.y) + 1 - r.height) / (r.height - 1);
+                    const weight = Math.max(0, 1 - dx * dx - dy * dy) ** 2;
                     for (let c = 0; c < 3; c++) pixels[offset + c] = Math.round(original.data[offset + c] + weight * (pixels[offset + c] - original.data[offset + c]));
                     pixels[offset + 3] = original.data[offset + 3];
                 }

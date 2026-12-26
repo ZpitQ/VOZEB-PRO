@@ -271,6 +271,8 @@ describe("image task result persistence", () => {
         expect(sample(9)).toBe(255);
         expect(sample(10)).toBeGreaterThan(sample(15));
         expect(sample(15)).toBeGreaterThan(sample(40));
+        expect(sample(25)).toBeGreaterThan(sample(40));
+        expect(pixels[(20 * 80 + 25) * 4]).toBeGreaterThan(sample(25));
         expect(sample(40)).toBe(128);
         expect(sample(69)).toBe(sample(10));
         expect(sample(70)).toBe(255);

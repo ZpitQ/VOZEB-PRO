@@ -2132,7 +2132,10 @@ test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page 
     await modal.getByText("填入指令").click();
     const textbox = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
     await expect(textbox).toHaveValue("将@图片2改成暖光");
+    await page.getByRole("button", { name: "移除second.webp", exact: true }).click();
+    await expect(textbox).toHaveValue("将改成暖光");
     await textbox.fill("");
+    await expect(textbox).toHaveValue("");
     await reopen.click();
     await modal.getByLabel("选择个人记录").click();
     await page.locator(".ant-select-item-option").filter({ hasText: "细节" }).first().click();
