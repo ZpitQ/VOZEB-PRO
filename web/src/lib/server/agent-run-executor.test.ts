@@ -844,6 +844,24 @@ describe("executeAgentRun backend settings", () => {
         expect(mocks.run?.tasks).toEqual([]);
     });
 
+    it.each(["internal", "enabled"])("refuses strict masks without image submission when the administrator switch is off and rollout is %s", async (rollout) => {
+        vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", rollout);
+        mocks.run = runFixture({ surface: "chat", prompt: "只改墙面，严格保护选区外像素，保持原尺寸。", referencedAssetIds: ["asset-product"] });
+        mocks.getCreativeAssetsByIds.mockResolvedValue([creativeImageAsset("asset-product", "白底台灯", "https://cdn.example.com/product.png")]);
+        mocks.getAuthSettings.mockResolvedValue({ ...(generationSettings("image-default", "image-default-channel") as unknown as Record<string, unknown>), ecommerceGenerationEnabled: false } as never);
+        mocks.fetchInternalApi.mockImplementation(async (url: string) => {
+            if (url.endsWith("/chat/completions")) return Response.json({ output: [{ type: "function_call", name: "create_agent_plan", arguments: JSON.stringify(generationPlan("image-default")) }] });
+            throw new Error("unexpected request: " + url);
+        });
+
+        await executeAndReview(mocks.run, "http://localhost", "session=test");
+
+        expect(mocks.analyzeEcommerceReferences).not.toHaveBeenCalled();
+        expect(mocks.run).toMatchObject({ status: "failed", failure: expect.stringContaining("严格蒙版") });
+        expect(mocks.planEcommerceEdit).not.toHaveBeenCalled();
+        expect(mocks.fetchInternalApi.mock.calls.some(([url, init]) => init?.method === "POST" && String(url).endsWith("/api/image-tasks"))).toBe(false);
+    });
+
     it.each(["internal", "enabled"])("keeps ecommerce orchestration disabled when the administrator switch is off and rollout is %s", async (rollout) => {
         vi.stubEnv("ECOMMERCE_GENERATION_ROLLOUT", rollout);
         mocks.run = runFixture({ surface: "chat", prompt: "把白底台灯放到明亮客厅", referencedAssetIds: ["asset-product"] });
@@ -2534,6 +2552,7 @@ describe("executeAgentRun backend settings", () => {
 
     it.each([
         { prompt: "新建一个完全独立的海边产品主视觉", generationPreferences: undefined, settings: generationSettings("image-default", "image-default-channel"), model: "image-default" },
+        { prompt: "独立新作，不引用上文或任何旧图。请生成一张全新的蓝色陶瓷台灯白底主图", generationPreferences: { mode: "image" as const }, settings: ecommerceSettings(), model: "image-model" },
         { prompt: "新建一张以陶瓷台灯为主体的白底图", generationPreferences: { mode: "image" as const }, settings: ecommerceSettings(), model: "image-model" },
     ])("starts a fresh brief without importing the prior product: $prompt", async ({ prompt, generationPreferences, settings, model }) => {
         mocks.run = runFixture({ surface: "chat", prompt, generationPreferences });

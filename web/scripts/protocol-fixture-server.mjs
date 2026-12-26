@@ -496,11 +496,13 @@ async function ecommerceVisualAnalysisArguments(payload) {
     const userRequest = String(input.userRequest || "");
     const ambiguous = /无法判断角色/.test(userRequest) || assets.some((asset) => /ambiguous/i.test(String(asset?.title || "")));
     const localEdit = /再亮一点|较早结果|背景改成|局部|去掉|移除|调整摄影机位|只把墙面改成/.test(userRequest);
-    const version = ecommerceToolProperties(payload).analysisVersion?.enum?.[0] || "ecommerce-visual-analysis.v1";
+    const schema = ecommerceToolProperties(payload);
+    const targetOnly = !schema.analysisVersion && schema.references?.items?.properties?.contentType;
+    const version = schema.analysisVersion?.enum?.[0] || (targetOnly ? "ecommerce-visual-analysis.v4" : "ecommerce-visual-analysis.v1");
     const sceneOnly = /只加柜面花瓶|无商品锚点|场景只加花瓶|只把墙改成/.test(userRequest);
     return {
-        analysisVersion: version,
-        ...(version === "ecommerce-visual-analysis.v4" ? { purposeSuggestions: [] } : {}),
+        ...(!targetOnly ? { analysisVersion: version } : {}),
+        ...(!targetOnly && version === "ecommerce-visual-analysis.v4" ? { purposeSuggestions: [] } : {}),
         references: assets.map((asset, index) => {
             const assetId = String(asset?.id || "");
             if (ambiguous) {
@@ -511,12 +513,13 @@ async function ecommerceVisualAnalysisArguments(payload) {
                 }
                 return unknown;
             }
-            const role = !sceneOnly && (assets.length === 1 || (!localEdit && index === 0) || (localEdit && index === 1)) ? "product" : "scene";
+            const role = !targetOnly && !sceneOnly && (assets.length === 1 || (!localEdit && index === 0) || (localEdit && index === 1)) ? "product" : "scene";
             const reference = role === "product" ? productEcommerceReference(assetId, imageEvidence[index]) : sceneEcommerceReference(assetId, localEdit);
             if (version !== "ecommerce-visual-analysis.v1") reference.visibleStructure = fixtureVisibleStructure(userRequest, asset.width, asset.height);
             if (version === "ecommerce-visual-analysis.v3") reference.photographyFacts = fixturePhotography();
             if (version === "ecommerce-visual-analysis.v4") {
                 delete reference.role;
+                if (targetOnly) return { ...reference, contentType: "interior_scene" };
                 return {
                     ...reference,
                     contentType: role === "product" ? "isolated_product" : "interior_scene",

@@ -362,7 +362,7 @@ test("strict-mask:从已有商品场景编辑墙面时只提交场景底图，�
     await page.getByRole("button", { name: "局部修改", exact: true }).click();
     await page.getByRole("button", { name: "严格蒙版", exact: true }).click();
     await resetProtocolFixture(request);
-    const edit = await submitPrompt(page, "@图片1 只将框选区域内的墙面改为浅灰色，餐椅不变。", { reusePage: true });
+    const edit = await submitPrompt(page, "@图片1 只把墙改成浅灰，保持收纳柜不变。", { reusePage: true });
     pausedRunForCleanup = edit;
     const waiting = await waitForRun(request, edit.runId, "paused");
     expect(waiting.ecommerceSceneSelection).toMatchObject({ action: "confirm_scene_selection", baselineAssetId: original.assetIds?.[0] });
@@ -1377,10 +1377,12 @@ test("historical-branch:关闭质检仍可下载连续编辑并从较早结果�
     await expect(draft).toHaveValue(/@图片1/);
     await page.getByRole("button", { name: "取消工具" }).click();
     await expect(draft).toHaveValue("");
-    await roundActionButtons.first().click();
-    await page.getByRole("menuitem", { name: "引用结果" }).click();
+    await group.getByText("选择基准图").click();
+    await page.getByRole("dialog").getByRole("button", { name: "结果 1" }).click();
+    const submitted = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/api/agent/runs"));
     const branchPrompt = "从这张较早结果把背景改成现代厨房。";
     const branch = await submitPrompt(page, branchPrompt, { reusePage: true });
+    expect((await submitted).postDataJSON().assetIds).toEqual([firstRun.assetIds![0]]);
     const branchRun = await waitForRun(request, branch.runId, "completed");
     expect(branchRun.assetIds).toHaveLength(1);
     expectPublicWhitelist(branchRun);
@@ -2081,6 +2083,19 @@ async function conversationAssets(request: APIRequestContext, conversationId: st
     return payload.data.assets;
 }
 
+test("m51:仅允许环境编辑时明确拒绝改变商品结构", async ({ page, request }) => {
+    const first = await submitProductScene(page, cases[0]);
+    await waitForRun(request, first.runId, "completed");
+    await expectProductResult(page);
+    await resetProtocolFixture(request);
+    const edit = await submitPrompt(page, "仅修改环境，把椅腿从四根改成三根", { reusePage: true });
+    pausedRunForCleanup = edit;
+    const run = await waitForRun(request, edit.runId, "paused");
+    expect(run.tasks).toMatchObject([{ status: "needs_review" }]);
+    expect((await protocolFixtureState(request)).requests.some((item) => item.path.includes("/images/"))).toBe(false);
+    await expect(page.getByText(/暂不支持修改商品颜色或材质/).first()).toBeVisible();
+});
+
 test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page }) => {
     await page.goto("/create");
     const runs: string[] = [];
@@ -2095,6 +2110,22 @@ test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page 
     await expect(modal.getByText("保存修改")).toBeVisible();
     await modal.getByText("填入指令").click();
     await expect(page.getByText("请先引用至少 2 张图片")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(modal).not.toBeVisible();
+    const file = uploadFixture(cases[0].fixturePath, "chair.webp", cases[0].fixtureSha256);
+    await page.locator('input[type="file"][multiple]').setInputFiles([file, { ...file, name: "second.webp" }]);
+    const reopen = page.getByRole("button", { name: "常用与房间", exact: true });
+    await expect(reopen).toBeEnabled();
+    await reopen.click();
+    await modal.getByLabel("选择个人记录").click();
+    await page.locator(".ant-select-item-option").filter({ hasText: "细节" }).first().click();
+    await modal.getByText("填入指令").click();
+    const textbox = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
+    await expect(textbox).toHaveValue("将@图片2改成暖光");
+    await textbox.fill("");
+    await reopen.click();
+    await modal.getByLabel("选择个人记录").click();
+    await page.locator(".ant-select-item-option").filter({ hasText: "细节" }).first().click();
     await modal.getByLabel("修改指令").fill("生成一张椅子图");
     await modal.getByText("保存修改").click();
     await modal.getByText("填入指令").click();

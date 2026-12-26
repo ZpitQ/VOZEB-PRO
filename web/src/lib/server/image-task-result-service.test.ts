@@ -252,6 +252,31 @@ describe("image task result persistence", () => {
         expect(delivery.baseline.sha256).toBe(digest(source));
     });
 
+    it("blends wall recoloring inside the rectangle without touching exterior pixels or ordinary object edits", async () => {
+        const { buildSceneEditProtection } = await import("./ecommerce-protection.test-fixtures");
+        const { compositeSceneEdit } = await import("./ecommerce-product-regions");
+        const solid = (background: string) =>
+            sharp({ create: { width: 80, height: 64, channels: 4, background } })
+                .png()
+                .toBuffer();
+        const source = await solid("#ffffff");
+        const native = await solid("#808080");
+        const render = async (intent: string) => {
+            const protection = await buildSceneEditProtection(source, "scene", { x: 10, y: 10, width: 60, height: 40 }, [intent], "user_selection");
+            const result = await compositeSceneEdit(source, native, protection);
+            return sharp(result.bytes).ensureAlpha().raw().toBuffer();
+        };
+        const pixels = await render("只将框选区域内的墙面改成浅灰色，选区外不变");
+        const sample = (x: number) => pixels[(30 * 80 + x) * 4];
+        expect(sample(9)).toBe(255);
+        expect(sample(10)).toBeGreaterThan(sample(15));
+        expect(sample(15)).toBeGreaterThan(sample(40));
+        expect(sample(40)).toBe(128);
+        expect(sample(69)).toBe(sample(10));
+        expect(sample(70)).toBe(255);
+        expect((await render("在墙面上增加相框"))[(30 * 80 + 10) * 4]).toBe(128);
+    });
+
     it("restores protected base pixels for an unrequested product delivery without resizing the composite", async () => {
         const { task, native } = await productDeliveryTask();
         task.config.quality = "1k";

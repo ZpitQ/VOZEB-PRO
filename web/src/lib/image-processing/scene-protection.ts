@@ -89,6 +89,8 @@ export async function compositePreparedScene(
     const texture = protection.coverage?.textureOnly;
     const shift = texture || protection.coverage?.colorOnly ? surfaceDeltas(original, pixels, protection) : undefined;
     const r = protection.targetRegion;
+    // Blend only rectangular wall recoloring. Brush strokes and object replacements retain their exact footprint.
+    const wallColor = !protection.coverage && /(?:墙面|墙壁|背景墙)(?:的)?(?:颜色)?(?:改成|改为|换成|调成|变成)[^，,。；;\n]*色/u.test(protection.semantics[0]);
     const isFabric = (offset: number) => {
         if (!shift || !texture || pixels[offset + 3] !== original.data[offset + 3]) return false;
         for (let c = 0; c < 3; c++) {
@@ -113,6 +115,15 @@ export async function compositePreparedScene(
         for (let x = 0; x < sourceSize.width; x++) {
             const offset = (y * sourceSize.width + x) * 4;
             if (original.editable(x, y)) {
+                if (wallColor) {
+                    // Smoothstep over the inner edge, with a full-strength central half on the shorter axis.
+                    const distance = Math.min(x - r.x, r.x + r.width - 1 - x, y - r.y, r.y + r.height - 1 - y);
+                    const feather = Math.floor(Math.min(r.width, r.height) / 4);
+                    const t = feather ? Math.min(1, distance / feather) : 1;
+                    const weight = t * t * (3 - 2 * t);
+                    for (let c = 0; c < 3; c++) pixels[offset + c] = Math.round(original.data[offset + c] + weight * (pixels[offset + c] - original.data[offset + c]));
+                    pixels[offset + 3] = original.data[offset + 3];
+                }
                 if (shift) {
                     if (!isFabric(offset)) {
                         let sample = -1;

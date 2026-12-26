@@ -80,7 +80,7 @@ export function EcommerceTools({ agent, prompt, base, close, fill }: { agent: Re
     return (
         <>
             {!base && (
-                <Button disabled={agent.sending} loading={busy && !category} onClick={() => void run(() => open(actions))}>
+                <Button disabled={agent.sending || busy} aria-busy={busy && !category} onClick={() => void run(() => open(actions))}>
                     常用与房间
                 </Button>
             )}

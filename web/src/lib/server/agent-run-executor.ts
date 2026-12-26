@@ -1,4 +1,4 @@
-import { strictMaskIntent } from "@/lib/ecommerce-tools";
+import { isIndependentEcommerceCreation, strictMaskIntent } from "@/lib/ecommerce-tools";
 import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { getAuthSettings } from "@/lib/auth/store";
@@ -37,14 +37,14 @@ import {
     ecommerceCanvasInputFromRequest,
     ecommerceGenerationEnabled,
     ecommerceRolloutStage,
-    isIndependentEcommerceCreation,
+    placesUploadedProductInNewScene,
     isEcommerceImageRequest,
     isEcommerceNoAttachmentContinuation,
     publicEcommerceProgress,
 } from "./ecommerce-generation-service";
 import { prepareEcommerceReferences, verifyPreparedEcommerceReferenceSource, type PreparedEcommerceReference } from "./ecommerce-reference-preparation";
 import { prepareEcommerceFullImageTask, prepareEcommerceProtectionTask, prepareEcommerceSceneProtectionTask } from "./ecommerce-protection-preparation";
-import { planEcommerceEdit } from "./ecommerce-edit-planner";
+import { planEcommerceEdit, resolveLocalEditTarget, unsupportedEcommerceProductEditMessage } from "./ecommerce-edit-planner";
 import { ECOMMERCE_EDIT_PLAN_V6_VERSION, ECOMMERCE_EDIT_PLAN_V7_VERSION, ecommerceImagePreferences, resolveEcommerceCanvasConstraint } from "./ecommerce-edit-plan";
 import { classifyReferenceRoles, resolveDualBaseline, resolveSourcesFromEcommerceReferenceDecision, toLegacyEcommerceVisualAnalysis, type EcommerceSources } from "./ecommerce-reference-roles";
 import { analyzeEcommerceReferences, EcommerceVisualAnalysisError, type EcommerceVisualAnalysis, type EcommerceVisualAnalysisV4 } from "./ecommerce-visual-analysis";
@@ -197,7 +197,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         const referenceContinuation = frozenReference?.version === "ecommerce-reference-checkpoint.v1" && ["consumed", "analyzing", "resolved"].includes(frozenReference.state) ? structuredClone(frozenReference) : undefined;
         const independentCreation = !referenceContinuation && claimed.surface === "chat" && !claimed.referencedAssetIds.length && claimed.generationPreferences?.mode === "image" && isIndependentEcommerceCreation(claimed.prompt);
         const usesMemoryCandidates = !independentCreation && !directModelSelection && claimed.surface === "chat" && claimed.referencedAssetIds.length === 0;
-        const [settings, loadedExplicitAssets, conversationContext, memoryAssets] = await Promise.all([
+        const [settings, loadedExplicitAssets, loadedContext, memoryAssets] = await Promise.all([
             getAuthSettings(),
             referenceContinuation ? Promise.resolve(referenceContinuation.assets.map((item) => item.asset)) : getCreativeAssetsByIds(claimed.referencedAssetIds, claimed.userId),
             referenceContinuation || independentCreation || claimed.roomAssetId || claimed.clientRequestId.startsWith("series-")
@@ -231,11 +231,13 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
         const explicitHistory = explicitAssets.filter(isHistoricalGeneratedAsset);
         const ecommerceOrchestrationEnabled = settings.ecommerceGenerationEnabled === true;
         const ecommerceRollout = ecommerceRolloutStage(process.env.ECOMMERCE_GENERATION_ROLLOUT, claimed.userId);
+        const newProduct = !referenceContinuation && claimed.surface === "chat" && ecommerceImageRequest && explicitAssets.length === 1 && hasExplicitImageReference && !explicitHistory.length && placesUploadedProductInNewScene(claimed.prompt);
+        const conversationContext = newProduct ? { summary: "", summaryThroughSequence: 0, recentMessages: [] } : loadedContext;
         const explicitBindings = buildEcommercePlanningInput(claimed, explicitAssets, conversationContext).explicitReferenceBindings || [];
         const explicitTarget = explicitBindings.find((binding) => binding.purposes.includes("edit_target")) || explicitBindings.find((binding) => binding.purposes.includes("product_identity"));
         const primaryReference = explicitTarget ? explicitAssets.find((asset) => asset.id === explicitTarget.assetId) : explicitAssets.find((asset) => asset.type === "image" && !explicitBindings.some((binding) => binding.assetId === asset.id));
         const historicalTargetId = claimed.roomAssetId || (primaryReference && isHistoricalGeneratedAsset(primaryReference) ? primaryReference.id : undefined);
-        const usesLatestBaseline = !independentCreation && !explicitTarget && !explicitHistory.length;
+        const usesLatestBaseline = !independentCreation && !newProduct && !explicitTarget && !explicitHistory.length;
         const continuityResult = referenceContinuation
             ? referenceContinuation.assets.find((item) => item.asset.id === referenceContinuation.planningInput.inheritedReferences?.editTargetId)?.asset || null
             : (ecommerceOrchestrationEnabled || ecommerceRollout === "shadow") && claimed.surface === "chat" && (ecommerceImageRequest || isEcommerceNoAttachmentContinuation(claimed, requestedModelCapabilities))
@@ -262,7 +264,10 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             });
             if (!(await updateAgentRunById(run.id, { ecommerceSnapshot: shadowSnapshot }, undefined, ["running"], executionId))) return;
         }
-        if (referenceContinuation || (ecommerceOrchestrationEnabled && ecommerceGenerationEnabled("internal", claimed, Boolean(continuityResult), requestedModelCapabilities, hasExplicitImageReference))) {
+        const strict = claimed.surface === "chat" && strictMaskIntent(claimed.prompt) === true;
+        const useEcommerce = referenceContinuation || (ecommerceOrchestrationEnabled && ecommerceGenerationEnabled("internal", claimed, Boolean(continuityResult), requestedModelCapabilities, hasExplicitImageReference));
+        if (strict && !useEcommerce) throw new Error("当前无法执行严格蒙版，已停止生图。请确认电商编排已开启并选择场景底图。");
+        if (useEcommerce) {
             let planningAssets = referenceContinuation ? referenceContinuation.assets.map((item) => item.asset) : [...ecommerceAssets];
             let planningInput = referenceContinuation ? structuredClone(referenceContinuation.planningInput) : buildEcommercePlanningInput(claimed, planningAssets, conversationContext);
             let referenceCheckpoint: EcommerceReferenceCheckpoint | undefined = referenceContinuation;
@@ -345,6 +350,13 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 );
             };
 
+            if (/(?:仅|只)(?:允许|支持)?(?:修改|更改|调整|改)(?:环境|非商品区域|背景)/u.test(claimed.prompt)) {
+                const conflict = unsupportedEcommerceProductEditMessage(claimed.prompt, continuityResult?.id || explicitAssets[0]?.id || null);
+                if (conflict) {
+                    await pauseForReview("product_edit_not_supported", conflict, true);
+                    return;
+                }
+            }
             const explicitNewImages = explicitAssets.filter((asset) => asset.type === "image" && !isHistoricalGeneratedAsset(asset));
             if (!referenceContinuation && explicitHistory.length + explicitNewImages.length > CREATIVE_IMAGE_REFERENCE_LIMIT) {
                 await pauseForReview("invalid_reference_selection", `一次最多引用 ${CREATIVE_IMAGE_REFERENCE_LIMIT} 张图片。`, true);
@@ -354,7 +366,6 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 await pauseForReview("invalid_reference_selection", "无法读取选择的历史结果，请重新选择。", true);
                 return;
             }
-            const strict = claimed.surface === "chat" && strictMaskIntent(claimed.prompt) === true;
             if (!referenceContinuation && continuityResult && !claimed.roomAssetId) {
                 const preliminary = resolveDualBaseline(claimed, { assets: [], decision: classifyReferenceRoles([], []), results: [continuityResult] });
                 if (preliminary.status !== "resolved" && !explicitNewImages.length) {
@@ -642,6 +653,14 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             );
             const planningCompletedAt = Date.now();
             planningTimings.planningCompletedAt = planningCompletedAt;
+            if (planning.plan.operation === "local_edit" && planning.plan.strategy !== "full_image") {
+                const target = resolveLocalEditTarget(planning.plan, analysis);
+                const conflict = target.state === "rejected" ? target.clarificationQuestion : unsupportedEcommerceProductEditMessage(claimed.prompt, sources.productAnchorId);
+                if (conflict) {
+                    await pauseForReview("product_edit_not_supported", conflict, true, undefined, planningEvidence());
+                    return;
+                }
+            }
             if (strict && (planning.plan.operation !== "scene_edit" || !purposeDecision || (claimed.requestedModelIds?.length || 0) > 1)) {
                 await pauseForReview("image_provider_needs_review", "严格蒙版需要一张场景底图和一个生图模型，请调整后重新发送。", true, undefined, planningEvidence());
                 return;

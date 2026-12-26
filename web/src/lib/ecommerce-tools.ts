@@ -14,7 +14,7 @@ export function requiredImages(text: string) {
 export const cameras = ["保持原机位", "正面平视", "轻微俯拍"];
 export const displays = ["保留环境陈列", "减少摆件", "清空商品表面"];
 export function roomPrompt(camera: string, display: string) {
-    return `把@图片1的新商品放入@图片2的房间，完整替换原主体。仅以新商品确定结构、材质和比例，根据空间重新确定摆放位置、尺寸、接地阴影和前后遮挡，不保留旧商品或其配件。${camera}，${display}。`;
+    return `把@图片1的新商品放入@图片2的房间，完整替换原主体。保持新商品的结构、材质和比例，根据空间重新确定摆放位置、尺寸、接地阴影和前后遮挡，不保留旧商品或其配件。${camera}，${display}。`;
 }
 
 const declined = /(?:不要|不需要|不必|不用|无需|勿|别|取消|关闭|禁用|不)\s*(?:再|去)?(?:使用|用|启用|开启|打开|做|进行)?\s*$/u;
@@ -35,4 +35,10 @@ export function requestedImageCount(prompt: string) {
         count = /^[0-9]/.test(match[1]) ? Number(match[1]) : "一二三四五六七八九十".indexOf(match[1].replace("两", "二")) + 1;
     }
     return count;
+}
+
+export function isIndependentEcommerceCreation(prompt: string) {
+    const brief = prompt.trim().replace(/(?:不(?:要|用|再)?|无需|请勿)(?:引用|参考|沿用|继承)(?:上文|上下文|上一张(?:图)?|之前的图片?|原图|旧图)(?:或任何旧图)?/gu, "");
+    const fresh = /^(?:独立新作|全新创作|另起新作)|^(?:[，,。；;\s]*)(?:请|帮我|请帮我)?(?:重新)?(?:生成|制作|创作|绘制|新建|设计)(?:一|两|多|几|\d+)张/u.test(brief);
+    return fresh && !/同款|同一|这款|这个|这张|该商品|原图|原来|原有|上[一张次轮]|之前|刚才|参考|基于|沿用|继续|保持|保留|不变|再来|改成|换成|替换|图[一二三\d]/u.test(brief);
 }

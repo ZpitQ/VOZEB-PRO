@@ -1,3 +1,4 @@
+import { isIndependentEcommerceCreation } from "@/lib/ecommerce-tools";
 import { buildWhiteBackgroundProductProtection } from "./ecommerce-protection.test-fixtures";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -14,16 +15,29 @@ import { resolveImageEditProtocol } from "./image-edit-protocol";
 import type { EcommerceVisualAnalysis } from "./ecommerce-visual-analysis";
 import { createEcommerceSceneEditTask, createEcommerceLocalEditTask, decodeEcommerceCanvasSize, loadEcommercePlanningImage } from "./ecommerce-generation-service";
 import { authorizedWorkerUserId, maintenanceWorkerContext } from "./maintenance-auth";
-import { isIndependentEcommerceCreation, createEcommerceProductSceneTask, ecommerceGenerationEnabled, ecommerceRolloutStage, publicEcommerceProgress } from "./ecommerce-generation-service";
+import { placesUploadedProductInNewScene, createEcommerceProductSceneTask, ecommerceGenerationEnabled, ecommerceRolloutStage, publicEcommerceProgress } from "./ecommerce-generation-service";
 
 it.each([
     ["生成一张写实客厅场景图，主体是一张深蓝色双人沙发", true],
     ["新建一张以陶瓷台灯为主体的白底图", true],
+    ["独立新作，不引用上文或任何旧图。请生成一张全新的白底电商商品图：蓝色陶瓷台灯。", true],
+    ["不要参考上一张，重新制作一张白底鞋柜主图", true],
+    ["不是独立新作，请生成一张同款商品的夜景图", false],
+    ["独立新作，但保持上一张的机位", false],
     ["生成一张同款商品的夜景图", false],
     ["生成一张沙发主图，保持上一张的机位", false],
     ["只把右侧灯罩改成绿色", false],
 ])("distinguishes a fresh brief from an edit: %s", (prompt, independent) => {
     expect(isIndependentEcommerceCreation(prompt)).toBe(independent);
+});
+
+it.each([
+    ["将这把椅子放入明亮简约客厅，保持椅子原有结构", true],
+    ["把新上传的落地灯摆放到卧室", true],
+    ["将这款灯放入上一张的房间", false],
+    ["只参考这张图的光线", false],
+])("distinguishes new subjects from supplemental references: %s", (prompt, expected) => {
+    expect(placesUploadedProductInNewScene(prompt)).toBe(expected);
 });
 
 describe("ecommerce generation service", () => {

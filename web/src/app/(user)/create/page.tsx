@@ -12,7 +12,7 @@ import { CREATIVE_UPLOAD_MAX_BYTES, isCreativeUploadMimeType } from "@/lib/creat
 import type { CreateOverviewAsset } from "@/lib/create-workbench-overview";
 import type { CreativeAsset, CreativeGenerationPreferences, CreativeMessage } from "@/lib/creative-runtime-contract";
 import { creativeImageReferenceLimit, reconcileCreativeGenerationPreferences } from "@/lib/creative-model-capabilities";
-import { requestedImageCount, seriesPrompt, seriesViews, strictMaskIntent } from "@/lib/ecommerce-tools";
+import { isIndependentEcommerceCreation, requestedImageCount, seriesPrompt, seriesViews, strictMaskIntent } from "@/lib/ecommerce-tools";
 import { cn } from "@/lib/utils";
 import { useCreativeAgentModels } from "@/hooks/use-creative-agent-options";
 import { imagePreviewUrl } from "@/lib/media-image-url";
@@ -231,7 +231,15 @@ export default function CreatePage() {
             message.warning("请选择至少一个模型，或重新开启智能规划");
             return;
         }
-        if (agent.selectedAssets.filter((asset) => asset.type === "image").length > referenceLimit) {
+        if (!agent.selectedAssetIds.length && !baselineId && results.length > 1 && !freshBrief) {
+            message.warning("存在多个结果，请选择基准图，或明确说明独立新作");
+            return;
+        }
+        if (explicitBaseline && !baseline) {
+            message.warning("基准图不可用，请重新选择");
+            return;
+        }
+        if (requestImages.length > referenceLimit) {
             message.warning(`当前模型一次最多引用 ${referenceLimit} 张图片，请移除多余图片`);
             return;
         }
@@ -258,7 +266,7 @@ export default function CreatePage() {
             }
             const requestText = strictMask ? `${prompt}\n严格保护选区外像素，保持原尺寸。` : prompt;
             const preferences = { ...generationPreferences, mode: "image" as const, ...(count !== undefined ? { image: { ...generationPreferences.image, count } } : {}) };
-            const assetIds = agent.selectedAssets.filter((asset) => asset.type === "image").map((asset) => asset.id);
+            const assetIds = requestImages.map((asset) => asset.id);
             if (
                 await agent.submit(requestText, {
                     selection: draftSelection,
@@ -352,8 +360,8 @@ export default function CreatePage() {
                 mode: creationMode,
                 context: {
                     tool: room ? "套用房间" : tool?.name,
-                    references: room ? ["商品", "场景"] : selectedImageAssets.map((asset, index) => tool?.roles?.[index] || (asset.sourceRunId && asset.sourceRunId !== "upload" ? "基准图" : "未指定")),
-                    continuation: !!room || (selectedImageAssets.length ? selectedImageAssets.some((asset) => asset.sourceRunId && asset.sourceRunId !== "upload") : !!baseline),
+                    references: room ? ["商品", "场景"] : requestImages.map((asset, index) => tool?.roles?.[index] || (asset.sourceRunId && asset.sourceRunId !== "upload" ? "基准图" : "未指定")),
+                    continuation: !!room || (selectedImageAssets.length ? selectedImageAssets.some((asset) => asset.sourceRunId && asset.sourceRunId !== "upload") : !!baseline && !freshBrief),
                     hasSelection: !!draftSelection,
                     strictMask: strictMask || strictMaskIntent(source) === true,
                     image: requestedPreferences.image,
@@ -542,6 +550,9 @@ export default function CreatePage() {
         return run && run.status === "completed" && run.assetIds.includes(asset.id) && validImage(asset);
     });
     const baseline = baselineId ? results.find((asset) => asset.id === baselineId) : results.length === 1 && !agent.hasOlderMessages ? results[0] : undefined;
+    const freshBrief = isIndependentEcommerceCreation(prompt);
+    const explicitBaseline = baselineId && !agent.selectedAssetIds.length && !freshBrief;
+    const requestImages = explicitBaseline && baseline ? [baseline] : selectedImageAssets;
     const toolsBusy =
         agent.sending || agent.conversationLoading || agent.messages.some((item) => item.role === "assistant" && item.status === "running") || Object.values(agent.runDetails).some((run) => run.status === "planning" || run.status === "running");
     // Submission itself replaces local references and can create a conversation. Only invalidate optimization here, not the pending submit's draft cleanup.
