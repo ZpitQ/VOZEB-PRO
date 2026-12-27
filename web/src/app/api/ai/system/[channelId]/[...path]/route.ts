@@ -285,14 +285,12 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
                 headers: responseHeaders(upstream.headers, pointsResult, refundedPointsRemaining, target),
             });
         } catch (error) {
-            const cause = error instanceof Error ? error.cause : undefined;
-            const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
             console.error("System API proxy response body failed", {
                 capability: access.capability,
                 status: upstream.status,
                 elapsedMs: Math.round(performance.now() - startedAt),
                 aborted: request.signal.aborted,
-                code: typeof code === "string" && ["UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT", "UND_ERR_RES_CONTENT_LENGTH_MISMATCH", "ECONNRESET", "ETIMEDOUT", "Z_DATA_ERROR"].includes(code) ? code : "unknown",
+                code: responseBodyErrorCode(error),
                 recordId: pointsResult?.recordId,
             });
             await refundConsumedPoints();
@@ -307,6 +305,14 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
         statusText: upstream.statusText,
         headers: responseHeaders(upstream.headers, pointsResult, refundedPointsRemaining, target),
     });
+}
+
+function responseBodyErrorCode(error: unknown) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    // Undici reports a truncated chunked response as a parser error without a code.
+    if (cause instanceof Error && cause.name === "HTTPParserError") return cause.name;
+    const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+    return typeof code === "string" && ["UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT", "UND_ERR_RES_CONTENT_LENGTH_MISMATCH", "ECONNRESET", "ETIMEDOUT", "Z_DATA_ERROR"].includes(code) ? code : "unknown";
 }
 
 function isJsonResponse(response: Response) {
