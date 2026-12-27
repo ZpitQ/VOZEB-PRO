@@ -3,7 +3,7 @@ import { normalizeCreativeRunRequest, type CreativeAsset } from "@/lib/creative-
 import { buildEcommercePlanningInput } from "./ecommerce-generation-snapshot";
 import { resolveEcommerceReferenceDecision } from "./ecommerce-reference-purpose";
 import { resolveSourcesFromEcommerceReferenceDecision } from "./ecommerce-reference-roles";
-import { confirmedReferenceDecision, createEcommerceReferenceCheckpoint, parseCreativeReferenceRecovery, referenceReviewKind, referenceSourcesLoaded } from "./ecommerce-reference-recovery";
+import { confirmedReferenceDecision, createEcommerceReferenceCheckpoint, parseCreativeReferenceRecovery, referenceReviewKind, referenceReviewQuestion, referenceSourcesLoaded } from "./ecommerce-reference-recovery";
 import { normalizeEcommerceVisualAnalysis, type EcommerceVisualReferenceV4 } from "./ecommerce-visual-analysis";
 import type { AgentRun } from "./agent-run-store";
 import { compileEcommerceImageRequest, resolveEcommerceImageProviderProfile } from "./ecommerce-image-compiler";
@@ -94,6 +94,24 @@ describe("four image references", () => {
         const decision = resolveEcommerceReferenceDecision({ planningInput: planning, analysis: vision(planning) });
         expect(decision).toMatchObject({ state: "resolved", editTargetId: "main", productAnchorId: "main" });
         expect(resolveSourcesFromEcommerceReferenceDecision(decision, assets)).toMatchObject({ status: "resolved", productAnchorId: "main", sceneReferenceIds: ["style", "light", "composition"] });
+    });
+
+    it("offers reanalysis instead of unrelated choices when a paused request needs missing lighting evidence", () => {
+        const planning = input("以@图片1的空房间为编辑目标，将@图片2的椅子放在靠窗位置。@图片3仅作光线参考。\n修改@图片1，参考@图片2的商品身份，参考@图片3的光线，参考@图片4的构图。");
+        planning.explicitReferenceBindings = [];
+        const checkpoint = createEcommerceReferenceCheckpoint({ id: "run" } as AgentRun, planning, assets);
+        const analysis = vision(planning);
+        analysis.references[0] = { ...analysis.references[0], contentType: "interior_scene", productFacts: null, sceneFacts: { space: "room", composition: "front", lighting: "natural" } };
+        analysis.references[2].cues = [
+            { id: "style", facet: "style", confidence: "high", description: "oak" },
+            { id: "light", facet: "lighting", confidence: "medium", description: "soft" },
+        ];
+        checkpoint.state = "needs_review";
+        checkpoint.analysis = analysis;
+        checkpoint.analysisStage.state = "completed";
+        checkpoint.decision = resolveEcommerceReferenceDecision({ planningInput: { ...planning, userRequest: "图片1和图片2用途待定" }, analysis });
+        expect(referenceReviewKind(checkpoint)).toBe("retry_analysis");
+        expect(referenceReviewQuestion(checkpoint)).toContain("光线");
     });
 
     it("lets four ambiguous references be confirmed without repeating visual analysis", () => {

@@ -103,12 +103,24 @@ export function referenceSourcesLoaded(checkpoint: EcommerceReferenceCheckpoint,
     return { ...checkpoint, assets, analysisStage: { ...checkpoint.analysisStage, state: "sources_loaded" } };
 }
 
+function referenceReviewDecision(checkpoint: EcommerceReferenceCheckpoint) {
+    const { analysis, decision, planningInput } = checkpoint;
+    // An earlier parse may have missed an explicit purpose. Do not offer a
+    // different, technically solvable assignment when its evidence is absent.
+    if (analysis && decision?.state === "needs_confirmation" && decision.issues.some((issue) => issue.code === "reference_expression_unresolved")) {
+        const current = resolveEcommerceReferenceDecision({ planningInput, analysis });
+        if (current.bindings.every((binding) => binding.source === "explicit") && current.issues.some((issue) => issue.code === "reference_cue_unreliable")) return current;
+    }
+    return decision;
+}
+
 export function referenceReviewKind(checkpoint: EcommerceReferenceCheckpoint): CreativeReferenceReview["kind"] {
     if (checkpoint.sourceReadFailure && checkpoint.analysis?.analysisVersion === "ecommerce-visual-analysis.v4" && checkpoint.analysisStage.state === "completed") return "retry_source";
+    const decision = referenceReviewDecision(checkpoint);
     return checkpoint.analysis?.analysisVersion === "ecommerce-visual-analysis.v4" &&
-        checkpoint.decision?.state === "needs_confirmation" &&
-        checkpoint.decision.issues.length > 0 &&
-        checkpoint.decision.issues.every((issue) => PURPOSE_AMBIGUITIES.has(issue.code)) &&
+        decision?.state === "needs_confirmation" &&
+        decision.issues.length > 0 &&
+        decision.issues.every((issue) => PURPOSE_AMBIGUITIES.has(issue.code)) &&
         hasResolvableReferenceBindings(checkpoint)
         ? "confirm_purposes"
         : "retry_analysis";
@@ -204,9 +216,10 @@ export function confirmedReferenceDecision(checkpoint: EcommerceReferenceCheckpo
 
 export function referenceReviewQuestion(checkpoint: EcommerceReferenceCheckpoint) {
     if (referenceReviewKind(checkpoint) === "retry_source") return "参考图片暂时无法读取，可重试后继续这次创作。";
-    if (checkpoint.decision) {
-        if (checkpoint.decision.issues.every((issue) => PURPOSE_AMBIGUITIES.has(issue.code)) && referenceReviewKind(checkpoint) === "retry_analysis") return "当前参考图片缺少可用于确定完整用途的视觉线索，可重新分析后继续这次创作。";
-        return ecommerceReferenceReviewMessage(checkpoint.decision);
+    const decision = referenceReviewDecision(checkpoint);
+    if (decision) {
+        if (decision.issues.every((issue) => PURPOSE_AMBIGUITIES.has(issue.code)) && referenceReviewKind(checkpoint) === "retry_analysis") return "当前参考图片缺少可用于确定完整用途的视觉线索，可重新分析后继续这次创作。";
+        return ecommerceReferenceReviewMessage(decision);
     }
     return checkpoint.failure?.kind === "input_media" ? "无法读取参考图片，请检查图片后重新分析。" : "参考图分析暂时不可用，尚未提交生图。服务恢复后点击“重新分析”继续原任务，无需重复发送。";
 }

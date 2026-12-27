@@ -5,6 +5,7 @@ import { AGENT_RUN_TTL_MS, type AgentRun } from "./agent-run-store";
 import { getCreativeAssetsByIds, mutateCreativeRun } from "./creative-runtime-store";
 import { loadEcommercePlanningImage } from "./ecommerce-generation-service";
 import { hasOnlyCompletedEcommerceReferencePrepares } from "./image-processing-service";
+import { parseExplicitEcommerceReferenceBindings } from "./ecommerce-reference-purpose";
 import { confirmedReferenceDecision, referenceReviewKind, referenceSourceTuple, unsubmittedReferenceCheckpoint } from "./ecommerce-reference-recovery";
 
 export async function recoverEcommerceReferences(input: { run: AgentRun; recovery: CreativeReferenceRecovery; actorId: string; conversationId: string; origin: string; cookie: string }) {
@@ -77,6 +78,10 @@ export async function recoverEcommerceReferences(input: { run: AgentRun; recover
                     : recovery.action === "retry_source"
                       ? {}
                       : {
+                            planningInput: {
+                                ...checkpoint.planningInput,
+                                explicitReferenceBindings: parseExplicitEcommerceReferenceBindings(checkpoint.planningInput.userRequest, checkpoint.planningInput.referenceAliases || []),
+                            },
                             analysis: undefined,
                             decision: undefined,
                             failure: undefined,

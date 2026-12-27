@@ -152,7 +152,14 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
     const bindings = new Map<string, EcommerceReferenceBinding>();
     const excludedTargetIds: string[] = [];
     const unknownMention = mentions.some((mention) => !byAlias.has(`图片${mention[1]}`));
-    if (unknownMention) return { bindings: [] as EcommerceReferenceBinding[], excludedTargetIds: [] as string[], recognized: false };
+    const unresolved = { bindings: [] as EcommerceReferenceBinding[], excludedTargetIds: [] as string[], recognized: false };
+    if (unknownMention) return unresolved;
+
+    // The tool appends a complete role line to the editable draft. Check the
+    // surrounding prose against it; the last line must not override a conflict.
+    const line = userRequest.slice(userRequest.lastIndexOf("\n") + 1);
+    const roles = line !== userRequest ? parseStrictReferenceRequest(line, aliases) : undefined;
+    const declared = roles && !roles.excludedTargetIds.length && roles.bindings.length === aliases.length && roles.bindings.filter((item) => item.purposes.includes("edit_target")).length === 1 ? roles.bindings : undefined;
 
     for (const [index, mention] of mentions.entries()) {
         const alias = `图片${mention[1]}`;
@@ -170,6 +177,9 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
         // A later protection clause for the already explicit target adds no new
         // reference purpose and must not erase that target's binding.
         if (bindings.get(assetId)?.purposes.includes("edit_target") && (isProductAttributeProtection(before, after) || /^(?:请\s*)?(?:保持|保留|维持)\s*$/.test(before.trimStart()))) continue;
+        const role = declared?.find((item) => item.assetId === assetId);
+        if (role && /不要|不许|禁止|不得|(?:请勿|别|不)(?:把|将|修改|编辑|参考|参照|借鉴|用作|作为)/.test(context)) return unresolved;
+        if (role?.purposes.includes("product_identity") && !/修改|编辑|改变|替换|改成|参考/.test(after) && /^(?:请\s*)?(?:把|将)\s*$/.test(before.trimStart()) && /^\s*的[^，,。；;\n]+?(?:放在|放入|放到|摆在|置于)/.test(after)) continue;
         const excluded = /(?:不要|别|禁止|不得)\s*(?:修改|改变|变更|编辑)\s*$/.test(before) && !/^\s*(?:的)?(?:商品|产品|主体|颜色|材质|结构|比例|轮廓|细节)/.test(after);
         if (excluded) {
             excludedTargetIds.push(assetId);
@@ -181,7 +191,7 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
         }
 
         const purposes: EcommerceReferencePurpose[] = [];
-        const namedBase = /^(?:请\s*)?以\s*$/.test(before.trimStart()) && /^\s*为\s*底图\s*$/.test(after);
+        const namedBase = /^(?:请\s*)?以\s*$/.test(before.trimStart()) && /^\s*(?:为\s*底图|(?:的(?:空?房间|场景))?为编辑目标)\s*$/.test(after);
         const targetCue =
             namedBase ||
             /(?:修改|生成|编辑|改成|换成|放置|置于|摆放|合成|重绘|指定|需要保留|把|将)\s*(?:这张图|该图)?\s*$/.test(before) ||
@@ -199,7 +209,7 @@ function parseLooseReferenceRequest(userRequest: string, aliases: readonly Ecomm
             purposes.push("edit_target");
         }
         const uniquePurposes = ECOMMERCE_REFERENCE_PURPOSES.filter((purpose) => purposes.includes(purpose));
-        if (!uniquePurposes.length) return { bindings: [] as EcommerceReferenceBinding[], excludedTargetIds: [] as string[], recognized: false };
+        if (!uniquePurposes.length || (role && uniquePurposes.some((purpose) => !role.purposes.includes(purpose)))) return unresolved;
         const previous = bindings.get(assetId)?.purposes || [];
         bindings.set(assetId, { assetId, alias, purposes: ECOMMERCE_REFERENCE_PURPOSES.filter((purpose) => previous.includes(purpose) || uniquePurposes.includes(purpose)), source: "explicit" });
     }
