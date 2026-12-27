@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { CREATIVE_UPLOAD_MAX_BYTES } from "@/lib/creative-upload";
 import { extractImageSizeFromPrompt, normalizeImageSizeValue, parseImageDimensions } from "@/lib/image-size";
 import { parseImageRatio } from "@/lib/image-generation-size";
-import type { CreativeAsset, CreativeGenerationPreferences, CreativeSurface } from "@/lib/creative-runtime-contract";
+import { ecommerceProgressLabels, type CreativeAsset, type CreativeGenerationPreferences, type CreativeSurface } from "@/lib/creative-runtime-contract";
 import { fetchInternalApi } from "@/lib/server/internal-origin";
 import { maintenanceWorkerContextHeaders } from "@/lib/server/maintenance-auth";
 import { fetchSafeOutbound } from "@/lib/server/safe-outbound-fetch";
@@ -18,7 +18,6 @@ import type { AgentRun, AgentRunTask } from "./agent-run-store";
 import { assetAccessUrl } from "./agent-run-surface-policy";
 import { assertEcommerceReferenceContent, EcommerceReferenceSourceReadError } from "./ecommerce-reference-recovery";
 
-export type EcommerceProgressStage = "identifying_product" | "planning_scene" | "generating_image" | "checking_result";
 export type EcommerceRolloutStage = "default" | "shadow" | "internal" | "canary";
 export type EcommerceRolloutSettings = { mode?: unknown; canaryUserIds?: unknown };
 
@@ -72,13 +71,8 @@ export function ecommerceRolloutStage(value: unknown, userId: string): Ecommerce
     return userId.trim() && canaryUserIds.includes(userId.trim()) ? "canary" : "default";
 }
 
-export function publicEcommerceProgress(stage: EcommerceProgressStage): string {
-    return {
-        identifying_product: "正在识别商品",
-        planning_scene: "正在规划场景",
-        generating_image: "正在生成图片",
-        checking_result: "正在检查商品细节",
-    }[stage];
+export function ecommerceProgressEvent(stage: keyof typeof ecommerceProgressLabels) {
+    return { type: "ecommerce.progress", data: { stage, text: ecommerceProgressLabels[stage] } };
 }
 
 function normalizeRolloutSettings(value: unknown): EcommerceRolloutSettings {

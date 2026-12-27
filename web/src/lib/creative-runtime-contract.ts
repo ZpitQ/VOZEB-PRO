@@ -94,6 +94,15 @@ export type CreativeRunEvent = {
     createdAt: number;
 };
 
+export const ecommerceProgressLabels = {
+    preparing_references: "正在准备参考图片",
+    identifying_product: "正在识别商品与场景特征",
+    planning_scene: "正在规划场景",
+    preparing_image: "正在准备生图参数",
+    generating_image: "正在生成图片",
+    checking_result: "正在校验生成的图片",
+} as const;
+
 export type CreativeGenerationMode = "image" | "video" | "audio";
 export type CreativeGenerationPreferences = {
     mode?: CreativeGenerationMode;

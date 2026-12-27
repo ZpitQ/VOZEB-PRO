@@ -15,7 +15,7 @@ import { resolveImageEditProtocol } from "./image-edit-protocol";
 import type { EcommerceVisualAnalysis } from "./ecommerce-visual-analysis";
 import { createEcommerceSceneEditTask, createEcommerceLocalEditTask, decodeEcommerceCanvasSize, loadEcommercePlanningImage } from "./ecommerce-generation-service";
 import { authorizedWorkerUserId, maintenanceWorkerContext } from "./maintenance-auth";
-import { placesUploadedProductInNewScene, createEcommerceProductSceneTask, ecommerceGenerationEnabled, ecommerceRolloutStage, publicEcommerceProgress } from "./ecommerce-generation-service";
+import { placesUploadedProductInNewScene, createEcommerceProductSceneTask, ecommerceGenerationEnabled, ecommerceRolloutStage, ecommerceProgressEvent } from "./ecommerce-generation-service";
 
 it.each([
     ["生成一张写实客厅场景图，主体是一张深蓝色双人沙发", true],
@@ -302,11 +302,8 @@ describe("ecommerce generation service", () => {
         expect(task).not.toHaveProperty("productProtectionRegions");
     });
 
-    it("publishes only the ecommerce phases that are actually executing", () => {
-        expect(publicEcommerceProgress("identifying_product")).toBe("正在识别商品");
-        expect(publicEcommerceProgress("planning_scene")).toBe("正在规划场景");
-        expect(publicEcommerceProgress("generating_image")).toBe("正在生成图片");
-        expect(publicEcommerceProgress("checking_result")).toBe("正在检查商品细节");
+    it("publishes the stage and its public label without any execution details", () => {
+        expect(ecommerceProgressEvent("checking_result")).toEqual({ type: "ecommerce.progress", data: { stage: "checking_result", text: "正在校验生成的图片" } });
     });
 });
 

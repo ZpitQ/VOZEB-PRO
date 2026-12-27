@@ -1925,9 +1925,12 @@ async function expectPublicProgress(request: APIRequestContext, runId: string) {
     });
     expect(response.ok(), await response.text()).toBe(true);
     const body = await response.text();
-    expect(body).toContain("正在识别商品");
+    expect(body).toContain("正在准备参考图片");
+    expect(body).toContain("正在识别商品与场景特征");
     expect(body).toContain("正在规划场景");
+    expect(body).toContain("正在准备生图参数");
     expect(body).toContain("正在生成图片");
+    expect(body).toContain("正在校验生成的图片");
     expect(body).not.toContain("ecommerceSnapshot");
 }
 

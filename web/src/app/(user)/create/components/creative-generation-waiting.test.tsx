@@ -8,7 +8,7 @@ import { CreativeGenerationWaiting, creativeGenerationWaitingCopy, formatCreativ
 describe("creative generation waiting", () => {
     it("excludes the reference pause from active waiting time", () => {
         const run: CreativeAgentRun = { id: "resumed", conversationId: "c", inputMessageId: "in", assistantMessageId: "out", assetIds: [], status: "running", tasks: [], createdAt: Date.now() - 62000, referenceWaitMs: 60000 };
-        const markup = renderToStaticMarkup(<CreativeGenerationWaiting run={run} message={{ content: "正在识别商品", createdAt: 1 }} />);
+        const markup = renderToStaticMarkup(<CreativeGenerationWaiting run={run} message={{ content: "正在识别商品与场景特征", createdAt: 1 }} />);
         expect(markup).not.toContain("1分");
         expect(markup).toContain("2秒");
     });
@@ -76,11 +76,11 @@ describe("creative generation waiting", () => {
     });
 
     it("uses the real task phase before elapsed-time comfort copy", () => {
-        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "planning", progressText: "正在理解需求并选择合适的创作能力", elapsedSeconds: 180 })).toContain("画面的氛围和细节");
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "planning", progressText: "正在理解需求并选择合适的创作能力", elapsedSeconds: 180 })).toBe("正在分析生图需求");
         expect(creativeGenerationWaitingCopy({ mode: "text", runStatus: "planning", progressText: "正在理解需求并选择合适的创作能力", elapsedSeconds: 180 })).toContain("想法理顺");
         expect(creativeGenerationWaitingCopy({ mode: "video", runStatus: "planning", progressText: "正在理解需求并选择合适的创作能力", elapsedSeconds: 180 })).toContain("镜头");
         expect(creativeGenerationWaitingCopy({ mode: "video", runStatus: "running", progressText: "连接暂时中断，正在确认后台任务状态", elapsedSeconds: 180 })).toContain("任务仍在后台继续");
-        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "检查完成，正在整理结果", elapsedSeconds: 180 })).toContain("整理最后的细节");
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "检查完成，正在整理结果", elapsedSeconds: 180 })).toBe("正在整理图片结果");
     });
 
     it.each([false, true])("offers status recovery only when the original run has a server-proven checkable child (%s)", (canCheckStatus) => {
@@ -92,10 +92,24 @@ describe("creative generation waiting", () => {
     });
 
     it("keeps the real ecommerce phase visible instead of replacing it with comfort copy", () => {
-        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在识别商品", elapsedSeconds: 180 })).toBe("正在识别商品");
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在识别商品与场景特征", elapsedSeconds: 180 })).toBe("正在识别商品与场景特征");
         expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在规划场景", elapsedSeconds: 180 })).toBe("正在规划场景");
         expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在生成图片", elapsedSeconds: 180 })).toBe("正在生成图片");
-        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在检查商品细节", elapsedSeconds: 180 })).toBe("正在检查商品细节");
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在校验生成的图片", elapsedSeconds: 180 })).toBe("正在校验生成的图片");
+    });
+
+    it.each([0, 60, 3601])("does not invent a new image phase after %s seconds", (elapsedSeconds) => {
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在准备参考图片", elapsedSeconds })).toBe("正在准备参考图片");
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在处理「内部任务名」", elapsedSeconds })).toBe("正在生成图片");
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "private", elapsedSeconds })).toBe("正在处理图片任务");
+    });
+
+    it.each([
+        ["连接暂时中断，正在确认后台任务状态", "连接暂时中断，正在确认任务状态"],
+        ["正在取消任务，等待子任务确认", "正在取消图片任务"],
+        ["正在继续原任务的图像处理。", "正在继续处理图片"],
+    ])("prioritizes image status: %s", (progressText, copy) => {
+        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText, elapsedSeconds: 900 })).toBe(copy);
     });
 
     it("shows the actionable review reason when an ecommerce run pauses", () => {
@@ -122,7 +136,6 @@ describe("creative generation waiting", () => {
     });
 
     it("adapts the comfort copy by media type and natural elapsed minutes", () => {
-        expect(creativeGenerationWaitingCopy({ mode: "image", runStatus: "running", progressText: "正在处理创作任务", elapsedSeconds: 20 })).toContain("画面正在一点点显现");
         expect(creativeGenerationWaitingCopy({ mode: "video", runStatus: "running", progressText: "正在处理创作任务", elapsedSeconds: 20 })).toContain("镜头正在一帧帧铺开");
         expect(creativeGenerationWaitingCopy({ mode: "video", runStatus: "running", progressText: "仍在上游处理中", elapsedSeconds: 60 })).toContain("慢慢铺开");
         expect(creativeGenerationWaitingCopy({ mode: "video", runStatus: "running", progressText: "仍在上游处理中", elapsedSeconds: 120 })).toContain("久等了");

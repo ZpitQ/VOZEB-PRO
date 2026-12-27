@@ -538,7 +538,7 @@ describe("scene continuity with real services and file persistence", () => {
             expect(submissions.filter((submission) => current.tasks[0].taskIds!.includes(submission.id))).toHaveLength(1);
             const events = await listCreativeRunEvents(current.id);
             const stages = events.filter((event) => event.type === "ecommerce.progress").map((event) => (event.data as { stage: string }).stage);
-            expect(stages).toEqual(expect.arrayContaining(["identifying_product", "planning_scene", "generating_image", "checking_result"]));
+            expect(stages.filter((stage, index) => stage !== stages[index - 1])).toEqual(["preparing_references", "identifying_product", "planning_scene", "preparing_image", "generating_image", "checking_result"]);
             expect(events.filter((event) => event.type === "task.created")).toHaveLength(1);
             expect((await getImageTask(current.tasks[0].taskIds![0]))?.ecommerceTrace).toMatchObject({ runId: current.id, imageTaskIds: current.tasks[0].taskIds });
         }

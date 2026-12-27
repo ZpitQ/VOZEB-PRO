@@ -40,7 +40,7 @@ import {
     placesUploadedProductInNewScene,
     isEcommerceImageRequest,
     isEcommerceNoAttachmentContinuation,
-    publicEcommerceProgress,
+    ecommerceProgressEvent,
 } from "./ecommerce-generation-service";
 import { prepareEcommerceReferences, verifyPreparedEcommerceReferenceSource, type PreparedEcommerceReference } from "./ecommerce-reference-preparation";
 import { prepareEcommerceFullImageTask, prepareEcommerceProtectionTask, prepareEcommerceSceneProtectionTask } from "./ecommerce-protection-preparation";
@@ -148,17 +148,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
             failureStage = "task_execution";
             const task = await prepareEcommerceSceneProtectionTask(claimed, executionId, origin, cookie);
             if (!task) return;
-            if (
-                !(await updateAgentRunById(
-                    claimed.id,
-                    { tasks: [task], ecommerceSnapshot: { ...frozenPlan, fallback: undefined } },
-                    { type: "ecommerce.progress", data: { stage: "generating_image", text: publicEcommerceProgress("generating_image") } },
-                    ["running"],
-                    executionId,
-                    claimed.tasks,
-                ))
-            )
-                return;
+            if (!(await updateAgentRunById(claimed.id, { tasks: [task], ecommerceSnapshot: { ...frozenPlan, fallback: undefined } }, ecommerceProgressEvent("generating_image"), ["running"], executionId, claimed.tasks))) return;
             const prepared = await getAgentRun(claimed.id);
             if (prepared) await executeEcommerceTasks(prepared, task, executionId, origin, cookie, await getAuthSettings());
             return;
@@ -420,10 +410,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                         createdAt: Date.now(),
                     }),
                 },
-                {
-                    type: "ecommerce.progress",
-                    data: { stage: "identifying_product", text: publicEcommerceProgress("identifying_product") },
-                },
+                ecommerceProgressEvent("preparing_references"),
                 ["running"],
                 executionId,
             );
@@ -452,7 +439,8 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 } else {
                     analysisStartedAt = Date.now();
                     analysisCompletedAt = undefined;
-                    if (!(await updateAgentRunById(run.id, { ecommerceSnapshot: { ...referenceRun.ecommerceSnapshot!, stageTimings: { ...planningTimings, analysisStartedAt } } }, undefined, ["running"], executionId))) return;
+                    if (!(await updateAgentRunById(run.id, { ecommerceSnapshot: { ...referenceRun.ecommerceSnapshot!, stageTimings: { ...planningTimings, analysisStartedAt } } }, ecommerceProgressEvent("identifying_product"), ["running"], executionId)))
+                        return;
                     const anchorId = planningInput.inheritedReferences?.productAnchorId;
                     const parent = !claimed.roomAssetId && anchorId && continuityResult?.sourceRunId && planningAssets.length >= 2 ? await getAgentRun(continuityResult.sourceRunId) : undefined;
                     const prior = parent?.status === "completed" && parent.userId === claimed.userId && parent.conversationId === claimed.conversationId && parent.surface === "chat" ? parent.ecommerceSnapshot?.referenceCheckpoint : undefined;
@@ -588,7 +576,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 }
             }
 
-            if (!(await updateAgentRunById(run.id, {}, { type: "ecommerce.progress", data: { stage: "planning_scene", text: publicEcommerceProgress("planning_scene") } }, ["running"], executionId))) return;
+            if (!(await updateAgentRunById(run.id, {}, ecommerceProgressEvent("planning_scene"), ["running"], executionId))) return;
             const branch = sources.parentResultId ? await createEditBranch(sources.parentResultId, claimed, executionId) : null;
             if (sources.parentResultId && !branch) return;
             branchContinuity = { ...(branch || { parentResultId: null, branchId: `ecommerce-${claimed.id}` }), sceneRootAssetId: sources.sceneRootAssetId || null };
@@ -749,7 +737,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                     ecommerceSnapshot,
                     timings: { ...(claimed.timings || { requestAcceptedAt: claimed.createdAt }), planningCompletedAt },
                 },
-                undefined,
+                ecommerceProgressEvent("preparing_image"),
                 ["running"],
                 executionId,
             );
@@ -943,7 +931,7 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
 async function executeEcommerceFullImage(run: AgentRun, executionId: string, origin: string, cookie: string, settings: Awaited<ReturnType<typeof getAuthSettings>>) {
     const task = await prepareEcommerceFullImageTask(run, executionId, settings.generationDefaults);
     if (!task) return;
-    const prepared = await updateAgentRunById(run.id, { tasks: [task] }, { type: "ecommerce.progress", data: { stage: "generating_image", text: publicEcommerceProgress("generating_image") } }, ["running"], executionId, run.tasks);
+    const prepared = await updateAgentRunById(run.id, { tasks: [task] }, ecommerceProgressEvent("generating_image"), ["running"], executionId, run.tasks);
     if (prepared) await executeEcommerceTasks(prepared, task, executionId, origin, cookie, settings);
 }
 
@@ -952,7 +940,7 @@ async function executeEcommerceProtection(run: AgentRun, executionId: string, or
     if (!analysis) throw new Error("已保存的商品保护计划缺少视觉事实");
     const task = await prepareEcommerceProtectionTask(run, executionId, toLegacyEcommerceVisualAnalysis(analysis, run.ecommerceSnapshot?.plan?.source.currentSceneBaselineId), settings.generationDefaults);
     if (!task) return;
-    const prepared = await updateAgentRunById(run.id, { tasks: [task] }, { type: "ecommerce.progress", data: { stage: "generating_image", text: publicEcommerceProgress("generating_image") } }, ["running"], executionId);
+    const prepared = await updateAgentRunById(run.id, { tasks: [task] }, ecommerceProgressEvent("generating_image"), ["running"], executionId);
     if (prepared) await executeEcommerceTasks(prepared, task, executionId, origin, cookie, settings);
 }
 

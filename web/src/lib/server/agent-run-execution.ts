@@ -12,7 +12,7 @@ import { requestStructuredText, type TextPlanningCandidate } from "@/lib/server/
 import { registerAgentTaskAssets } from "@/lib/server/agent-run-assets";
 import { getAgentRun, reconcileAgentRunImageProcessingFacts, updateAgentRunById, updateAgentRunTaskById, type AgentRun, type AgentRunChildTask, type AgentRunReference, type AgentRunTask } from "@/lib/server/agent-run-store";
 import { resolveEcommerceRoleCandidates, routeEcommerceRole, type EcommerceRoleCandidate } from "@/lib/server/ecommerce-model-routing";
-import { publicEcommerceProgress } from "@/lib/server/ecommerce-generation-service";
+import { ecommerceProgressEvent } from "@/lib/server/ecommerce-generation-service";
 import { assetAccessUrl, creativeAssetContext, resolveTaskReferences } from "@/lib/server/agent-run-surface-policy";
 import { agentChildTaskTerminal, agentTaskCopies, resolveAgentTaskCount, resolveAgentVideoSeconds, validateAgentTaskResult, type AgentPlan } from "@/lib/server/agent-run-validation";
 import { agentRunCompletionReply, agentRunFailureMessage, resultSummary } from "@/lib/server/agent-run-messages";
@@ -823,8 +823,7 @@ async function checkAndRecordEcommerceResult(
     run = ecommerceRunForTask(run, task.id);
     const allowedStatuses = phase === "visual" ? ["completed" as const] : ["running" as const];
     const expectedExecutionId = phase === "visual" ? undefined : executionId;
-    const current =
-        phase === "visual" ? await getAgentRun(run.id) : await updateAgentRunById(run.id, {}, { type: "ecommerce.progress", data: { stage: "checking_result", text: publicEcommerceProgress("checking_result") } }, allowedStatuses, expectedExecutionId);
+    const current = phase === "visual" ? await getAgentRun(run.id) : await updateAgentRunById(run.id, {}, ecommerceProgressEvent("checking_result"), allowedStatuses, expectedExecutionId);
     if (
         !current ||
         (phase === "visual" &&

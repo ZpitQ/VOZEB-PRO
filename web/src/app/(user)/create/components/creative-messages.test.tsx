@@ -689,7 +689,7 @@ describe("CreativeMessages", () => {
         expect(markup).not.toContain("已为你生成图片");
     });
 
-    it("uses a warm elapsed-time status while a media result is still running", () => {
+    it("shows the active image task and elapsed time without exposing task titles", () => {
         const now = Date.now();
         const userMessage: CreativeMessage = {
             id: "waiting-user",
@@ -743,7 +743,8 @@ describe("CreativeMessages", () => {
         );
 
         expect(markup).toContain('data-testid="creative-generation-waiting"');
-        expect(markup).toContain("主人，画面正在一点点显现");
+        expect(markup).toContain("正在生成图片");
+        expect(markup).not.toContain("主人");
         expect(markup).toContain("已等待");
         expect(markup).not.toContain("已为你生成图片");
         expect(markup).not.toContain("正在处理「图片生成」");

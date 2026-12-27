@@ -532,6 +532,7 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
         it.each([
             {
                 action: "confirm_purposes",
+                expectedStages: [{ stage: "preparing_references" }, { stage: "planning_scene" }, { stage: "preparing_image" }, { stage: "generating_image" }],
                 arrange: arrangeConfirmPurposes,
                 beforeTools: ["analyze_ecommerce_references"],
                 afterTools: ["analyze_ecommerce_references", "plan_ecommerce_edit"],
@@ -541,6 +542,7 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
             },
             {
                 action: "retry_analysis",
+                expectedStages: [{ stage: "preparing_references" }, { stage: "identifying_product" }, { stage: "planning_scene" }, { stage: "preparing_image" }, { stage: "generating_image" }],
                 arrange: arrangeRetryAnalysis,
                 beforeTools: ["analyze_ecommerce_references"],
                 afterTools: ["analyze_ecommerce_references", "analyze_ecommerce_references", "plan_ecommerce_edit"],
@@ -550,6 +552,7 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
             },
             {
                 action: "retry_source",
+                expectedStages: [{ stage: "preparing_references" }, { stage: "planning_scene" }, { stage: "preparing_image" }, { stage: "generating_image" }],
                 arrange: arrangeRetrySource,
                 beforeTools: ["analyze_ecommerce_references", "plan_ecommerce_edit"],
                 afterTools: ["analyze_ecommerce_references", "plan_ecommerce_edit", "plan_ecommerce_edit"],
@@ -559,7 +562,7 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
             },
         ])(
             "accepts $action with only its real completed prepare children and continues the same public turn",
-            async ({ action, arrange, beforeTools, afterTools, operation, check }) => {
+            async ({ action, arrange, beforeTools, afterTools, operation, check, expectedStages }) => {
                 const fixture = await arrange();
                 const before = fixture.paused;
                 const checkpoint = before.ecommerceSnapshot?.referenceCheckpoint;
@@ -574,6 +577,7 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
                 expect(boundary.request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
                 expect((await tasks.listStoredGenerationTaskRecordsByRunIds([fixture.run.id], [userId])).filter((record) => record.type === "image")).toHaveLength(0);
                 await assertOriginalMessages(fixture.run);
+                const cursor = await runtime.getLatestCreativeRunEventId(before.id, "ecommerce.progress");
                 const response = await referenceResume(before, fixture.recovery);
                 const body: RunReply = await response.json();
                 const diagnostic = JSON.stringify({ action, response: { status: response.status, body }, reviewId: checkpoint.reviewId, prepareJobs: fixture.prepareJobs, modelTools: boundary.model.mock.calls.map(([request]) => request.tool.name) });
@@ -589,6 +593,9 @@ export const agentReferenceRecoverySuite = (provider: "file" | "postgres") =>
                 expect(consumed.ecommerceSnapshot.processing).toEqual(before.ecommerceSnapshot.processing);
                 expect(boundary.model.mock.calls.map(([request]) => request.tool.name)).toEqual(beforeTools);
                 const planned = await claimAndExecute(fixture.run.id, "reference-recovered-parent");
+                const events = await runtime.listCreativeRunEvents(before.id, cursor);
+                const stages = events.filter((event) => event.type === "ecommerce.progress").map((event) => event.data);
+                expect(stages).toMatchObject(expectedStages);
                 expect(planned).toMatchObject({
                     id: fixture.run.id,
                     conversationId: fixture.run.conversationId,

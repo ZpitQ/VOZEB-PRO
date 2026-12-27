@@ -304,6 +304,7 @@ export function useCreateAgent() {
             setActiveRunId(run.id);
             setActiveRunStatus(run.status);
             streamRef.current = watchCreativeAgentRun(run.id, {
+                mode: run.generationPreferences?.mode,
                 onProgress: (text) => {
                     if (generation === conversationGenerationRef.current && activeConversationRef.current === run.conversationId) updateAssistant(assistantMessageId, text);
                 },
@@ -512,7 +513,7 @@ export function useCreateAgent() {
                         sequence: sequence + 1,
                         role: "assistant",
                         status: "running",
-                        content: agentRequirementAcknowledgement(content, assetIds.length > 0),
+                        content: preferences?.mode === "image" ? "正在提交生图请求" : agentRequirementAcknowledgement(content, assetIds.length > 0),
                         metadata: {},
                         createdAt: now,
                         updatedAt: now,
@@ -535,7 +536,7 @@ export function useCreateAgent() {
             pendingSubmissionRef.current = snapshot.cancellation;
             stopWatching();
             setSending(true);
-            updateAssistant(assistantMessageId, "正在重新提交创作请求", "running");
+            updateAssistant(assistantMessageId, snapshot.preferences?.mode === "image" ? "正在提交生图请求" : "正在重新提交创作请求", "running");
             return executeSubmission(snapshot);
         },
         [executeSubmission, isCurrentConversation, sending, stopWatching, updateAssistant],
