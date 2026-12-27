@@ -1067,7 +1067,8 @@ it("pauses its original prepare stage after a real V8 OOM and does not reclaim i
                 ...claimed.identity,
                 failure: { status: "resource_failure", reason: "v8_heap_oom", jobId: seed.child.id, executionId: claimed.identity.executionId },
             });
-            expect(observed.input.failure.stderr).toContain("Fatal JavaScript out of memory: GC during deserialization");
+            // With a 1 MiB heap V8 can exhaust memory during snapshot loading or the first allocation.
+            expect(observed.input.failure.stderr).toMatch(/^(?:# Fatal JavaScript out of memory: GC during deserialization|FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory)$/m);
             expect(observed.receipt).toStrictEqual({ jobId: seed.child.id, status: "paused", executionPhase: "needs_review" });
             const parent = observed.after.rows.find((row) => row.id === seed.parent.id);
             const child = observed.after.rows.find((row) => row.id === seed.child.id);

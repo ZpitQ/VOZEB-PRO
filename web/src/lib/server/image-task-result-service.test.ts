@@ -269,6 +269,9 @@ describe("image task result persistence", () => {
         const pixels = await render("只将框选区域内的墙面改成浅灰色，选区外不变");
         const sample = (x: number) => pixels[(30 * 80 + x) * 4];
         expect(sample(9)).toBe(255);
+        expect(sample(10)).toBe(255);
+        expect(pixels[(15 * 80 + 18) * 4]).toBeLessThan(255);
+        expect(pixels[(15 * 80 + 18) * 4]).toBeGreaterThan(pixels[(20 * 80 + 25) * 4]);
         expect(sample(10)).toBeGreaterThan(sample(15));
         expect(sample(15)).toBeGreaterThan(sample(40));
         expect(sample(25)).toBeGreaterThan(sample(40));
@@ -276,6 +279,7 @@ describe("image task result persistence", () => {
         expect(sample(40)).toBe(128);
         expect(sample(69)).toBe(sample(10));
         expect(sample(70)).toBe(255);
+        expect(await render("只把墙面改成浅灰，别动沙发")).toEqual(pixels);
         expect((await render("在墙面上增加相框"))[(30 * 80 + 10) * 4]).toBe(128);
     });
 

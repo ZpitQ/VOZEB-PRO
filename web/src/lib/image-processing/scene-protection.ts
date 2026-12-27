@@ -76,6 +76,12 @@ function surfaceDeltas(original: Awaited<ReturnType<typeof validateSceneProtecti
     });
 }
 
+// Smoothstep on each axis keeps the rectangular interior editable without a hard seam at its edges.
+function wallBlend(distance: number) {
+    const t = distance * distance;
+    return (1 - t) ** 2 * (1 + 2 * t);
+}
+
 export async function compositePreparedScene(
     generated: Buffer,
     context: { original: Awaited<ReturnType<typeof validateSceneProtectionBytes>>; protection: SceneProtectionSnapshot },
@@ -90,7 +96,7 @@ export async function compositePreparedScene(
     const shift = texture || protection.coverage?.colorOnly ? surfaceDeltas(original, pixels, protection) : undefined;
     const r = protection.targetRegion;
     // Blend only rectangular wall recoloring. Brush strokes and object replacements retain their exact footprint.
-    const wallColor = !protection.coverage && /(?:墙面|墙壁|背景墙)(?:的)?(?:颜色)?(?:改成|改为|换成|调成|变成)[^，,。；;\n]*色/u.test(protection.semantics[0]);
+    const wallColor = !protection.coverage && /(?:墙面|墙壁|背景墙)(?:的)?(?:颜色)?(?:改成|改为|换成|调成|变成)(?:[^，,。；;\n]*色|[深浅冷暖]?[黑白灰红黄蓝绿紫橙粉](?=[，,。；;\s]|$))/u.test(protection.semantics[0]);
     const isFabric = (offset: number) => {
         if (!shift || !texture || pixels[offset + 3] !== original.data[offset + 3]) return false;
         for (let c = 0; c < 3; c++) {
@@ -116,10 +122,9 @@ export async function compositePreparedScene(
             const offset = (y * sourceSize.width + x) * 4;
             if (original.editable(x, y)) {
                 if (wallColor && r.width >= 4 && r.height >= 4) {
-                    // A constant-width feather still leaves a visible rectangular patch on a continuous wall.
                     const dx = (2 * (x - r.x) + 1 - r.width) / (r.width - 1);
                     const dy = (2 * (y - r.y) + 1 - r.height) / (r.height - 1);
-                    const weight = Math.max(0, 1 - dx * dx - dy * dy) ** 2;
+                    const weight = wallBlend(dx) * wallBlend(dy);
                     for (let c = 0; c < 3; c++) pixels[offset + c] = Math.round(original.data[offset + c] + weight * (pixels[offset + c] - original.data[offset + c]));
                     pixels[offset + 3] = original.data[offset + 3];
                 }
