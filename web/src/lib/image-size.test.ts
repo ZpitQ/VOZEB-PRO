@@ -16,6 +16,16 @@ describe("image size input", () => {
         expect(extractImageSizeFromPrompt("生成一张自然风格图片")).toBe("");
     });
 
+    it.each([
+        ["柜体尺寸80×40×100cm，输出比例4:3", "4:3"],
+        ["商品规格 120 x 80 cm", ""],
+        ["柜子长宽比 2:1，输出16:9", "16:9"],
+        ["输出长宽比 3:2", "3:2"],
+        ["柜子尺寸不变，输出1600×1200像素", "1600x1200"],
+        ["不要输出1600×1200，改为4:3", "4:3"],
+    ])("distinguishes object specifications from output: %s", (prompt, size) => {
+        expect(extractImageSizeFromPrompt(prompt)).toBe(size);
+    });
     it("recognizes orientation wording without forcing it to a fixed ratio", () => {
         expect(extractImageOrientationFromPrompt("把当前图片换成横屏尺寸")).toBe("landscape");
         expect(extractImageOrientationFromPrompt("不要横版，改成竖屏")).toBe("portrait");

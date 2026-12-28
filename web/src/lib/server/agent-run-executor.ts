@@ -1,3 +1,4 @@
+import { fitAutoCanvasToModel } from "@/lib/image-generation-size";
 import { isIndependentEcommerceCreation, strictMaskIntent } from "@/lib/ecommerce-tools";
 import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
@@ -653,7 +654,11 @@ export async function executeAgentRun(run: AgentRun, origin: string, cookie: str
                 await pauseForReview("image_provider_needs_review", "严格蒙版需要一张场景底图和一个生图模型，请调整后重新发送。", true, undefined, planningEvidence());
                 return;
             }
-            const canvas = resolveEcommerceCanvasConstraint({ ...canvasInput, operation: planning.plan.operation, strategy: strict ? "integrated_scene" : planning.plan.strategy });
+            const requestedCanvas = resolveEcommerceCanvasConstraint({ ...canvasInput, operation: planning.plan.operation, strategy: strict ? "integrated_scene" : planning.plan.strategy });
+            const canvas =
+                requestedCanvas && !strict && planning.plan.strategy === "full_image"
+                    ? fitAutoCanvasToModel(requestedCanvas, claimed.generationPreferences?.image?.quality || settings.generationDefaults.imageQuality, imageGenerationRole.snapshot.upstreamModel)
+                    : requestedCanvas;
             if (strict && (canvas?.mode !== "exact" || canvas.size.width !== baseline.sourceSize.width || canvas.size.height !== baseline.sourceSize.height)) {
                 await pauseForReview("canvas_baseline_unavailable", "严格蒙版需要保持原图尺寸，请取消自定义画幅或指定保持原尺寸。", true, undefined, planningEvidence());
                 return;

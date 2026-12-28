@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveEcommerceCanvasRequestSize } from "@/lib/image-generation-size";
 import type { CreativeAsset } from "@/lib/creative-runtime-contract";
 import { normalizeEcommerceEditPlan, resolveEcommerceCanvasConstraint, type EcommerceEditPlan } from "./ecommerce-edit-plan";
 import { compileEcommerceImageRequest, resolveEcommerceImageProviderProfile } from "./ecommerce-image-compiler";
@@ -114,6 +115,26 @@ describe("create full-image delivery", () => {
         expect(prompt).toContain("抽屉 3");
         expect(prompt).toContain("不重做此前的布景");
         expect(prompt).not.toContain("参考图1：scene");
+    });
+    it.each(["将图片1中的柜子融入图片2，保持柜子的原有尺寸不变，不放大或缩小。", "将图片2中的柜子融入图片1的场景中。"])("fits the room on AUTO without locking product pixels: %s", (prompt) => {
+        const input = ecommerceCanvasInputFromRequest(prompt, "auto", { width: 1685, height: 947 });
+        const canvas = resolveEcommerceCanvasConstraint({ ...input, operation: "scene_edit", strategy: "full_image" })!;
+        expect(canvas).toMatchObject({ mode: "ratio", source: "baseline", size: { width: 16, height: 9 } });
+        expect(resolveEcommerceCanvasRequestSize(canvas, "high", "auto", "gpt-image-2.6-sunburst")).toBe("3840x2160");
+    });
+    it.each(["保持商品的原尺寸", "柜子保持原尺寸", "柜子尺寸保持不变", "尺寸不变", "不要保持原图尺寸", "图1中的柜子保持原有尺寸不变", "keep the original size of the cabinet"])("keeps the selected ratio for %s", (prompt) => {
+        const input = ecommerceCanvasInputFromRequest(prompt, "4:3", { width: 1685, height: 947 });
+        expect(resolveEcommerceCanvasConstraint({ ...input, operation: "scene_edit", strategy: "full_image" })).toMatchObject({ mode: "ratio", source: "explicit_size", size: { width: 4, height: 3 } });
+    });
+    it.each(["保持原图尺寸", "保持图片2的原始分辨率", "输出图片尺寸不变", "保持原尺寸", "keep the original image size"])("honors an explicit canvas lock: %s", (prompt) => {
+        const input = ecommerceCanvasInputFromRequest(prompt, "4:3", { width: 1685, height: 947 });
+        expect(resolveEcommerceCanvasConstraint({ ...input, operation: "scene_edit", strategy: "full_image" })).toMatchObject({ mode: "exact", source: "user_text", size: { width: 1685, height: 947 } });
+    });
+    it("does not adapt a pixel-protected baseline or an explicit original aspect", () => {
+        const size = { width: 1685, height: 947 };
+        const input = ecommerceCanvasInputFromRequest("只改墙面", "auto", size);
+        expect(resolveEcommerceCanvasConstraint({ ...input, operation: "scene_edit", strategy: "integrated_scene" })).toMatchObject({ mode: "exact", size });
+        expect(ecommerceCanvasInputFromRequest("保持原图比例", "4:3", size).userRequest).toEqual({ mode: "ratio", size });
     });
     it("honors the configured aspect ratio before inheriting the original picture", () => {
         const input = ecommerceCanvasInputFromRequest("移除左侧花瓶", "16:9", { width: 1513, height: 1511 });

@@ -18,11 +18,26 @@ export function normalizeImageSizeValue(value: unknown) {
 }
 
 export function extractImageSizeFromPrompt(prompt: string) {
-    const dimensions = prompt.match(/(?:^|[^\d])(\d{1,5})\s*(?:x|\*|×)\s*(\d{1,5})(?!\d)/i);
+    // Product specifications and rejected sizes are not output parameters.
+    const text = prompt
+        .replace(/\d+(?:\.\d+)?(?:\s*[x*×]\s*\d+(?:\.\d+)?){1,2}\s*(?:厘米|毫米|英寸|米|cm\b|mm\b|inches\b|m\b)/gi, " ")
+        .replace(/(?:不要|无需|不再|取消|不用)(?:输出|使用|生成|采用|按)?\s*\d+\s*[x*×:：]\s*\d+/gi, " ")
+        .replace(/(?:(?<!输出|画面|图片|画布|原图|指定|成图|图像|按照)(?<=\p{Script=Han})长宽比|商品比例|物体比例|身材比例|模型比例|缩尺比例)\s*(?:为|是|[:：])?\s*\d+(?:\.\d+)?\s*[:：]\s*\d+(?:\.\d+)?/gu, " ");
+    const dimensions = text.match(/(?:^|[^\d])(\d{1,5})\s*(?:x|\*|×)\s*(\d{1,5})(?!\d)/i);
     if (dimensions) return normalizeImageSizeValue(`${dimensions[1]}x${dimensions[2]}`);
 
-    const ratio = prompt.match(/(?:比例|画幅|宽高比|尺寸)?\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*[:：；;]\s*(\d+(?:\.\d+)?)/i);
+    const ratio = text.match(/(?:比例|画幅|宽高比|尺寸)?\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*[:：；;]\s*(\d+(?:\.\d+)?)/i);
     return ratio ? normalizeImageSizeValue(`${ratio[1]}:${ratio[2]}`) : "";
+}
+
+export function originalCanvasIntent(prompt: string) {
+    for (const clause of prompt.split(/[，,。；;！!\n]/)) {
+        if (/(?:不要|无需|不必|不再|不用|取消)\s*(?:保持|保留|维持|沿用|使用|锁定)|\b(?:do not|don't|no need to)\s+(?:keep|preserve|retain|maintain)/i.test(clause)) continue;
+        const canvas = /(?:原图|底图|整张图|图片\s*\d*|画布|画面|输出图像|成图|输出)(?:的)?(?:原始|原有|原)?(?:的)?(尺寸|分辨率|宽高比|比例)/.exec(clause);
+        if (canvas && /保持|保留|维持|沿用|使用|不改变|不变更|不变|不改|锁定/.test(clause)) return canvas[1] === "宽高比" || canvas[1] === "比例" ? "ratio" : "preserve";
+        if (/(?:保持|保留|维持|沿用|使用|不改变|不变更)(?:原始?的?)?(?:分辨率|像素尺寸)|^\s*请?(?:保持|保留|维持|沿用|使用|不改变|不变更)原(?:始)?(?:的)?尺寸|分辨率(?:保持)?不变/.test(clause)) return "preserve";
+        if (/\b(?:preserve|keep|retain|maintain)\s+(?:the\s+)?original\s+(?:(?:image|canvas|photo)\s+)?(?:size|dimensions|resolution)\b(?!\s+of\b)|\bsame\s+(?:image|canvas|photo)\s+(?:size|dimensions|resolution)\b/i.test(clause)) return "preserve";
+    }
 }
 
 export function extractImageOrientationFromPrompt(prompt: string): ImageOrientation | undefined {
