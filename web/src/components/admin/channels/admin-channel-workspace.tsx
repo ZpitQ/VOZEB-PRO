@@ -18,6 +18,7 @@ import { ChannelStatusBadge } from "./admin-channel-status-badge";
 import { channelBindingCount, channelCapabilityLabels, channelProtocolLabel, channelSearchText, channelWorkspaceStatus, updateChannelInWorkspace, type ChannelWorkspaceSettings, type ChannelWorkspaceStatus } from "./admin-channel-workspace-model";
 
 type Props = {
+    rulesEditor: React.ReactNode;
     settings: ChannelWorkspaceSettings;
     fetchingModelId: string;
     saving: boolean;
@@ -28,7 +29,7 @@ type Props = {
     onPersist: (settings: ChannelWorkspaceSettings, successText: string) => Promise<boolean>;
 };
 
-export function AdminChannelWorkspace({ settings, fetchingModelId, saving, onChange, onDeleteChannel, onFetchModels, onFetchAll, onPersist }: Props) {
+export function AdminChannelWorkspace({ rulesEditor, settings, fetchingModelId, saving, onChange, onDeleteChannel, onFetchModels, onFetchAll, onPersist }: Props) {
     const [activeTab, setActiveTab] = useState("channels");
     const [query, setQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<ChannelWorkspaceStatus | "all">("all");
@@ -154,16 +155,20 @@ export function AdminChannelWorkspace({ settings, fetchingModelId, saving, onCha
                         key: "ecommerce",
                         label: <TabLabel icon={<GitBranch className="size-4" />} text="电商流程" />,
                         children: (
-                            <AdminEcommerceModelRoleManager
-                                channels={settings.systemChannels}
-                                logicalModels={settings.logicalModels}
-                                roles={settings.ecommerceModelRoles || EMPTY_ECOMMERCE_MODEL_ROLES}
-                                enabled={settings.ecommerceGenerationEnabled === true}
-                                onEnabledChange={(ecommerceGenerationEnabled) => onChange({ ...settings, ecommerceGenerationEnabled })}
-                                visualQualityEnabled={settings.ecommerceVisualQualityCheckEnabled === true}
-                                onVisualQualityEnabledChange={(ecommerceVisualQualityCheckEnabled) => onChange({ ...settings, ecommerceVisualQualityCheckEnabled })}
-                                onChange={(ecommerceModelRoles) => onChange({ ...settings, ecommerceModelRoles })}
-                            />
+                            <>
+                                {" "}
+                                <AdminEcommerceModelRoleManager
+                                    channels={settings.systemChannels}
+                                    logicalModels={settings.logicalModels}
+                                    roles={settings.ecommerceModelRoles || EMPTY_ECOMMERCE_MODEL_ROLES}
+                                    enabled={settings.ecommerceGenerationEnabled === true}
+                                    onEnabledChange={(ecommerceGenerationEnabled) => onChange({ ...settings, ecommerceGenerationEnabled })}
+                                    visualQualityEnabled={settings.ecommerceVisualQualityCheckEnabled === true}
+                                    onVisualQualityEnabledChange={(ecommerceVisualQualityCheckEnabled) => onChange({ ...settings, ecommerceVisualQualityCheckEnabled })}
+                                    onChange={(ecommerceModelRoles) => onChange({ ...settings, ecommerceModelRoles })}
+                                />
+                                {rulesEditor}
+                            </>
                         ),
                     },
                 ]}

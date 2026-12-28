@@ -33,7 +33,7 @@ describe("ecommerce result continuity store", () => {
 
     it("rejects five actual image assets before creating a run even without a mode hint", async () => {
         mocks.getCreativeAssetsByIds.mockResolvedValue([productAsset("one"), productAsset("two"), productAsset("three"), productAsset("four"), productAsset("five")]);
-        await expect(createAgentRun("user", { surface: "chat", conversationId: "conversation", clientRequestId: "five", prompt: "Create an image", assetIds: ["one", "two", "three", "four", "five"], skillIds: [], modelIds: [] })).rejects.toThrow("4");
+        await expect(createAgentRun("user", { surface: "chat", conversationId: "conversation", clientRequestId: "five", prompt: "Create an image", assetIds: ["one", "two", "three", "four", "five"], modelIds: [] })).rejects.toThrow("4");
         expect(mocks.createCreativeRunBundle).not.toHaveBeenCalled();
     });
 
@@ -63,6 +63,25 @@ describe("ecommerce result continuity store", () => {
         mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[]) => sources.filter((asset) => ids.includes(asset.id)));
         await expect(selectCurrentSceneBaseline("conversation", result.id, "user")).resolves.toMatchObject({ id: result.id });
         await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toMatchObject({ id: result.id });
+    });
+
+    it("retains the original product for the next edit after a confirmed scene mask", async () => {
+        const run = {
+            ...chatRun(),
+            surface: "chat",
+            status: "completed",
+            assetIds: ["masked"],
+            ecommerceSnapshot: {
+                ...passedSnapshot(),
+                plan: { operation: "scene_edit", source: { productAnchorId: null, currentSceneBaselineId: "scene" }, protection: { scope: "local" } },
+                continuity: { parentResultId: "scene", parentProductAnchorId: "product", branchId: "wall" },
+            },
+        } as unknown as AgentRun;
+        const result = { ...productAsset("masked"), sourceRunId: run.id, parentAssetId: "product", metadata: { ecommerceContinuity: { productAnchorId: "product" } } };
+        const assets = [productAsset("product"), productAsset("scene"), result];
+        mocks.getStoredGenerationTask.mockResolvedValue(run);
+        mocks.getCreativeAssetsByIds.mockImplementation(async (ids: string[]) => assets.filter((asset) => ids.includes(asset.id)));
+        await expect(selectCurrentSceneBaseline("conversation", result.id, "user")).resolves.toMatchObject({ metadata: { ecommerceContinuity: { productAnchorId: "product" } } });
     });
 
     it.each(["disabled", "advisory"])("inherits delivered %s results without requiring visual approval", async (qualityPolicy) => {
@@ -260,6 +279,29 @@ describe("ecommerce result continuity store", () => {
 describe("explicit saved native and published enhancement baselines", () => {
     beforeEach(() => vi.clearAllMocks());
 
+    it("continues a single verified text-to-image result without selecting a Skill", async () => {
+        const history = generatedImageHistory();
+        history.run.generationPreferences = { mode: "image" };
+        bindGeneratedImageHistory(history);
+        await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toMatchObject({ id: history.native.id, metadata: { ecommerceContinuity: { sceneRootAssetId: history.native.id } } });
+    });
+    it("does not fall back to a previous product after the latest independent image is deleted", async () => {
+        const history = generatedImageHistory();
+        history.run.generationPreferences = { mode: "image" };
+        history.native.status = "deleted";
+        const previous = { ...chatRun(), id: "old", createdAt: 0, status: "completed", assetIds: ["old-result"], ecommerceSnapshot: passedSnapshot() };
+        mocks.queryStoredGenerationTasks.mockResolvedValue([previous, history.run]);
+        mocks.getCreativeAssetsByIds.mockResolvedValue([history.native, productAsset("product"), { ...productAsset("old-result"), sourceRunId: "old", parentAssetId: "product" }]);
+        await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toBeNull();
+    });
+    it("requires a choice between multiple native results", async () => {
+        const history = generatedImageHistory();
+        history.run.generationPreferences = { mode: "image" };
+        history.run.assetIds.push("second");
+        bindGeneratedImageHistory(history);
+        await expect(selectCurrentSceneBaseline("conversation", undefined, "user")).resolves.toBeNull();
+        await expect(selectCurrentSceneBaseline("conversation", history.native.id, "user")).resolves.toMatchObject({ id: history.native.id });
+    });
     it("uses an explicitly selected saved ordinary native result as its own scene root without promoting it implicitly", async () => {
         const history = generatedImageHistory();
         bindGeneratedImageHistory(history);
@@ -1222,7 +1264,6 @@ function frameRunRequest(overrides: { referenceMode?: "first_frame" | "first_las
         surface: "chat" as const,
         prompt: "让首尾画面自然衔接",
         assetIds: overrides.assetIds || ["first-image", "last-image"],
-        skillIds: [],
         modelIds: [],
         preferences: {
             mode: "video" as const,

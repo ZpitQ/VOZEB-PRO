@@ -1,4 +1,5 @@
 "use client";
+import type { DraftSelection } from "./components/creative-scene-selection-panel";
 import type { CreativeSceneSelection } from "@/services/api/creative";
 
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
@@ -39,7 +40,7 @@ type PendingCreateSubmission = {
     content: string;
     executionPrompt: string;
     assetIds: string[];
-    skillIds: string[];
+    selection?: DraftSelection;
     modelIds: string[];
     preferences?: CreativeGenerationPreferences;
     temporaryUserId: string;
@@ -51,7 +52,7 @@ type CreateSubmitOptions = {
     roomAssetId?: string;
     publicPrompt?: string;
     assetIds?: string[];
-    skillIds?: string[];
+    selection?: DraftSelection;
     modelIds?: string[];
     preferences?: CreativeGenerationPreferences;
 };
@@ -73,6 +74,7 @@ export function useCreateAgent() {
     const [conversationId, setConversationId] = useState<string>();
     const [activeRunId, setActiveRunId] = useState<string>();
     const [activeRunStatus, setActiveRunStatus] = useState<CreativeAgentRun["status"]>();
+    const [submittedSelection, setSubmittedSelection] = useState<DraftSelection & { runId: string }>();
     const [runDetails, setRunDetails] = useState<Record<string, CreativeAgentRun>>({});
     const [historyLoading, setHistoryLoading] = useState(true);
     const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
@@ -102,6 +104,7 @@ export function useCreateAgent() {
         setActiveRunId(undefined);
         setActiveRunStatus(undefined);
         setRunDetails({});
+        setSubmittedSelection(undefined);
         setMessages([]);
         setHasOlderMessages(false);
         setOlderMessagesLoading(false);
@@ -301,6 +304,7 @@ export function useCreateAgent() {
             setActiveRunId(run.id);
             setActiveRunStatus(run.status);
             streamRef.current = watchCreativeAgentRun(run.id, {
+                mode: run.generationPreferences?.mode,
                 onProgress: (text) => {
                     if (generation === conversationGenerationRef.current && activeConversationRef.current === run.conversationId) updateAssistant(assistantMessageId, text);
                 },
@@ -393,7 +397,6 @@ export function useCreateAgent() {
                     prompt: snapshot.executionPrompt,
                     publicPrompt: snapshot.content,
                     assetIds: snapshot.assetIds,
-                    skillIds: snapshot.skillIds,
                     modelIds: snapshot.modelIds,
                     preferences: snapshot.preferences,
                 });
@@ -417,6 +420,7 @@ export function useCreateAgent() {
                 failedSubmissionsRef.current.delete(snapshot.temporaryAssistantId);
                 activeConversationRef.current = run.conversationId;
                 setConversationId(run.conversationId);
+                if (snapshot.selection) setSubmittedSelection({ ...snapshot.selection, runId: run.id });
                 setRunDetails((current) => ({ ...current, [run.id]: run }));
                 setMessages((current) =>
                     current.map((item) => {
@@ -493,7 +497,7 @@ export function useCreateAgent() {
                 content,
                 executionPrompt,
                 assetIds,
-                skillIds: options?.skillIds || [],
+                selection: options?.selection && assetIds.length === 1 ? { ...options.selection, baselineAssetId: assetIds[0] } : undefined,
                 modelIds: options?.modelIds || [],
                 preferences,
                 temporaryUserId,
@@ -509,7 +513,7 @@ export function useCreateAgent() {
                         sequence: sequence + 1,
                         role: "assistant",
                         status: "running",
-                        content: agentRequirementAcknowledgement(content, assetIds.length > 0),
+                        content: preferences?.mode === "image" ? "正在提交生图请求" : agentRequirementAcknowledgement(content, assetIds.length > 0),
                         metadata: {},
                         createdAt: now,
                         updatedAt: now,
@@ -532,7 +536,7 @@ export function useCreateAgent() {
             pendingSubmissionRef.current = snapshot.cancellation;
             stopWatching();
             setSending(true);
-            updateAssistant(assistantMessageId, "正在重新提交创作请求", "running");
+            updateAssistant(assistantMessageId, snapshot.preferences?.mode === "image" ? "正在提交生图请求" : "正在重新提交创作请求", "running");
             return executeSubmission(snapshot);
         },
         [executeSubmission, isCurrentConversation, sending, stopWatching, updateAssistant],
@@ -695,6 +699,7 @@ export function useCreateAgent() {
         activeRunId,
         activeRunStatus,
         runDetails,
+        submittedSelection,
         historyLoading,
         historyLoadingMore,
         historyHasMore,

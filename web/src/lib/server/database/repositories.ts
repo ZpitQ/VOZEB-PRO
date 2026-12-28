@@ -201,8 +201,8 @@ class SettingsRepository {
         if (input.defaultModels !== undefined) add("default_models", jsonParam(input.defaultModels));
         if (input.ecommerceGenerationEnabled !== undefined) add("ecommerce_generation_enabled", input.ecommerceGenerationEnabled);
         if (input.ecommerceVisualQualityCheckEnabled !== undefined) add("ecommerce_visual_quality_check_enabled", input.ecommerceVisualQualityCheckEnabled);
+        if (input.ecommerceRules !== undefined) add("ecommerce_rules", jsonParam(input.ecommerceRules));
         if (input.ecommerceModelRoles !== undefined) add("ecommerce_model_roles", jsonParam(input.ecommerceModelRoles));
-        if (input.agentSkills !== undefined) add("agent_skills", jsonParam(input.agentSkills));
         if (input.freeDailyPoints !== undefined) add("free_daily_points", input.freeDailyPoints);
         if (!assignments.length) throw new Error("Settings update requires at least one field");
         const row = await this.db.query(`UPDATE app_settings SET ${assignments.join(", ")} WHERE id = 'default' RETURNING *`, values);
@@ -306,8 +306,8 @@ function mapSettings(row: Record<string, unknown>): AppSettingsRecord {
         defaultModels: jsonValue(row.default_models),
         ecommerceGenerationEnabled: row.ecommerce_generation_enabled === true,
         ecommerceVisualQualityCheckEnabled: row.ecommerce_visual_quality_check_enabled === true,
+        ecommerceRules: jsonValue(row.ecommerce_rules),
         ecommerceModelRoles: jsonValue(row.ecommerce_model_roles),
-        agentSkills: jsonValue(row.agent_skills),
         createdAt: isoValue(row.created_at),
         updatedAt: isoValue(row.updated_at),
     };

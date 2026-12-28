@@ -531,7 +531,6 @@ export function referenceRecoveryProcessSuite(provider: "file" | "postgres") {
                     surface: "chat",
                     prompt: retry ? "把图片1放进客厅场景" : "图片1和图片2",
                     assetIds: assets.map((asset) => asset.id),
-                    skillIds: [],
                     modelIds: [],
                     preferences: { mode: "image", ...(count > 1 ? { image: { count } } : {}) },
                 })

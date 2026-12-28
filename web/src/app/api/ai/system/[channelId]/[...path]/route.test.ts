@@ -605,13 +605,18 @@ describe("Stable Diffusion proxy", () => {
         await expect(response.json()).resolves.toEqual({ images: ["image-base64"] });
     });
 
-    it("turns a broken image JSON body into an uncertain proxy failure and refunds local points", async () => {
+    it.each([
+        [Object.assign(new Error("private socket details"), { code: "UND_ERR_SOCKET" }), "UND_ERR_SOCKET"],
+        [Object.assign(new Error("private socket details"), { name: "HTTPParserError" }), "HTTPParserError"],
+        [Object.assign(new Error("private socket details"), { code: "private value" }), "unknown"],
+    ])("refunds once and logs only safe diagnostics for a broken image JSON body (%s)", async (cause, code) => {
         mocks.consumeUserPoints.mockResolvedValue({ model: "image-local", cost: 1, units: 1, usageKind: "image", recordId: "points-broken-body", remaining: 4, permanentRemaining: 4, dailyRemaining: 0, dailyExpiresAt: "" });
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(
                 new ReadableStream({
                     start(controller) {
-                        controller.error(new Error("socket closed"));
+                        controller.error(new TypeError("terminated", { cause }));
                     },
                 }),
                 { status: 200, headers: { "content-type": "application/json" } },
@@ -632,7 +637,16 @@ describe("Stable Diffusion proxy", () => {
         );
 
         expect(response.status).toBe(502);
-        expect(mocks.refundUserPoints).toHaveBeenCalledWith("user-one", "image-local", 1, "image", 1, undefined, "points-broken-body");
+        expect(mocks.refundUserPoints).toHaveBeenCalledExactlyOnceWith("user-one", "image-local", 1, "image", 1, undefined, "points-broken-body");
+        expect(log).toHaveBeenCalledExactlyOnceWith("System API proxy response body failed", {
+            capability: "image",
+            status: 200,
+            elapsedMs: expect.any(Number),
+            aborted: false,
+            code,
+            recordId: "points-broken-body",
+        });
+        expect(await response.text()).not.toMatch(/private socket details|UND_ERR_SOCKET|points-broken-body/);
     });
 
     it("forwards a visual JSON body larger than the former four-megabyte ceiling", async () => {

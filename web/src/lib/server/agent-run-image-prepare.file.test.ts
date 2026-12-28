@@ -113,7 +113,6 @@ describe("Agent reference prepare through real file storage", () => {
             surface: "chat",
             prompt: "把图片1中的商品放入明亮客厅",
             assetIds: [asset.id],
-            skillIds: [],
             modelIds: [],
             preferences: { mode: "image" },
         });
@@ -331,7 +330,6 @@ describe("Agent reference prepare through real file storage", () => {
             surface: "chat",
             prompt: "修改图片1",
             assetIds: [reference.asset.id],
-            skillIds: [],
             modelIds: [],
             preferences: { mode: "image" },
         });
@@ -376,7 +374,6 @@ describe("Agent reference prepare through real file storage", () => {
             surface: "chat",
             prompt: "按图片1和图片2准备这次创作",
             assetIds: [first.asset.id, second.asset.id],
-            skillIds: [],
             modelIds: [],
             preferences: { mode: "image" },
         });
@@ -445,7 +442,6 @@ describe("Agent reference prepare through real file storage", () => {
             surface: "chat",
             prompt: "修改图片1",
             assetIds: [reference.asset.id],
-            skillIds: [],
             modelIds: [],
             preferences: { mode: "image" },
         });
@@ -488,7 +484,6 @@ describe("Agent reference prepare through real file storage", () => {
             surface: "chat",
             prompt: "修改图片1",
             assetIds: [reference.asset.id],
-            skillIds: [],
             modelIds: [],
             preferences: { mode: "image" },
         });
@@ -522,7 +517,6 @@ describe("Agent reference prepare through real file storage", () => {
             surface: "chat",
             prompt: "修改图片1",
             assetIds: [reference.asset.id],
-            skillIds: [],
             modelIds: [],
             preferences: { mode: "image" },
         });

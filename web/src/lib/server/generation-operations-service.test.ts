@@ -141,7 +141,7 @@ describe("generation operations aggregation", () => {
             leaseExpired: true,
             pointsCost: 5.75,
             pointsBreakdown: { planner: 1.25, childTasks: 4.5, total: 5.75 },
-            plannerAudit: { schemaVersion: 1, protocol: "chat", skills: [{ id: "skill-one", name: "商品视觉", sourceCommit: "abcdef" }] },
+            plannerAudit: { schemaVersion: 1, protocol: "chat" },
             plannerRuntime: { transport: "stream", firstByteMs: 240, planningMs: 1600, serializedChars: 12_345 },
         });
     });

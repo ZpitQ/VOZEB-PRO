@@ -261,6 +261,179 @@ test("image-family:后台保存手动家族并恢复自动识别", async ({ page
     await expect(page.getByText(/GPT Image（上游名称/).first()).toBeVisible();
 });
 
+test("creation-rules:保存失败、迟到响应、恢复草稿与回读", async ({ page, request }) => {
+    const read = async () => (await (await request.get("/api/admin/settings")).json()).settings;
+    const original = await read();
+    const open = async () => {
+        await page.goto("/admin?section=channels");
+        await page.getByRole("tab", { name: "电商流程", exact: true }).click();
+    };
+    await open();
+    const section = page.getByRole("region", { name: "电商创作规则" });
+    const photo = section.getByLabel("商业摄影要求", { exact: true });
+    const save = section.getByRole("button", { name: "保存创作规则" });
+    await expect(section.getByRole("textbox")).toHaveCount(3);
+    await photo.fill("  ");
+    await expect(save).toBeDisabled();
+    await expect(section.getByRole("alert")).toBeVisible();
+    await photo.fill("A-one");
+    await page.route("**/api/admin/settings", async (route) => {
+        if (route.request().method() !== "PATCH") return route.continue();
+        expect(Object.keys(route.request().postDataJSON())).toEqual(["ecommerceRules"]);
+        await route.fulfill({ status: 503, json: { error: "保存失败" } });
+    });
+    await save.click();
+    await expect(section.getByRole("status")).toContainText("未生效");
+    await expect(photo).toHaveValue("A-one");
+    expect((await read()).ecommerceRules).toEqual(original.ecommerceRules);
+    await page.unroute("**/api/admin/settings");
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/admin/settings", async (route) => {
+        if (route.request().method() !== "PATCH") return route.continue();
+        const response = await route.fetch();
+        await gate.promise;
+        await route.fulfill({ response });
+    });
+    try {
+        await save.click();
+        await expect.poll(async () => (await read()).ecommerceRules.photography).toBe("A-one");
+        await photo.fill("A-two");
+        gate.resolve();
+        await expect(page.getByText("电商创作规则已保存")).toBeVisible();
+        await expect(photo).toHaveValue("A-two");
+        await section.getByLabel("恢复默认商业摄影要求").click();
+        await open();
+        await expect(photo).toHaveValue("A-one");
+        await section.getByLabel("恢复默认商业摄影要求").click();
+        await save.click();
+        await expect.poll(read).toEqual(original);
+        expect((await protocolFixtureState(request)).requests.filter((item) => item.method === "POST")).toHaveLength(0);
+    } finally {
+        gate.resolve();
+        await request.patch("/api/admin/settings", { data: { ecommerceRules: original.ecommerceRules } });
+    }
+});
+
+test("creation-rules:先框选墙面再优化，保留选区且仍需明确确认", async ({ page, request }) => {
+    await page.goto("/create");
+    await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+    const writes: string[] = [];
+    page.on("request", (r) => {
+        if (r.method() === "POST" && /\/api\/(creative|agent)\//.test(r.url())) writes.push(new URL(r.url()).pathname);
+    });
+    await page.locator('input[type="file"][multiple]').setInputFiles("e2e/fixtures/ecommerce-products/modern-living-room-scene.webp");
+    await page.getByRole("button", { name: "严格蒙版", exact: true }).click();
+    await page.getByRole("button", { name: "预选修改位置" }).click();
+    const image = page.getByRole("img", { name: "选择修改位置的原图" });
+    await expect(image).toBeVisible();
+    // The panel ignores pointer input until the original loads. Hover waits for stable geometry.
+    await image.evaluate((el: HTMLImageElement) => el.decode());
+    await image.hover();
+    const box = await image.boundingBox();
+    assert(box);
+    await page.mouse.move(box.x + box.width * 0.29, box.y + box.height * 0.23);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.59, box.y + box.height * 0.69);
+    await page.mouse.up();
+    const region = page.getByTestId("creative-scene-selection-region");
+    await expect(region).toBeVisible();
+    const style = await region.getAttribute("style");
+    expect(style).toContain("width");
+    await page.getByRole("button", { name: "保存选区" }).click();
+    const prompt = "只把墙改成浅灰，别动沙发";
+    const textbox = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
+    await textbox.fill(prompt);
+    const next = page.waitForRequest("**/api/agent/prompt-optimization");
+    await page.getByRole("button", { name: "优化提示词" }).click();
+    const body = (await next).postDataJSON();
+    expect(body.context).toMatchObject({ strictMask: true, hasSelection: true });
+    expect(JSON.stringify(body)).not.toMatch(/region|brush|baselineAssetId|blob:|data:image|https?:/);
+    const optimized = prompt + "，保持其余部分不变。";
+    await expect(textbox).toHaveValue(optimized);
+    expect(writes).toEqual(["/api/agent/prompt-optimization"]);
+    const created = await submitPrompt(page, optimized, { reusePage: true });
+    pausedRunForCleanup = created;
+    await waitForRun(request, created.runId, "paused");
+    await expect(region).toHaveAttribute("style", style!);
+    expect((await protocolFixtureState(request)).requests.some((item) => item.path.includes("/images/"))).toBe(false);
+});
+
+test("strict-mask:从已有商品场景编辑墙面时只提交场景底图，仍须确认选区", async ({ page, request }) => {
+    const first = await submitProductScene(page, cases[0]);
+    const original = await waitForRun(request, first.runId, "completed");
+    await expectProductResult(page);
+    await page.getByRole("button", { name: "局部修改", exact: true }).click();
+    await page.getByRole("button", { name: "严格蒙版", exact: true }).click();
+    await resetProtocolFixture(request);
+    const edit = await submitPrompt(page, "@图片1 只把墙改成浅灰，保持收纳柜不变。", { reusePage: true });
+    pausedRunForCleanup = edit;
+    const waiting = await waitForRun(request, edit.runId, "paused");
+    expect(waiting.ecommerceSceneSelection).toMatchObject({ action: "confirm_scene_selection", baselineAssetId: original.assetIds?.[0] });
+    expect((await protocolFixtureState(request)).requests.some((item) => item.path.includes("/images/"))).toBe(false);
+});
+
+test("creation-rules:本地引用仅发文本优化，发送最终编辑稿并冻结本轮规则", async ({ page, request }) => {
+    const before = (await (await request.get("/api/admin/settings")).json()).settings.ecommerceRules;
+    const patch = async (photography: string) => expect((await request.patch("/api/admin/settings", { data: { ecommerceRules: { photography, scene: "SCENE_TAG", optimization: "OPT_TAG" }, ecommerceVisualQualityCheckEnabled: false } })).ok()).toBe(true);
+    try {
+        await patch("PHOTO_TAG");
+        const writes: string[] = [];
+        page.on("request", (r) => {
+            if (r.method() === "POST" && /\/api\/(creative|agent)\//.test(r.url())) writes.push(new URL(r.url()).pathname);
+        });
+        await page.goto("/create");
+        await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+        await page.locator('input[type="file"][multiple]').setInputFiles(uploadFixture(cases[0].fixturePath, "product.webp", cases[0].fixtureSha256));
+        await page.getByRole("group", { name: "推荐工具" }).getByText("换场景").click();
+        const next = page.waitForRequest("**/api/agent/prompt-optimization");
+        await page.getByRole("button", { name: "优化提示词" }).click();
+        const body = (await next).postDataJSON();
+        expect(body.context).toMatchObject({ tool: "换场景", references: ["未指定"], strictMask: false });
+        expect(JSON.stringify(body)).not.toMatch(/product.webp|data:image|blob:|https?:|_TAG/);
+        await expect(page.getByRole("button", { name: "撤销优化" })).toBeVisible();
+        expect(writes).toEqual(["/api/agent/prompt-optimization"]);
+        const finalText = "@图片1 将商品放入简约客厅，保持原有材质和颜色。";
+        const created = await submitPrompt(page, finalText, { reusePage: true });
+        await patch("NEXT_TAG");
+        await expect(page.getByRole("textbox", { name: "描述你想生成或修改的图片" })).toHaveValue("");
+        const run = await waitForRun(request, created.runId, "completed");
+        expect(JSON.stringify(run)).not.toContain("_TAG");
+        const trace = await expectAdminTrace(request, created.runId, "not_run");
+        const prompt = traceStage(trace, "image_generation").output.executionPrompt!;
+        expect(prompt).toContain("简约客厅");
+        expect(prompt.match(/\w+_TAG/g)).toEqual(["PHOTO_TAG", "SCENE_TAG"]);
+        expect(writes.filter((path) => path.endsWith("prompt-optimization"))).toHaveLength(1);
+    } finally {
+        await request.patch("/api/admin/settings", { data: { ecommerceRules: before } });
+    }
+});
+
+for (const [change, tags] of [
+    ["只调整摄影机位至露出商品左侧约10°，保留原房间", ["PHOTO_TAG"]],
+    ["只把墙面改成浅灰，别动沙发", []],
+] as const) {
+    test(`creation-rules:连续编辑 ${change}`, async ({ page, request }) => {
+        const before = (await (await request.get("/api/admin/settings")).json()).settings.ecommerceRules;
+        try {
+            const ecommerceRules = { photography: "PHOTO_TAG", scene: "SCENE_TAG 增加绿植", optimization: "OPT_TAG" };
+            expect((await request.patch("/api/admin/settings", { data: { ecommerceRules } })).ok()).toBe(true);
+            const first = await submitProductScene(page, cases[0]);
+            await waitForRun(request, first.runId, "completed");
+            await expectProductResult(page);
+            await expectAdminTrace(request, first.runId, "passed");
+            const next = await submitPrompt(page, change, { reusePage: true });
+            await waitForRun(request, next.runId, "completed");
+            const trace = await expectAdminTrace(request, next.runId, "passed");
+            const prompt = traceStage(trace, "image_generation").output.executionPrompt!;
+            expect(prompt).toContain(change);
+            expect(prompt.match(/\w+_TAG/g) || []).toEqual(tags);
+            expect(prompt).not.toContain("增加绿植");
+        } finally {
+            await request.patch("/api/admin/settings", { data: { ecommerceRules: before } });
+        }
+    });
+}
+
 test("optional-quality-toggle:后台双向保存立即回读并刷新保持", async ({ page, request }) => {
     await request.patch("/api/admin/settings", { data: { ecommerceVisualQualityCheckEnabled: false } });
     await page.goto("/admin?section=channels", { waitUntil: "domcontentloaded" });
@@ -559,8 +732,6 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
             await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true", { timeout: 45_000 });
             const source = await deterministicScene(golden.source!);
             await page.locator('input[type="file"][multiple]').setInputFiles({ name: `${golden.caseId}.png`, mimeType: "image/png", buffer: source });
-            await page.getByRole("button", { name: "选择创作 Skill" }).click();
-            await page.getByText("电商生图", { exact: true }).last().click();
             const mask = page.getByRole("button", { name: "严格蒙版", exact: true });
             await mask.click();
             await expect(mask).toHaveAttribute("aria-pressed", "true");
@@ -624,6 +795,8 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
             await expectProductResult(page);
             const edits = (await protocolFixtureState(request)).requests.filter((item) => item.method === "POST" && item.path.endsWith("/images/edits"));
             expect(edits).toMatchObject([{ hasMask: true }]);
+            // Finish this run's optional review before the next case resets the shared protocol recorder.
+            await expectAdminTrace(request, created.runId, "passed");
         });
 
     test(`${golden.caseId}:修改场景直接整图生成且不要求选区`, async ({ page, request }) => {
@@ -721,7 +894,6 @@ function expectPublicWhitelist(run: PublicRun) {
             status: string,
             prompt: string,
             referencedAssetIds: array,
-            selectedSkillIds: array,
             requestedModelIds: array,
             generationPreferences: object,
             assetIds: array,
@@ -740,7 +912,7 @@ function expectPublicWhitelist(run: PublicRun) {
         ["id", "conversationId", "inputMessageId", "assistantMessageId", "surface", "status", "prompt", "assetIds", "tasks", "createdAt", "updatedAt"],
     );
     expect(["planning", "running", "paused", "completed", "failed", "cancelled"]).toContain(value.status);
-    for (const key of ["assetIds", "referencedAssetIds", "selectedSkillIds", "requestedModelIds"]) for (const id of (value[key] || []) as unknown[]) expect(id).toEqual(string);
+    for (const key of ["assetIds", "referencedAssetIds", "requestedModelIds"]) for (const id of (value[key] || []) as unknown[]) expect(id).toEqual(string);
     for (const task of value.tasks as unknown[]) {
         const publicTask = expectPublicObject(
             task,
@@ -1025,38 +1197,106 @@ test("large-product-reference:四千二百多万像素商品整图生成并刷�
     }
 });
 
-test("style-preset:个人风格保存、改名、优先级和取消", async ({ page }) => {
+test("creation-tools:草稿按素材变化，逐张指定用途，引用失效不误发", async ({ page }) => {
+    const writes: string[] = [];
+    page.on("request", (r) => {
+        if (r.method() === "POST" && /\/api\/(creative|agent)\//.test(r.url())) writes.push(new URL(r.url()).pathname);
+    });
     await page.goto("/create");
-    await page.getByRole("button", { name: "选择创作 Skill" }).click();
-    await page.getByText("电商生图", { exact: true }).last().click();
-    const button = page.getByRole("button", { name: "电商风格预设" });
     const editor = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
-    await editor.fill("为客厅设计暖光氛围");
-    await button.click();
-    const modal = page.getByRole("dialog");
-    await expect(modal.getByText(/环境材质偏好/)).not.toContainText("中性日光");
-    await modal.getByText("应用到本轮").click();
-    await editor.fill("仅借图片2的留白，使用自然中性光");
-    await button.click();
-    await expect(modal.getByText(/环境材质偏好/)).not.toContainText("色调偏好");
-    await modal.getByLabel("预设名称").fill("测试风格");
-    await modal.getByText("保存预设").click();
-    await expect(modal.getByText("保存修改")).toBeVisible();
-    await modal.getByLabel("预设名称").fill("客厅样式");
-    const renamed = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().includes("/api/my-prompts/"));
-    await modal.getByText("保存修改").click();
-    expect((await renamed).ok()).toBe(true);
-    await modal.getByText("应用到本轮").click();
-    await expect(button).toContainText("客厅样式");
-    await editor.fill("只把右侧椅子改为红色");
-    await expect(button).toContainText("风格已暂停");
-    await button.click();
-    await expect(modal.getByLabel("预设名称")).toHaveValue("客厅样式");
-    await modal.getByText("删除预设").click();
-    await page.getByText("确认删除", { exact: true }).click();
-    await expect(modal.getByText("删除预设")).toHaveCount(0);
-    await modal.getByText("不使用风格").click();
-    await expect(button).toHaveText("风格预设");
+    const group = page.getByRole("group", { name: "推荐工具" });
+    const actions = group.getByRole("button");
+    const menu = page.getByRole("button", { name: "创作工具", exact: true });
+    await expect(actions).toHaveText(["商品主图", "场景图", "详情特写", "营销海报"]);
+    await actions.first().click();
+    await expect(editor).toHaveValue(/主图/);
+    await expect(page.getByRole("button", { name: "常用与房间" })).toBeVisible();
+    await expect(group).toBeHidden();
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(editor).toHaveValue("");
+    const file = uploadFixture(cases[0].fixturePath, "a.webp", cases[0].fixtureSha256);
+    const input = page.locator('input[type="file"][multiple]');
+    await input.setInputFiles(file);
+    await editor.fill(" @图片1 ");
+    await expect(actions).toHaveText(["换场景", "白底图", "细节特写", "多角度拍摄"]);
+    await editor.fill("保留我的原文");
+    await expect(group).toBeHidden();
+    await menu.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "白底图" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.click();
+    await page.getByRole("menuitem", { name: "换场景" }).click();
+    await expect(editor).toHaveValue(/^保留我的原文\n@图片1/);
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(editor).toHaveValue("保留我的原文");
+    await editor.fill("");
+    await input.setInputFiles([
+        { ...file, name: "b.webp" },
+        { ...file, name: "c.webp" },
+    ]);
+    await expect(actions).toHaveText(["商品融入场景", "参考风格", "参考构图", "多角度参考"]);
+    await group.getByText("参考构图").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "填入草稿" })).toBeDisabled();
+    async function role(i: number, text: string) {
+        await dialog.getByLabel(`图片${i}用途`).click();
+        await page
+            .locator(".ant-select-dropdown:visible .ant-select-item-option-content")
+            .filter({ hasText: new RegExp(`^${text}$`) })
+            .click();
+        await expect(page.locator(".ant-select-dropdown:visible")).toHaveCount(0);
+    }
+    await role(2, "商品");
+    await role(1, "构图");
+    await role(3, "光线");
+    await dialog.getByText("填入草稿").click();
+    await expect(editor).toHaveValue("参考@图片1的构图，修改@图片2，参考@图片3的光线。");
+    await editor.fill((await editor.inputValue()) + "用户补充");
+    await page.getByRole("button", { name: "移除a.webp" }).click();
+    await expect(page.getByText("解除绑定，改用普通输入")).toBeVisible();
+    await expect(editor).toHaveValue(/用户补充$/);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(page.getByText("引用失效，请移除不可用图片并重新选择工具")).toBeVisible();
+    expect(writes).toEqual([]);
+});
+
+test("creation-tools:旧风格条目保留但不读取、不拼接，显式参数不变", async ({ page, request }) => {
+    const legacy = { category: "电商风格预设", title: "历史风格", prompt: "美式中性日光、自然木质、主体居中、少量点缀" };
+    expect((await request.post("/api/my-prompts", { data: legacy })).ok()).toBe(true);
+    const reads: string[] = [];
+    page.on("request", (r) => {
+        if (r.url().includes("/api/agent/skills") || decodeURIComponent(r.url()).includes(legacy.category)) reads.push(r.url());
+    });
+    await page.route("**/api/agent/runs", (route) => route.fulfill({ status: 503, json: { code: 503, msg: "Fixture captured request" } }));
+    await page.goto("/create");
+    await expect(page.locator(".creative-composer")).toHaveAttribute("data-ready", "true");
+    await expect(page.getByRole("button", { name: /Skill|风格预设/ })).toHaveCount(0);
+    await switchImageModel(page);
+    const settings = page.getByRole("button", { name: /^生成参数：/ });
+    await settings.click();
+    const preferences = page.locator("[data-creative-generation-preferences]");
+    await preferences.getByRole("button", { name: "选择图片比例 1:1", exact: true }).click();
+    await preferences.getByRole("tab", { name: "输出", exact: true }).click();
+    await preferences.getByRole("button", { name: "选择图片画质 中画质", exact: true }).click();
+    await preferences.getByRole("group", { name: "选择图片生成数量" }).getByRole("button", { name: /2/ }).click();
+    await settings.click();
+    await page.locator('input[type="file"][multiple]').setInputFiles(uploadFixture(cases[0].fixturePath, "product.webp", cases[0].fixtureSha256));
+    await page.getByRole("group", { name: "推荐工具" }).getByText("换场景").click();
+    await page.getByRole("button", { name: "取消工具" }).click();
+    const prompt = "生成暖光日式风格的商品图";
+    await page.getByRole("textbox", { name: "描述你想生成或修改的图片" }).fill(prompt);
+    const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/agent/runs"));
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const body = (await sent).postDataJSON();
+    expect(body.prompt).toBe(prompt);
+    expect(body.modelIds).toHaveLength(1);
+    expect(body.preferences.image).toMatchObject({ size: "1:1", quality: "medium", count: 2 });
+    expect(body.assetIds).toHaveLength(1);
+    expect(body).not.toHaveProperty("skillIds");
+    expect(reads).toEqual([]);
+    const list = await request.get("/api/my-prompts", { params: { category: legacy.category } });
+    expect((await list.json()).items).toContainEqual(expect.objectContaining(legacy));
 });
 
 test("historical-branch:关闭质检仍可下载连续编辑并从较早结果建立分支", async ({ page, request }, testInfo) => {
@@ -1095,7 +1335,9 @@ test("historical-branch:关闭质检仍可下载连续编辑并从较早结果�
     const draft = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
     await expect(draft).toHaveValue(/@图片1 .*露出商品左侧约10°/);
     await expect(page.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
-    await draft.fill("");
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(draft).toHaveValue("");
+    await expect(page.getByRole("button", { name: "添加参考图片", exact: true })).toBeVisible();
 
     const secondPrompt = "让场景光线再亮一点。";
     const second = await submitPrompt(page, secondPrompt, { reusePage: true });
@@ -1123,10 +1365,27 @@ test("historical-branch:关闭质检仍可下载连续编辑并从较早结果�
         name: "更多本轮创作操作",
     });
     await expect(roundActionButtons).toHaveCount(2);
-    await roundActionButtons.first().click();
-    await page.getByRole("menuitem", { name: "引用结果" }).click();
+    const group = page.getByRole("group", { name: "推荐工具" });
+    await expect(group.getByRole("button")).toHaveText(["选择基准图"]);
+    await group.getByText("选择基准图").click();
+    await page.getByRole("dialog").getByRole("button", { name: "结果 2" }).click();
+    const base = group.getByRole("img", { name: "当前基准图" });
+    await expect(base).toBeVisible();
+    const src = await base.getAttribute("src");
+    await page.locator('input[type="file"][multiple]').setInputFiles(uploadFixture(cases[0].fixturePath, "next.webp", cases[0].fixtureSha256));
+    await expect(group.getByText("白底图")).toBeVisible();
+    await page.getByRole("button", { name: "移除next.webp" }).click();
+    await expect(base).toHaveAttribute("src", src!);
+    await group.getByText("局部修改").click();
+    await expect(draft).toHaveValue(/@图片1/);
+    await page.getByRole("button", { name: "取消工具" }).click();
+    await expect(draft).toHaveValue("");
+    await group.getByText("选择基准图").click();
+    await page.getByRole("dialog").getByRole("button", { name: "结果 1" }).click();
+    const submitted = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/api/agent/runs"));
     const branchPrompt = "从这张较早结果把背景改成现代厨房。";
     const branch = await submitPrompt(page, branchPrompt, { reusePage: true });
+    expect((await submitted).postDataJSON().assetIds).toEqual([firstRun.assetIds![0]]);
     const branchRun = await waitForRun(request, branch.runId, "completed");
     expect(branchRun.assetIds).toHaveLength(1);
     expectPublicWhitelist(branchRun);
@@ -1669,9 +1928,12 @@ async function expectPublicProgress(request: APIRequestContext, runId: string) {
     });
     expect(response.ok(), await response.text()).toBe(true);
     const body = await response.text();
-    expect(body).toContain("正在识别商品");
+    expect(body).toContain("正在准备参考图片");
+    expect(body).toContain("正在识别商品与场景特征");
     expect(body).toContain("正在规划场景");
+    expect(body).toContain("正在准备生图参数");
     expect(body).toContain("正在生成图片");
+    expect(body).toContain("正在校验生成的图片");
     expect(body).not.toContain("ecommerceSnapshot");
 }
 
@@ -1827,10 +2089,21 @@ async function conversationAssets(request: APIRequestContext, conversationId: st
     return payload.data.assets;
 }
 
+test("m51:仅允许环境编辑时明确拒绝改变商品结构", async ({ page, request }) => {
+    const first = await submitProductScene(page, cases[0]);
+    await waitForRun(request, first.runId, "completed");
+    await expectProductResult(page);
+    await resetProtocolFixture(request);
+    const edit = await submitPrompt(page, "仅修改环境，把椅腿从四根改成三根", { reusePage: true });
+    pausedRunForCleanup = edit;
+    const run = await waitForRun(request, edit.runId, "paused");
+    expect(run.tasks).toMatchObject([{ status: "needs_review" }]);
+    expect((await protocolFixtureState(request)).requests.some((item) => item.path.includes("/images/"))).toBe(false);
+    await expect(page.getByText(/暂不支持修改商品颜色或材质/).first()).toBeVisible();
+});
+
 test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page }) => {
     await page.goto("/create");
-    await page.getByRole("button", { name: "选择创作 Skill" }).click();
-    await page.getByText("电商生图", { exact: true }).last().click();
     const runs: string[] = [];
     page.on("request", (r) => {
         if (r.method() === "POST" && r.url().endsWith("/api/agent/runs")) runs.push(r.url());
@@ -1843,6 +2116,38 @@ test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page 
     await expect(modal.getByText("保存修改")).toBeVisible();
     await modal.getByText("填入指令").click();
     await expect(page.getByText("请先引用至少 2 张图片")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(modal).not.toBeVisible();
+    const file = uploadFixture(cases[0].fixturePath, "chair.webp", cases[0].fixtureSha256);
+    await page.locator('input[type="file"][multiple]').setInputFiles([file, { ...file, name: "second.webp" }]);
+    const reopen = page.getByRole("button", { name: "常用与房间", exact: true });
+    await expect(page.getByRole("button", { name: "移除second.webp", exact: true })).toBeVisible();
+    // Establish a clickable target after upload layout changes, before testing the tooltip.
+    await reopen.hover();
+    await page.getByRole("button", { name: "继续添加参考图片", exact: true }).hover();
+    await expect(page.getByRole("tooltip", { name: "继续添加参考图片" })).toBeVisible();
+    await expect
+        .poll(() =>
+            reopen.evaluate((button) => {
+                const rect = button.getBoundingClientRect();
+                return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+            }),
+        )
+        .toBe(true);
+    await expect(reopen).toBeEnabled();
+    await reopen.click();
+    await modal.getByLabel("选择个人记录").click();
+    await page.locator(".ant-select-item-option").filter({ hasText: "细节" }).first().click();
+    await modal.getByText("填入指令").click();
+    const textbox = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
+    await expect(textbox).toHaveValue("将@图片2改成暖光");
+    await page.getByRole("button", { name: "移除second.webp", exact: true }).click();
+    await expect(textbox).toHaveValue("将改成暖光");
+    await textbox.fill("");
+    await expect(textbox).toHaveValue("");
+    await reopen.click();
+    await modal.getByLabel("选择个人记录").click();
+    await page.locator(".ant-select-item-option").filter({ hasText: "细节" }).first().click();
     await modal.getByLabel("修改指令").fill("生成一张椅子图");
     await modal.getByText("保存修改").click();
     await modal.getByText("填入指令").click();
@@ -1864,6 +2169,7 @@ test("m5:系列图提交首项后取消剩余项，失效房间不允许复用",
     await modal.getByText("确认生成").click();
     const req = await first;
     expect(req.postDataJSON().assetIds).toEqual([run.assetIds[0]]);
+    expect(req.postDataJSON()).not.toHaveProperty("skillIds");
     await page.getByText("取消未开始项").click();
     await expect(page.getByText("核对并继续")).toHaveCount(0);
     const response = await req.response();
@@ -1876,16 +2182,14 @@ test("m5:系列图提交首项后取消剩余项，失效房间不允许复用",
 
 test("m5:房间套用接受纯图片标签但不覆盖正文", async ({ page, request }) => {
     const created = await submitProductScene(page, cases[0]);
-    await waitForRun(request, created.runId, "completed");
+    const original = await waitForRun(request, created.runId, "completed");
     await expectProductResult(page);
     await page.getByRole("button", { name: "更多本轮创作操作" }).last().click();
-    await page.getByText("保存房间", { exact: true }).click();
+    await page.getByRole("menuitem", { name: "保存房间", exact: true }).click();
     const modal = page.getByRole("dialog");
     await modal.getByLabel("记录名称").fill("测试房间");
     await modal.getByText("保存记录").click();
     await expect(modal).not.toBeVisible();
-    await page.getByRole("button", { name: "选择创作 Skill" }).click();
-    await page.getByText("电商生图", { exact: true }).last().click();
     await page.getByRole("button", { name: "引用当前对话资产" }).click();
     await page.getByRole("button", { name: `选择${cases[0].productFileName}` }).click();
     const editor = page.getByRole("textbox", { name: "描述你想生成或修改的图片" });
@@ -1900,4 +2204,14 @@ test("m5:房间套用接受纯图片标签但不覆盖正文", async ({ page, re
     await modal.getByText("电商房间基准").click();
     await modal.getByText("套用房间").click();
     await expect(editor).toHaveValue(/把@图片1的新商品放入@图片2的房间/);
+    const sent = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/agent/runs");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const response = await sent;
+    expect(response.ok(), await response.text()).toBe(true);
+    const { run } = (await response.json()).data;
+    pausedRunForCleanup = { runId: run.id, conversationId: run.conversationId };
+    const input = response.request().postDataJSON();
+    expect(input).not.toHaveProperty("skillIds");
+    expect(input.assetIds).toEqual([expect.any(String), input.roomAssetId]);
+    expect(input.roomAssetId).toBe(original.assetIds[0]);
 });

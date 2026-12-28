@@ -3997,7 +3997,7 @@ export async function prepareEcommerceGenerationReferences(run: AgentRun, execut
     const snapshot = run.ecommerceSnapshot!;
     if (execution.modelSnapshot.imageEdit?.protocol !== "sub2api") return true;
     const previous = snapshot.processing?.generationReferences?.[0]?.generationInput || execution.generationInput;
-    const quality = previous?.quality || (ecommerceImagePreferences(snapshot.plan!, run.generationPreferences?.image).quality || defaults.imageQuality).trim();
+    const quality = previous?.quality || (ecommerceImagePreferences(run.generationPreferences?.image).quality || defaults.imageQuality).trim();
     const bounds = previous?.bounds || parseImageDimensions(resolveEcommerceCanvasRequestSize(execution.canvas, normalizeQuality(quality), defaults.imageSize, execution.modelSnapshot.upstreamModel) || "");
     if (!bounds) return true;
     const fullImage = snapshot.plan?.planVersion === "ecommerce-edit.v7" && snapshot.plan.strategy === "full_image";

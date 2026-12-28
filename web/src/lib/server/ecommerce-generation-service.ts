@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { CREATIVE_UPLOAD_MAX_BYTES } from "@/lib/creative-upload";
 import { extractImageSizeFromPrompt, normalizeImageSizeValue, parseImageDimensions } from "@/lib/image-size";
 import { parseImageRatio } from "@/lib/image-generation-size";
-import type { CreativeAsset, CreativeGenerationPreferences, CreativeSurface } from "@/lib/creative-runtime-contract";
+import { ecommerceProgressLabels, type CreativeAsset, type CreativeGenerationPreferences, type CreativeSurface } from "@/lib/creative-runtime-contract";
 import { fetchInternalApi } from "@/lib/server/internal-origin";
 import { maintenanceWorkerContextHeaders } from "@/lib/server/maintenance-auth";
 import { fetchSafeOutbound } from "@/lib/server/safe-outbound-fetch";
@@ -18,17 +18,14 @@ import type { AgentRun, AgentRunTask } from "./agent-run-store";
 import { assetAccessUrl } from "./agent-run-surface-policy";
 import { assertEcommerceReferenceContent, EcommerceReferenceSourceReadError } from "./ecommerce-reference-recovery";
 
-export type EcommerceProgressStage = "identifying_product" | "planning_scene" | "generating_image" | "checking_result";
 export type EcommerceRolloutStage = "default" | "shadow" | "internal" | "canary";
 export type EcommerceRolloutSettings = { mode?: unknown; canaryUserIds?: unknown };
 
 export { EcommerceProductSegmentationError };
 
-export function isIndependentEcommerceCreation(prompt: string) {
-    return (
-        /^(?:请|帮我|请帮我)?(?:生成|制作|创作|绘制|新建|设计)(?:一|两|多|几|\d+)张/.test(prompt.trim()) &&
-        !/同款|同一|这款|这个|这张|该商品|原图|原来|原有|上[一张次轮]|之前|刚才|参考|基于|沿用|继续|保持|保留|不变|再来|改成|换成|替换|图[一二三\d]/.test(prompt)
-    );
+export function placesUploadedProductInNewScene(prompt: string) {
+    if (/上一|上张|之前|刚才|原场景|原房间|原图|沿用|继续|同款|作为参考|仅参考|只参考|参考.*(?:风格|光线|机位)/u.test(prompt)) return false;
+    return /(?:把|将)(?:这(?:把|款|个|件|张|台|盏|双|只)|新上传的|上传的|新商品|@图片1)[^，,。；;\n]*(?:放入|放在|摆放到|放到|置于|摆在|移入)/u.test(prompt);
 }
 
 export function isEcommerceImageRequest(run: { generationPreferences?: CreativeGenerationPreferences }, selectedModelCapabilities: string[] = [], hasReferenceImage = false): boolean {
@@ -74,13 +71,8 @@ export function ecommerceRolloutStage(value: unknown, userId: string): Ecommerce
     return userId.trim() && canaryUserIds.includes(userId.trim()) ? "canary" : "default";
 }
 
-export function publicEcommerceProgress(stage: EcommerceProgressStage): string {
-    return {
-        identifying_product: "正在识别商品",
-        planning_scene: "正在规划场景",
-        generating_image: "正在生成图片",
-        checking_result: "正在检查商品细节",
-    }[stage];
+export function ecommerceProgressEvent(stage: keyof typeof ecommerceProgressLabels) {
+    return { type: "ecommerce.progress", data: { stage, text: ecommerceProgressLabels[stage] } };
 }
 
 function normalizeRolloutSettings(value: unknown): EcommerceRolloutSettings {
@@ -189,7 +181,7 @@ export function createEcommerceProductSceneTask(
     }));
     assertCompiledReferences(references, ecommerceExecution);
     const userPrompt = run.prompt.trim();
-    const preferences = ecommerceImagePreferences(plan, run.generationPreferences?.image);
+    const preferences = ecommerceImagePreferences(run.generationPreferences?.image);
     return {
         id: plan.taskId || "ecommerce-product-scene",
         referenceAssetId: product.id,
@@ -260,7 +252,7 @@ export function createEcommerceLocalEditTask(
     ];
     assertCompiledReferences(references, ecommerceExecution);
     const userPrompt = run.prompt.trim();
-    const preferences = ecommerceImagePreferences(plan, run.generationPreferences?.image);
+    const preferences = ecommerceImagePreferences(run.generationPreferences?.image);
     return {
         id: plan.taskId || "ecommerce-local-edit",
         referenceAssetId: scene.id,
@@ -305,7 +297,7 @@ export function createEcommerceSceneEditTask(
     if (!scene || references[0]?.assetId !== scene.id) throw new Error("整图编辑目标与参考顺序不一致");
     const sceneUrl = references[0].url;
     assertCompiledReferences(references, ecommerceExecution);
-    const preferences = ecommerceImagePreferences(plan, run.generationPreferences?.image);
+    const preferences = ecommerceImagePreferences(run.generationPreferences?.image);
     return {
         id: plan.taskId || "ecommerce-scene-edit",
         referenceAssetId: scene.id,

@@ -1,5 +1,4 @@
 import type { CreativeGenerationPreferences, CreativeSurface } from "@/lib/creative-runtime-contract";
-import type { AgentSkillWorkspace } from "@/lib/auth/store";
 
 type PlanningRun = {
     surface: CreativeSurface;
@@ -14,7 +13,6 @@ type ModelOption = {
 export type AgentPlanningProfile = {
     complexity: "ordinary" | "multi" | "complex";
     capabilities: Set<string>;
-    skillWorkspaces: Set<AgentSkillWorkspace>;
 };
 
 const CREATIVE_ACTION_RE = /生成|制作|创作|设计|改写|润色|优化|编辑|修改|调整|修复|重绘|配音|旁白|动起来|转视频|做(?:一|个|张|条|份|套|组)/u;
@@ -34,7 +32,6 @@ export function resolveAgentPlanningProfile(run: PlanningRun): AgentPlanningProf
     return {
         complexity,
         capabilities,
-        skillWorkspaces: skillWorkspaces(capabilities),
     };
 }
 
@@ -56,14 +53,4 @@ function inferCapabilities(prompt: string) {
         if (capabilities.size === 1) for (const type of ["image", "video", "audio"]) capabilities.add(type);
     }
     return capabilities;
-}
-
-function skillWorkspaces(capabilities: Set<string>) {
-    const workspaces = new Set<AgentSkillWorkspace>();
-    if (capabilities.has("image")) workspaces.add("image");
-    if (capabilities.has("video")) {
-        workspaces.add("video");
-        workspaces.add("image");
-    }
-    return workspaces;
 }

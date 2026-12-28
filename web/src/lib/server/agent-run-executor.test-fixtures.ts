@@ -82,7 +82,6 @@ export function settings(imageModel: string, channelId: string) {
             { id: "planner", name: "规划", capability: "text", enabled: true, bindings: [{ id: "planner-binding", channelId: "planner-channel", upstreamModel: "vendor/planner", enabled: true, priority: 1 }] },
             { id: imageModel, name: "图片", capability: "image", enabled: true, bindings: [{ id: `${imageModel}-binding`, channelId, upstreamModel: `vendor/${imageModel}`, enabled: true, priority: 1 }] },
         ],
-        agentSkills: [],
         generationDefaults: {},
         generationConcurrency: { agent: 2, image: 2, video: 1, audio: 2, text: 2 },
     } as never;

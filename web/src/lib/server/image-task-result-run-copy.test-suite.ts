@@ -1326,9 +1326,7 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
             beforeFirstPostResponse?: (run: AgentRun, task: AgentRunTask, imageId: string, origin: string) => Promise<void>,
         ) {
             const conversation = await creative.createConversationForUser(userId, { surface: "chat", title: "Run copy gate fixture" });
-            const initial = (
-                await runs.createAgentRun(userId, { clientRequestId: `fixture-run-copy-gate-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate two ordinary images", assetIds: [], skillIds: [], modelIds: [] })
-            ).run;
+            const initial = (await runs.createAgentRun(userId, { clientRequestId: `fixture-run-copy-gate-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate two ordinary images", assetIds: [], modelIds: [] })).run;
             const task: AgentRunTask = {
                 id: "declared-gated-copy-image",
                 type: "image",
@@ -1825,7 +1823,6 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
                     surface: "chat",
                     prompt: "修改图片1，全局调整光线为明亮自然日光，允许整张场景中的物体统一参与改光，不设置局部像素保护，保留原机位、布局和原图尺寸",
                     assetIds: [baseline.id],
-                    skillIds: [],
                     modelIds: [],
                     preferences: { mode: "image", image: { count: 1, quality: "4k", size: "1024x1024" } },
                 })
@@ -2183,7 +2180,6 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
                     surface: "chat",
                     prompt: "修改图片1，全局调整光线为明亮自然日光，保留原机位、布局和原图尺寸",
                     assetIds: [baseline.id],
-                    skillIds: [],
                     modelIds: [],
                     preferences: { mode: "image", image: { count: 1, quality: "low", size: "1024x1024" } },
                 })
@@ -2481,8 +2477,7 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
             const enhancementSettings = await readImageEnhancementSettings();
             expect(enhancementSettings.enabled, "SETUP: this slice requires the existing enhancement policy to be disabled").toBe(false);
             const conversation = await creative.createConversationForUser(userId, { surface: "chat", title: "Ordinary 4k Run copy" });
-            const initial = (await runs.createAgentRun(userId, { clientRequestId: "fixture-run-4k-" + randomUUID(), conversationId: conversation.id, surface: "chat", prompt: "Generate one ordinary 4k image", assetIds: [], skillIds: [], modelIds: [] }))
-                .run;
+            const initial = (await runs.createAgentRun(userId, { clientRequestId: "fixture-run-4k-" + randomUUID(), conversationId: conversation.id, surface: "chat", prompt: "Generate one ordinary 4k image", assetIds: [], modelIds: [] })).run;
             const task: AgentRunTask = {
                 id: "declared-ordinary-4k-image",
                 type: "image",
@@ -2593,9 +2588,7 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
 
         it("keeps two ordinary Run copies on their original ImageTasks through real Worker processing and Agent asset adoption", async () => {
             const conversation = await creative.createConversationForUser(userId, { surface: "chat", title: "Two ordinary Run copies" });
-            const initial = (
-                await runs.createAgentRun(userId, { clientRequestId: `fixture-run-copy-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate two distinct ordinary images", assetIds: [], skillIds: [], modelIds: [] })
-            ).run;
+            const initial = (await runs.createAgentRun(userId, { clientRequestId: `fixture-run-copy-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate two distinct ordinary images", assetIds: [], modelIds: [] })).run;
             const task: AgentRunTask = {
                 id: "declared-two-copy-image",
                 type: "image",
@@ -2747,7 +2740,7 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
         if (provider === "file")
             it("R03 repairs one linked result copy after task truth commits and its actor exits before runtime projection", async () => {
                 const conversation = await creative.createConversationForUser(userId, { surface: "chat", title: "Result fact projection gap" });
-                const initial = (await runs.createAgentRun(userId, { clientRequestId: `fixture-r03-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate one ordinary image", assetIds: [], skillIds: [], modelIds: [] })).run;
+                const initial = (await runs.createAgentRun(userId, { clientRequestId: `fixture-r03-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate one ordinary image", assetIds: [], modelIds: [] })).run;
                 const task: AgentRunTask = {
                     id: "declared-r03-image",
                     type: "image",
@@ -3249,9 +3242,7 @@ export function imageTaskResultRunCopySuite(provider: "file" | "postgres") {
 
             it("R03 repairs an applied completion after natural Run completion and filters its receipt from the real SSE", async () => {
                 const conversation = await creative.createConversationForUser(userId, { surface: "chat", title: "Completed result receipt" });
-                const initial = (
-                    await runs.createAgentRun(userId, { clientRequestId: `fixture-r03-completion-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate one ordinary image", assetIds: [], skillIds: [], modelIds: [] })
-                ).run;
+                const initial = (await runs.createAgentRun(userId, { clientRequestId: `fixture-r03-completion-${randomUUID()}`, conversationId: conversation.id, surface: "chat", prompt: "Generate one ordinary image", assetIds: [], modelIds: [] })).run;
                 const task: AgentRunTask = {
                     id: "r03-completion-image",
                     type: "image",

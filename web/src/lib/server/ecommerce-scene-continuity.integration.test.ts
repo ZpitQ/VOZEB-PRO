@@ -390,7 +390,7 @@ describe("scene continuity with real services and file persistence", () => {
                 metadata: {},
             },
         ]);
-        const first = (await createAgentRun("scene-user", { clientRequestId: "old-scene", conversationId: conversation.id, surface: "chat", prompt: "改成午后阳光", assetIds: [root.id], skillIds: [], modelIds: [] })).run;
+        const first = (await createAgentRun("scene-user", { clientRequestId: "old-scene", conversationId: conversation.id, surface: "chat", prompt: "改成午后阳光", assetIds: [root.id], modelIds: [] })).run;
         await completeLinkedResults(await executeWithPreparedReferences(first));
         const completedFirst = (await getAgentRun(first.id))!;
         expect(completedFirst.status, completedFirst.ecommerceSnapshot?.qualityCheck?.internalReason).toBe("completed");
@@ -405,7 +405,6 @@ describe("scene continuity with real services and file persistence", () => {
                 surface: "chat",
                 prompt: "保持旧图构图，参考图片2的灯光和风格，修改图片1整体光线为午后阳光",
                 assetIds: [oldResultId, style.id],
-                skillIds: [],
                 modelIds: [],
             })
         ).run;
@@ -469,7 +468,7 @@ describe("scene continuity with real services and file persistence", () => {
         const [root] = await registerSources([
             { id: "scene-root", userId: "scene-user", conversationId: conversation.id, sourceRunId: "upload", sourceTaskId: "scene-upload", ordinal: 0, type: "image", title: "scene", serverUrl: "/api/reference-assets/scene-root.png", metadata: {} },
         ]);
-        const create = async (prompt: string, ids: string[] = []) => (await createAgentRun("scene-user", { clientRequestId: prompt, conversationId: conversation.id, surface: "chat", prompt, assetIds: ids, skillIds: [], modelIds: [] })).run;
+        const create = async (prompt: string, ids: string[] = []) => (await createAgentRun("scene-user", { clientRequestId: prompt, conversationId: conversation.id, surface: "chat", prompt, assetIds: ids, modelIds: [] })).run;
         const first = await create("改成午后阳光", [root.id]);
         await completeLinkedResults(await executeWithPreparedReferences(first));
         await prepareAdvisoryReview(first.id, { origin: "http://fixture.local", cookie: "session=fixture", directory });
@@ -539,7 +538,7 @@ describe("scene continuity with real services and file persistence", () => {
             expect(submissions.filter((submission) => current.tasks[0].taskIds!.includes(submission.id))).toHaveLength(1);
             const events = await listCreativeRunEvents(current.id);
             const stages = events.filter((event) => event.type === "ecommerce.progress").map((event) => (event.data as { stage: string }).stage);
-            expect(stages).toEqual(expect.arrayContaining(["identifying_product", "planning_scene", "generating_image", "checking_result"]));
+            expect(stages.filter((stage, index) => stage !== stages[index - 1])).toEqual(["preparing_references", "identifying_product", "planning_scene", "preparing_image", "generating_image", "checking_result"]);
             expect(events.filter((event) => event.type === "task.created")).toHaveLength(1);
             expect((await getImageTask(current.tasks[0].taskIds![0]))?.ecommerceTrace).toMatchObject({ runId: current.id, imageTaskIds: current.tasks[0].taskIds });
         }

@@ -224,7 +224,6 @@ describe("agent canvas batch evidence through real file/runtime/QA services", { 
                 surface: "chat",
                 prompt: "调整光线，保持原图尺寸",
                 assetIds: [source.id],
-                skillIds: [],
                 modelIds: multipleModels ? ["image-model", "image-model-two"] : [],
             })
         ).run;
@@ -917,7 +916,7 @@ describe("agent canvas batch evidence through real file/runtime/QA services", { 
     it("persists the pre-submission review reason from the child GET through the agent and assistant", async () => {
         const reason = "当前协议不支持可信独立蒙版，请选择支持局部编辑的模型。";
         const conversation = await createCreativeConversation("batch-user", { surface: "chat" });
-        const initial = (await createAgentRun("batch-user", { clientRequestId: "pre-submission-review", conversationId: conversation.id, surface: "chat", prompt: "只修改选区内的花瓶", assetIds: [], skillIds: [], modelIds: [] })).run;
+        const initial = (await createAgentRun("batch-user", { clientRequestId: "pre-submission-review", conversationId: conversation.id, surface: "chat", prompt: "只修改选区内的花瓶", assetIds: [], modelIds: [] })).run;
         const run = (await updateAgentRunById(initial.id, { status: "running", executionId: "review-executor", reviewed: true, tasks: [{ ...imageTask("local-edit"), model: "image-model" }] }))!;
         boundary.request.mockImplementation(async (url: string, init?: RequestInit) => {
             if (url.endsWith("/api/image-tasks") && init?.method === "POST") {
@@ -974,7 +973,7 @@ describe("agent canvas batch evidence through real file/runtime/QA services", { 
         const region = { x: 20, y: 50, width: 35, height: 30 };
         const sceneProtection = { ...(await buildSceneEditProtection(source, "scene-root", region, ["vase", "contact shadow"], "user_selection")), confirmation: { actorUserId: "batch-user", confirmedAt: Date.now() } };
         const conversation = await createCreativeConversation("batch-user", { surface: "chat" });
-        const initial = (await createAgentRun("batch-user", { clientRequestId: "pending-mask-recovery", conversationId: conversation.id, surface: "chat", prompt: "只修改选区内的花瓶", assetIds: [], skillIds: [], modelIds: [] })).run;
+        const initial = (await createAgentRun("batch-user", { clientRequestId: "pending-mask-recovery", conversationId: conversation.id, surface: "chat", prompt: "只修改选区内的花瓶", assetIds: [], modelIds: [] })).run;
         const plan: EcommerceEditPlan = {
             planVersion: "ecommerce-edit.v4",
             operation: "scene_edit",

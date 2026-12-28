@@ -43,7 +43,8 @@ vi.mock("./database", async (original) => {
                             await post("ready", { pid: process.pid, backendPid: backend.rows[0].pid });
                         }
                         const result = await executor.query<Row>(sql, values);
-                        const selected = /WITH user_candidates AS MATERIALIZED/.test(sql) || (input?.command === "cancel" && /FOR UPDATE/.test(sql) && /task_type = 'image_processing'/.test(sql));
+                        // The candidate scan is unlocked; ownership is contested by the subsequent per-task row lock.
+                        const selected = /task_type='image_processing' FOR UPDATE SKIP LOCKED/.test(sql) || (input?.command === "cancel" && /FOR UPDATE/.test(sql) && /task_type = 'image_processing'/.test(sql));
                         if (input?.observeSelection && !observation.selected && selected) {
                             observation.selected = true;
                             const backend = await executor.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");

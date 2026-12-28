@@ -5,6 +5,10 @@ import { AGENT_PLAN_SCHEMA_VERSION } from "./agent-run-audit";
 import type { AgentRun } from "./agent-run-store";
 
 describe("publicAgentRun", () => {
+    it("keeps old selection event metadata out of a replayed public stream", () => {
+        const event = publicAgentRunEvent({ id: "archived", runId: "run", type: "skills.selected", data: { skills: [{ id: "old", name: "internal-only" }] }, createdAt: 1 });
+        expect(event.data).toBeUndefined();
+    });
     it("delivers advisory visual failures without hiding saved results", () => {
         const run = {
             id: "advisory-result",
@@ -93,7 +97,7 @@ describe("publicAgentRun", () => {
         expect(JSON.stringify(publicAgentRunSnapshot(run))).not.toMatch(/private|textureDirection|compiledPrompt|canvasEvidence|storedStatus/);
     });
     it("exposes only user-facing Run and task fields", () => {
-        const publicRun = publicAgentRun({
+        const legacy = {
             id: "run",
             userId: "user-secret",
             conversationId: "conversation",
@@ -115,7 +119,7 @@ describe("publicAgentRun", () => {
                     title: "视频",
                     type: "video",
                     model: "video-pro",
-                    prompt: "电影感海边日落运镜，人物动作自然流畅\n\n以下为内部执行上下文，只用于理解连续创作关系和指代；当前用户需求优先：\n内部执行提示词-secret",
+                    prompt: "电影感海边日落运镜，人物动作自然流畅\n\n执行以下已选 Skill 约束：\nsecret-skill-instructions\n\n以下为内部执行上下文，只用于理解连续创作关系和指代；当前用户需求优先：\n内部执行提示词-secret",
                     count: 1,
                     ratio: "16:9",
                     quality: "2160",
@@ -165,7 +169,9 @@ describe("publicAgentRun", () => {
             candidateFailures: [{ channelId: "channel-failure-secret", upstreamModel: "model-failure-secret", error: "candidate-failure-secret" }],
             createdAt: 1,
             updatedAt: 2,
-        });
+        } satisfies AgentRun & { selectedSkillIds: string[]; plannerAudit: NonNullable<AgentRun["plannerAudit"]> & { skills: unknown[] } };
+        const publicRun = publicAgentRun(legacy);
+        expect(publicRun).not.toHaveProperty("selectedSkillIds");
         const serialized = JSON.stringify(publicRun);
 
         expect(publicRun).toMatchObject({

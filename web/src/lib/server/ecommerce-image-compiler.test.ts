@@ -1,4 +1,4 @@
-import { ECOMMERCE_IMAGE_SKILL } from "./agent-skills/ecommerce-image";
+import { seriesPrompt } from "@/lib/ecommerce-tools";
 import { describe, expect, it } from "vitest";
 
 import type { EcommerceEditPlan } from "./ecommerce-edit-plan";
@@ -7,6 +7,46 @@ import type { EcommerceRoleRouteSnapshot } from "./ecommerce-model-routing";
 import { resolveImageEditProtocol } from "./image-edit-protocol";
 
 describe("ecommerce image compiler", () => {
+    describe.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("creation rules for %s", (model) => {
+        const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
+        const continuation: EcommerceEditPlan = {
+            ...localEditPlan(),
+            planVersion: "ecommerce-edit.v7",
+            strategy: "full_image",
+            continuity: { parentResultId: "result", branchId: "branch" },
+            protection: { scope: "global", protectedObjectIds: [], preserveOutsideMask: false, allowLightingChange: false },
+            referenceUses: [
+                { assetId: "result", alias: "图片1", purposes: ["edit_target"], usedCueIds: [] },
+                { assetId: "product", alias: null, purposes: ["product_identity"], usedCueIds: [] },
+            ],
+        };
+        it.each([
+            ["换成白底图", plan(), ["PHOTO_TAG"]],
+            ["商品细节特写", plan(), ["PHOTO_TAG"]],
+            ["把白底柜放进深色日式客厅", plan(), ["PHOTO_TAG", "SCENE_TAG"]],
+            ["整体更换场景为室外", sceneEditPlan(), ["PHOTO_TAG", "SCENE_TAG"]],
+            ["仅把墙改成浅灰", localEditPlan(), []],
+            ["只修改墙面", sceneEditPlan(), []],
+            ["只调整机位，保留原房间", sceneEditPlan(), ["PHOTO_TAG"]],
+            [seriesPrompt("露出商品左侧约10°"), continuation, ["PHOTO_TAG"]],
+            [seriesPrompt("功能展示"), continuation, ["PHOTO_TAG"]],
+            ["将商品放入简约明亮的客厅", continuation, ["PHOTO_TAG", "SCENE_TAG"]],
+            ["只把墙面改成浅灰", continuation, []],
+        ] as const)("%s", (text, edit, expected) => {
+            const prompt = compileEcommerceImageRequest({ ...edit, creationRules: { photography: "PHOTO_TAG", scene: "SCENE_TAG" }, delta: { ...edit.delta, requestedChanges: [text] } }, profile).prompt;
+            expect(prompt.match(/(?:PHOTO|SCENE)_TAG/g) || []).toEqual(expected);
+        });
+    });
+    it("drops incompatible styling while retaining compatible photography", () => {
+        const edit = plan();
+        edit.delta.requestedChanges = ["换成深色日式客厅，不加装饰，保持原机位"];
+        edit.creationRules = { photography: "明亮欧美，接触阴影自然", scene: "增加绿植，尺度合理" };
+        const prompt = compileEcommerceImageRequest(edit, resolveEcommerceImageProviderProfile(snapshot("nano-banana-2", "gemini"))!).prompt;
+        expect(prompt).toContain("深色日式客厅");
+        expect(prompt).toContain("接触阴影自然");
+        expect(prompt).toContain("尺度合理");
+        expect(prompt).not.toMatch(/明亮欧美|增加绿植/);
+    });
     it.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("distinguishes source and delivery backgrounds: %s", (model) => {
         const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
         const edit: EcommerceEditPlan = {
@@ -24,7 +64,7 @@ describe("ecommerce image compiler", () => {
         const prompt = compileEcommerceImageRequest(edit, profile).prompt;
         expect(prompt).toContain("支撑面");
         expect(prompt).toContain("不复制其中商品");
-        expect(prompt).toContain("白平衡优先于参考图与风格预设");
+        expect(prompt).toContain("白平衡优先于参考图中的光线");
         expect(prompt).not.toContain("不添加陈设");
         expect(prompt).not.toContain("靠垫");
         edit.delta.requestedChanges = ["图片1是白底边柜。请把它放入客厅，图片2的白底仅供参考，不要白底。使用中性光"];
@@ -44,13 +84,16 @@ describe("ecommerce image compiler", () => {
     it.each(["gpt-image-2.6-sunburst", "nano-banana-2"])("sends visual direction rather than internal skill routing to %s", (model) => {
         const profile = resolveEcommerceImageProviderProfile(snapshot(model, model === "nano-banana-2" ? "gemini" : "openai"))!;
         const edit = plan();
-        edit.selectedSkills = [{ ...ECOMMERCE_IMAGE_SKILL, workspaces: ["image"], keywords: [], plannerSummary: "电商生图" }];
+        const unselected = compileEcommerceImageRequest(edit, profile).prompt;
+        expect(unselected).toContain("忠实呈现商品材质");
+        expect(unselected).not.toMatch(/Codex CLI|device-mockup|VOZEB PRO/);
+        expect(compileEcommerceImageRequest(localEditPlan(), profile).prompt).not.toContain("忠实呈现商品材质");
         edit.canvas = { mode: "ratio", size: { width: 2, height: 3 }, source: "user_text", allowReframe: true };
         const prompt = compileEcommerceImageRequest(edit, profile).prompt;
         expect(prompt).not.toMatch(/Codex CLI|device-mockup|VOZEB PRO|（ratio）/);
-        expect(prompt).toContain("商业摄影");
-        edit.selectedSkills[0].instructions = "使用蓝色剪纸风格";
-        expect(compileEcommerceImageRequest(edit, profile).prompt).toContain("使用蓝色剪纸风格");
+        expect(prompt.match(/忠实呈现商品材质/g)).toHaveLength(1);
+        const legacy = { ...edit, selectedSkills: [{ instructions: "使用蓝色剪纸风格", defaultConfig: { count: 6 } }] };
+        expect(compileEcommerceImageRequest(legacy, profile).prompt).toBe(prompt);
     });
     it("keeps the frozen route byte shape when rebuilding a pre-family GPT execution", () => {
         const route = snapshot("gpt-image-2.6-sunburst", "openai");

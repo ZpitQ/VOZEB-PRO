@@ -70,7 +70,7 @@ export async function prepareEcommerceProtectionTask(run: AgentRun, executionId:
         const previous = snapshot.processing?.protection;
         let generationInput = previous?.generationInput;
         if (!previous && ecommerceExecution.mask && route.imageEdit?.protocol === "sub2api") {
-            const quality = (ecommerceImagePreferences(plan, run.generationPreferences?.image).quality || defaults.imageQuality).trim();
+            const quality = (ecommerceImagePreferences(run.generationPreferences?.image).quality || defaults.imageQuality).trim();
             const bounds = parseImageDimensions(resolveEcommerceCanvasRequestSize(ecommerceExecution.canvas, normalizeQuality(quality), defaults.imageSize, ecommerceExecution.modelSnapshot.upstreamModel) || "");
             if (bounds) generationInput = { bounds, quality };
         }

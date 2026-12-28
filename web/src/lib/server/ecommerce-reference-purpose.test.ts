@@ -16,6 +16,28 @@ describe("ecommerce reference purpose preparation", () => {
         const decision = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [room, reference(product)]) });
         expect(decision).toMatchObject({ state: "resolved", editTargetId: scene, currentSceneBaselineId: scene, productAnchorId: product });
     });
+    const transferRoles = "修改@图片1，参考@图片2的商品身份，参考@图片3的光线。";
+    const request = `以@图片1的空房间为编辑目标，将@图片2的棕色餐椅放在靠窗位置。保留原房间的结构、机位和地板。@图片3仅作光线参考，严禁带入柜子。\n${transferRoles}`;
+    it("keeps the declared room, product and lighting roles after optimizing a placement request", () => {
+        const input = planning(request, ["a", "b", "c"]);
+        const room = reference("a", "interior_scene");
+        room.sceneFacts = { space: "living room", composition: "front", lighting: "natural" };
+        const light = reference("c");
+        light.cues.push({ id: "window", facet: "lighting", description: "左侧柔光", confidence: "high" });
+        const decision = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [room, reference("b"), light]) });
+        expect(input.explicitReferenceBindings).toEqual([
+            { assetId: "a", alias: "图片1", purposes: ["edit_target"], source: "explicit" },
+            { assetId: "b", alias: "图片2", purposes: ["product_identity"], source: "explicit" },
+            { assetId: "c", alias: "图片3", purposes: ["lighting"], source: "explicit" },
+        ]);
+        expect(decision).toMatchObject({ state: "resolved", currentSceneBaselineId: "a", productAnchorId: "b", appliedCues: [{ assetId: "c", purpose: "lighting", cueIds: ["window"] }] });
+    });
+
+    it.each(["不要修改@图片1", "修改@图片2", "@图片3仅作风格参考", "不要参考@图片3的光线", "参考@图片9的光线"])("does not override contradictory or unknown references with a role line: %s", (instruction) => {
+        const input = planning(`${instruction}。\n${transferRoles}`, ["a", "b", "c"]);
+        expect(input.explicitReferenceBindings).toEqual([]);
+    });
+
     it("requests evidence before inventing a folding mechanism", () => {
         const input = planning("把图一的桌子折叠起来", ["a"]);
         const result = resolveEcommerceReferenceDecision({ planningInput: input, analysis: vision(input, [reference("a")]) });

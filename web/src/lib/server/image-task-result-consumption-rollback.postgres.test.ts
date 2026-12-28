@@ -415,8 +415,13 @@ type RawSqlRow = Record<string, unknown>;
                 expect(constraint.definition).toContain("source_task_id");
                 // This real CHECK is reached after the awaited promotion and log writes.
                 const recoveryStartedAt = await databaseNow();
+                // Observe the transaction boundary directly: the recovery loop catches persistence failures and reschedules them.
+                const claims = await scheduler.claimDueGenerationTasks(recoveryInput);
+                expect(claims).toHaveLength(1);
+                const [claim] = claims;
+                assert.ok(claim.executionId);
                 await expect(
-                    recovery.runGenerationTaskRecoveryBatch(recoveryInput).catch(async (error: unknown) => {
+                    processing.consumeCompletedImageTaskResultProcessing({ taskId: image.id, workerId: consumerWorkerId, executionId: claim.executionId }).catch(async (error: unknown) => {
                         const failed = await snapshot(nativePath, registered.filePath);
                         const observedAt = await databaseNow();
                         const claimedImage = failed.rows.find((record) => record.id === image.id);

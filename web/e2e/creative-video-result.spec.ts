@@ -236,8 +236,8 @@ test("a 100-result batch stays complete inside the bounded result rail", async (
     await expectNoHorizontalOverflow(page);
 });
 
-test("a long-running image task uses warm elapsed-time feedback", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "chromium", "运行中人格化文案由桌面基准项目验证");
+test("a long-running image task shows its actual phase and restores the persisted step on reload", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "运行中图片阶段由桌面基准项目验证");
     await preparePage(page, testInfo);
     const fixture = await mockPendingCreativeRound(page, "image");
 
@@ -245,12 +245,17 @@ test("a long-running image task uses warm elapsed-time feedback", async ({ page 
         await page.goto(`/create?conversationId=${fixture.id}`, { waitUntil: "domcontentloaded" });
         const waiting = page.getByTestId("creative-generation-waiting");
         await expect(waiting).toBeVisible({ timeout: 45_000 });
-        await expect(waiting).toContainText("不用重复发送");
+        await expect(waiting).toContainText("正在生成图片");
+        await expect(waiting).not.toContainText("主人");
         await expect(waiting.getByTestId("creative-generation-elapsed")).toContainText("已等待 2分");
         await expect(waiting).not.toContainText("正在处理");
         await expect(page.getByRole("heading", { name: "已为你生成图片" })).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
         await captureResult(waiting, testInfo, "creative-generation-waiting");
+        fixture.assistantMessage.content = "正在校验生成的图片";
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(waiting).toContainText("正在校验生成的图片");
+        await expect(waiting).not.toContainText("正在生成图片");
     } finally {
         fixture.releaseEvents();
     }
@@ -772,7 +777,7 @@ async function mockPendingCreativeRound(page: Page, type: MediaType) {
             body: "event: run.completed\\ndata: {}\\n\\n",
         });
     });
-    return { id, releaseEvents };
+    return { id, releaseEvents, assistantMessage };
 }
 
 function imageDataUrl(size: MediaSize, index: number) {

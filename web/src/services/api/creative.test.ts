@@ -205,11 +205,18 @@ describe("统一创作 Agent 事件流", () => {
             onConnectionError: () => undefined,
         });
 
+        FakeEventSource.instance.emit("ecommerce.progress", { data: { stage: "preparing_references" } });
         FakeEventSource.instance.emit("ecommerce.progress", { data: { stage: "identifying_product", plan: "private" } });
         FakeEventSource.instance.emit("ecommerce.progress", { data: { stage: "planning_scene", prompt: "private" } });
+        FakeEventSource.instance.emit("ecommerce.progress", { data: { stage: "preparing_image" } });
         FakeEventSource.instance.emit("ecommerce.progress", { data: { stage: "generating_image", modelRoles: "private" } });
+        FakeEventSource.instance.emit("task.running", { data: { type: "image", title: "private" } });
+        expect(progress.at(-1)).toBe("正在生成图片");
+        FakeEventSource.instance.emit("ecommerce.progress", { data: { stage: "checking_result", text: "private" } });
+        FakeEventSource.instance.emit("ecommerce.progress", { data: { stage: "unknown", text: "private" } });
 
-        expect(progress).toEqual(["正在识别商品", "正在规划场景", "正在生成图片"]);
+        expect(progress.slice(0, 5)).toEqual(["正在准备参考图片", "正在识别商品与场景特征", "正在规划场景", "正在准备生图参数", "正在生成图片"]);
+        expect(progress.at(-1)).toBe("正在校验生成的图片");
         expect(progress.join(" ")).not.toContain("private");
     });
 
@@ -296,6 +303,39 @@ describe("统一创作 Agent 事件流", () => {
         expect(FakeEventSource.instance.closed).toBe(false);
         expect(terminal).toEqual([]);
         expect(errors).toEqual([]);
+    });
+
+    it("uses plain image task events without inventing an ecommerce analysis", () => {
+        vi.stubGlobal("EventSource", FakeEventSource);
+        const progress: string[] = [];
+        const stop = watchCreativeAgentRun("plain-image", { mode: "image", onProgress: (value) => progress.push(value), onTerminal: vi.fn(), onConnectionError: vi.fn() });
+        const source = FakeEventSource.instance;
+        source.emit("run.planning", {});
+        source.emit("run.planned", { data: { reply: "private" } });
+        source.emit("task.running", { data: { type: "image", title: "private" } });
+        source.emit("task.child.completed", { data: { completedCount: 1, totalCount: 2, title: "private" } });
+        source.emit("task.child.completed", { data: { completedCount: 2, totalCount: 2, title: "private" } });
+        source.emit("task.completed", { data: { message: "private" } });
+        expect(progress).toEqual(["正在分析生图需求", "正在准备生图参数", "正在生成图片", "正在生成图片", "正在处理图片结果", "正在整理图片结果"]);
+        stop();
+    });
+
+    it("restores the last confirmed image step when reconnecting without new stage events", async () => {
+        vi.stubGlobal("EventSource", FakeEventSource);
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => Response.json({ code: 0, data: { run: { id: "run", status: "running", tasks: [] } } })),
+        );
+        const progress: string[] = [];
+        const stop = watchCreativeAgentRun("run", { onProgress: (value) => progress.push(value), onTerminal: vi.fn(), onConnectionError: vi.fn() });
+        const source = FakeEventSource.instance;
+        source.emit("ecommerce.progress", { data: { stage: "planning_scene" } });
+        source.onerror?.();
+        await vi.waitFor(() => expect(progress.at(-1)).toContain("恢复连接"));
+        source.onopen?.();
+        source.emit("run.snapshot", { id: "run", status: "running" });
+        expect(progress.at(-1)).toBe("正在规划场景");
+        stop();
     });
 
     it("restores the persisted review reason after an SSE interruption", async () => {
@@ -454,6 +494,6 @@ describe("创作会话来源", () => {
             vi.fn(async () => Response.json({ code: status, data: null, msg: message }, { status })),
         );
 
-        await expect(createCreativeAgentRun({ clientRequestId: `request-${status}`, surface: "chat", prompt: "生成一张图片", assetIds: [], skillIds: [], modelIds: [] })).rejects.toThrow(message);
+        await expect(createCreativeAgentRun({ clientRequestId: `request-${status}`, surface: "chat", prompt: "生成一张图片", assetIds: [], modelIds: [] })).rejects.toThrow(message);
     });
 });

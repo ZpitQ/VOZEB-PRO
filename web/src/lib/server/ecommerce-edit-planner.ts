@@ -82,7 +82,7 @@ export function unsupportedEcommerceProductEditMessage(userRequest: string, prod
     const productObject = "(?:商品|产品|主体|\\b(?:product|item|subject)(?:'s)?)";
     const environmentObject = "(?:背景(?:地板|墙(?:面)?)?|场景|环境|地板|墙(?:面)?|\\b(?:background(?:\\s+(?:floor|wall))?|floor|wall)(?:'s)?)";
     const object = `(?:${productObject}|${environmentObject})\\s*(?:的)?\\s*`;
-    const propertyGroup = new RegExp(`${imageReference}${object}${attribute}(?:\\s*(?:和|与|以及|及|、|and\\b)\\s*${imageReference}(?:${object})?${attribute})*`, "gi");
+    const propertyGroup = new RegExp(`${imageReference}(?:${object}${attribute}|(?:椅|柜|桌)腿|抽屉|柜门)(?:\\s*(?:和|与|以及|及|、|and\\b)\\s*${imageReference}(?:${object})?${attribute})*`, "gi");
     const productProperty = new RegExp(`${productObject}\\s*(?:的)?\\s*${attribute}`, "i");
     const prohibition = ECOMMERCE_EDIT_PROHIBITION_PATTERN;
     const modifiers = ECOMMERCE_EDIT_PROHIBITION_MODIFIER_PATTERN;
@@ -97,13 +97,13 @@ export function unsupportedEcommerceProductEditMessage(userRequest: string, prod
         // Bind a shared action to its continuous object/attribute group; a
         // preservation clause or another predicate ends that relationship.
         for (const property of clause.matchAll(propertyGroup)) {
-            if (!productProperty.test(property[0])) continue;
+            if (!productProperty.test(property[0]) && !/^(?:椅腿|桌腿|柜腿|抽屉|柜门)/u.test(property[0])) continue;
             const before = clause.slice(0, property.index);
             const after = clause.slice(property.index + property[0].length);
             const beforeAction = before.match(actionBeforeProperty);
             const afterAction = after.match(actionAfterProperty);
             const prohibitedBeforeAction = beforeAction && negation.test(before.slice(0, beforeAction.index));
-            if ((beforeAction && !prohibitedBeforeAction) || (afterAction && !prohibitedBeforeAction && !propertyNegation.test(before) && !hasProhibition.test(afterAction[1]))) {
+            if ((beforeAction && !prohibitedBeforeAction) || (afterAction && !prohibitedBeforeAction && !propertyNegation.test(before) && !hasProhibition.test(afterAction[1]) && !/(?:不要|禁止|不得|别)把$/u.test(before))) {
                 return "当前商品保护模式暂不支持修改商品颜色或材质，也不支持修改商品结构或关键可见特征，已保留原始要求。请改为只修改背景、场景或光线。";
             }
         }
@@ -321,7 +321,7 @@ function sceneCompositionChange(instructions: string) {
 
 function sceneEditChangeInstructions(userRequest: string): string[] {
     const changeAction = /(?:改(?:变|为|成)?|换成|调整|变成|切换|生成|拍摄|generate|render|change|adjust|make|relight|(?:让|使|再|更|调|提|变(?:得)?)[^，,。.;；\n]*(?:亮|暗))/i;
-    const preservation = /(?:保持|保留|维持|keep|preserve|maintain)/i;
+    const preservation = /(?:保持|保留|维持|仅以(?:新)?(?:商品|产品)(?:图)?确定|keep|preserve|maintain)/i;
     const prohibition = /(?:不要|不得|禁止|严禁|不|别|do not|don't|never).*(?:改(?:变|为|成)?|换成|调整|变成|切换|生成|拍摄|generate|render|change|adjust|make|relight|(?:让|使|再|更|调|提|变(?:得)?)[^，,。.;；\n]*(?:亮|暗))/i;
     return userRequest
         .split(/[，,。.;；\n]/)
@@ -636,7 +636,6 @@ function editPlanningMessages(input: EcommerceEditPlanningRequest, analysis: Eco
             content: JSON.stringify(
                 {
                     userRequest: input.planningInput.userRequest,
-                    ...(input.planningInput.selectedSkills?.length ? { selectedSkills: input.planningInput.selectedSkills } : {}),
                     conversationContext: input.planningInput.conversationContext,
                     sources: input.sources,
                     visualAnalysis: plannerVisualAnalysis(analysis, input.referenceDecision),
@@ -668,7 +667,10 @@ function executableEditPlanningTool(input: EcommerceEditPlanningRequest, analysi
     const { sources } = input;
     const evidenceId = sources.productAnchorId || sources.currentSceneBaselineId;
     const { photography, ...properties } = ecommerceEditPlanningV7Tool.parameters.properties;
-    const allowPhotography = requestedPhotography(input) && analysis.references.some((reference) => reference.assetId === evidenceId && reference.photographyFacts);
+    const facts = analysis.references.find((reference) => reference.assetId === evidenceId)?.photographyFacts;
+    const materials = photography.properties.materials;
+    const objectIds = facts?.materials.map((material) => material.objectId);
+    const materialSchema = objectIds?.length ? { ...materials, items: { ...materials.items, properties: { ...materials.items.properties, objectId: { type: "string", enum: [...new Set(objectIds)] } } } } : { ...materials, maxItems: 0 };
     const capability = executableEditCapability(sources);
     return {
         ...ecommerceEditPlanningV7Tool,
@@ -676,7 +678,7 @@ function executableEditPlanningTool(input: EcommerceEditPlanningRequest, analysi
             ...ecommerceEditPlanningV7Tool.parameters,
             properties: {
                 ...properties,
-                ...(allowPhotography ? { photography } : {}),
+                ...(facts && requestedPhotography(input) ? { photography: { ...photography, properties: { ...photography.properties, materials: materialSchema } } } : {}),
                 operation: { type: "string", enum: [capability.operation] },
                 strategy: { type: "string", enum: [capability.strategy] },
                 source: {

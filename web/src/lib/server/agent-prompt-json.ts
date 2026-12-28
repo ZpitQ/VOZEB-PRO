@@ -17,7 +17,6 @@ export type AgentRequestV1 = {
     references: {
         assetIds: string[];
         selectedNodeIds: string[];
-        selectedSkillIds: string[];
         requestedModelIds: string[];
     };
     preferences?: CreativeGenerationPreferences;
@@ -33,7 +32,6 @@ type AgentPromptSource = {
     surface: CreativeSurface;
     prompt: string;
     referencedAssetIds?: string[];
-    selectedSkillIds?: string[];
     requestedModelIds?: string[];
     generationPreferences?: CreativeGenerationPreferences;
 };
@@ -53,7 +51,6 @@ export function buildAgentRequest(run: AgentPromptSource, plannerInput: Record<s
         references: {
             assetIds: uniqueStrings(run.referencedAssetIds?.length ? run.referencedAssetIds : assetIds),
             selectedNodeIds,
-            selectedSkillIds: uniqueStrings(run.selectedSkillIds || []),
             requestedModelIds: uniqueStrings(run.requestedModelIds || []),
         },
         preferences: run.generationPreferences,

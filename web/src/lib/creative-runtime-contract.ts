@@ -94,6 +94,15 @@ export type CreativeRunEvent = {
     createdAt: number;
 };
 
+export const ecommerceProgressLabels = {
+    preparing_references: "正在准备参考图片",
+    identifying_product: "正在识别商品与场景特征",
+    planning_scene: "正在规划场景",
+    preparing_image: "正在准备生图参数",
+    generating_image: "正在生成图片",
+    checking_result: "正在校验生成的图片",
+} as const;
+
 export type CreativeGenerationMode = "image" | "video" | "audio";
 export type CreativeGenerationPreferences = {
     mode?: CreativeGenerationMode;
@@ -120,7 +129,6 @@ export type CreativeRunRequest = {
     prompt: string;
     publicPrompt?: string;
     assetIds: string[];
-    skillIds: string[];
     modelIds: string[];
     preferences?: CreativeGenerationPreferences;
 };
@@ -137,7 +145,6 @@ export class CreativeRuntimeInputError extends Error {
 const MAX_CLIENT_REQUEST_ID = 120;
 const MAX_ID = 160;
 const MAX_PROMPT = 4000;
-export const CREATIVE_RUN_SKILL_LIMIT = 6;
 export const CREATIVE_RUN_MODEL_LIMIT = 6;
 
 export function normalizeCreativeRunRequest(value: unknown): CreativeRunRequest {
@@ -150,21 +157,19 @@ export function normalizeCreativeRunRequest(value: unknown): CreativeRunRequest 
     const publicPrompt = optionalText(input.publicPrompt, MAX_PROMPT);
     const snapshot = input.snapshot;
     const assetIds = Array.from(new Set((Array.isArray(input.assetIds) ? input.assetIds : []).map((item) => optionalText(item, MAX_ID)).filter((item): item is string => Boolean(item))));
-    const skillIds = Array.from(new Set((Array.isArray(input.skillIds) ? input.skillIds : []).map((item) => optionalText(item, MAX_ID)).filter((item): item is string => Boolean(item))));
+    if (input.skillIds !== undefined && (!Array.isArray(input.skillIds) || input.skillIds.length)) throw new CreativeRuntimeInputError("旧版创作工具已停用，请刷新页面后重新提交");
     const modelIds = Array.from(new Set((Array.isArray(input.modelIds) ? input.modelIds : []).map((item) => optionalText(item, MAX_ID)).filter((item): item is string => Boolean(item))));
     const preferences = normalizeCreativeGenerationPreferences(input.preferences);
     if (!clientRequestId) throw new CreativeRuntimeInputError("请求标识不能为空");
     if (!surface) throw new CreativeRuntimeInputError("创作入口不正确");
     if (!prompt) throw new CreativeRuntimeInputError("创作需求不能为空");
     if (preferences?.mode === "image" && assetIds.length > CREATIVE_IMAGE_REFERENCE_LIMIT) throw new CreativeRuntimeInputError(`一次最多引用 ${CREATIVE_IMAGE_REFERENCE_LIMIT} 张图片`);
-    if (skillIds.length > CREATIVE_RUN_SKILL_LIMIT) throw new CreativeRuntimeInputError(`一次最多启用 ${CREATIVE_RUN_SKILL_LIMIT} 个 Skill`);
     if (modelIds.length > CREATIVE_RUN_MODEL_LIMIT) throw new CreativeRuntimeInputError(`一次最多选择 ${CREATIVE_RUN_MODEL_LIMIT} 个模型`);
     if (videoFrameAssetIds(preferences?.video).some((id) => !assetIds.includes(id))) throw new CreativeRuntimeInputError("视频首尾帧必须来自本轮已选择的图片素材");
     if (projectId || snapshot !== undefined) throw new CreativeRuntimeInputError("普通对话不接受项目或快照");
 
     const roomAssetId = optionalText(input.roomAssetId, MAX_ID);
-    if (roomAssetId && (!conversationId || skillIds.length !== 1 || skillIds[0] !== "ecommerce-image" || preferences?.mode !== "image" || assetIds.length !== 2 || assetIds[1] !== roomAssetId))
-        throw new CreativeRuntimeInputError("请重新选择一个新商品和一个房间");
+    if (roomAssetId && (!conversationId || preferences?.mode !== "image" || assetIds.length !== 2 || assetIds[1] !== roomAssetId)) throw new CreativeRuntimeInputError("请重新选择一个新商品和一个房间");
     return {
         ...(roomAssetId ? { roomAssetId } : {}),
         clientRequestId,
@@ -173,7 +178,6 @@ export function normalizeCreativeRunRequest(value: unknown): CreativeRunRequest 
         prompt,
         ...(publicPrompt && publicPrompt !== prompt ? { publicPrompt } : {}),
         assetIds,
-        skillIds,
         modelIds,
         ...(preferences ? { preferences } : {}),
     };

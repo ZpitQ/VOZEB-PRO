@@ -3,12 +3,35 @@
 import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import type { CreativeMessage, CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
+import { ecommerceProgressLabels, type CreativeMessage, type CreativeReferenceRecovery } from "@/lib/creative-runtime-contract";
 import type { CreativeAgentRun, CreativeSceneSelection } from "@/services/api/creative";
 
 import { creativeRunMode } from "./creative-run-presentation";
 import { CreativeSceneSelectionPanel } from "./creative-scene-selection-panel";
 import { CreativeReferenceReviewPanel } from "./creative-reference-review-panel";
+
+const imageSteps = new Set<string>([...Object.values(ecommerceProgressLabels), "正在分析生图需求", "正在规划图片内容", "正在核对生图方案", "正在等待图片任务返回状态", "正在处理图片结果", "正在整理图片结果"]);
+const imageStatusCopy = new Map([
+    ["连接暂时中断，正在确认后台任务状态", "连接暂时中断，正在确认任务状态"],
+    ["暂时无法确认实时状态，任务仍会在后台继续运行", "暂时无法确认图片任务状态"],
+    ["任务仍在后台运行，正在恢复连接", "正在恢复任务连接"],
+    ["连接已恢复，任务继续运行", "正在确认图片任务状态"],
+    ["登录状态已失效，任务仍可能在后台运行；重新登录后可继续查看", "登录状态已失效，请重新登录后查看图片任务"],
+    ["正在取消任务，等待子任务确认", "正在取消图片任务"],
+    ["部分子任务取消状态尚未确认，可稍后再次取消", "部分图片任务的取消状态尚未确认"],
+    ["正在检查原任务状态。", "正在确认图片任务状态"],
+    ["正在继续原任务的图像处理。", "正在继续处理图片"],
+    ["正在重新分析参考图片。", ecommerceProgressLabels.preparing_references],
+    ["正在核对参考图片，继续这次创作。", ecommerceProgressLabels.preparing_references],
+    ["已确认参考用途，继续这次创作。", "已确认参考用途，正在准备图片任务"],
+    ["已确认修改位置，正在生成。", "正在准备图片选区"],
+    ["正在重新生成图片…", "正在重新生成图片"],
+    ["正在重新生成失败任务…", "正在重新生成图片"],
+    ["正在重新分析并执行这次请求…", "正在重新分析生图需求"],
+    ["正在优化生成结果", "正在优化生成结果"],
+    ["检查完成，正在整理结果", "正在整理图片结果"],
+    ["正在整理已完成的创作结果", "正在整理图片结果"],
+]);
 
 const LONG_WAIT_MESSAGES = ["主人，久等了，辛苦你再陪我一会儿，我一直在这里守着这次创作。", "主人，别担心，创作还在继续，不用重复发送，先放松一下，这里交给我守着吧。", "主人，作品正在慢慢雕琢，可能比平时久一点，但我没有离开。"] as const;
 
@@ -160,19 +183,27 @@ export function creativeGenerationWaitingCopy({
     const progress = progressText.trim();
     const review = reviewText?.trim();
     if (runStatus === "paused" && review) return review;
-    if (["正在识别商品", "正在规划场景", "正在生成图片", "正在检查商品细节"].includes(progress)) return progress;
-    if (runStatus === "paused" && progress && !/任务已暂停|任务仍在后台保存/.test(progress)) return progress;
+    if (runStatus === "paused") {
+        if (imageSteps.has(progress) || imageStatusCopy.has(progress)) return "图片任务已暂停";
+        if (progress && !/任务已暂停|任务仍在后台保存/.test(progress)) return progress;
+        if (mode === "image") return "图片任务已暂停";
+    }
+    if (imageSteps.has(progress)) return progress;
+    if (progress === "正在提交生图请求" && !runStatus) return progress;
+    if (mode === "image") {
+        if (progress.startsWith("正在处理「")) return ecommerceProgressLabels.generating_image;
+        return imageStatusCopy.get(progress) || (runStatus === "planning" ? "正在分析生图需求" : "正在处理图片任务");
+    }
     if (runStatus === "paused" || /任务已暂停/.test(progress)) return "主人，任务已经替你暂停，进度好好保存着，想继续时叫我就好。";
     if (/连接暂时中断|无法确认实时状态/.test(progress)) return "主人，连接刚刚有些不稳，不过任务仍在后台继续，我正在替你确认。";
     if (/连接已恢复|恢复连接/.test(progress)) return "主人，连接恢复啦，我会继续守着这次创作。";
     if (/检查完成|正在整理|创作结果/.test(progress)) return "主人，作品已经生成，我正在整理最后的细节，很快就能交到你手上。";
 
     const activeTask = /正在处理|上游处理中|创作任务|重新生成|正在优化/.test(progress);
-    if (!activeTask && (runStatus === "planning" || /理解需求|匹配创作技能|方案已确定|创建任务/.test(progress))) return planningCopy(mode);
+    if (!activeTask && (runStatus === "planning" || /理解需求|方案已确定|创建任务/.test(progress))) return planningCopy(mode);
 
     const elapsedMinutes = Math.floor(Math.max(0, elapsedSeconds) / 60);
     if (elapsedMinutes === 0) {
-        if (mode === "image") return "主人，画面正在一点点显现，再给我一点点时间呀。";
         if (mode === "video") return "主人，镜头正在一帧帧铺开，我会在这里陪你等着。";
         if (mode === "audio") return "主人，声音正在一点点成形，我会替你仔细听好。";
         return "主人，灵感已经接住啦，我正在把它变成作品。";
@@ -181,21 +212,18 @@ export function creativeGenerationWaitingCopy({
     return longWaitCopy(mode, true, LONG_WAIT_MESSAGES[(elapsedMinutes - 2) % LONG_WAIT_MESSAGES.length]);
 }
 
-function planningCopy(mode?: "text" | "image" | "video" | "audio") {
-    if (mode === "image") return "主人，我接住你的灵感啦，正在把画面的氛围和细节安排好。";
+function planningCopy(mode?: "text" | "video" | "audio") {
     if (mode === "video") return "主人，我已经抓住这个镜头啦，正在把节奏和画面串起来。";
     if (mode === "audio") return "主人，我先替你把声音的语气和节奏调到合适。";
     return "主人，我先帮你把想法理顺，很快就给你一版好内容。";
 }
 
-function longWaitCopy(mode: "text" | "image" | "video" | "audio" | undefined, veryLong: boolean, fallback: string = "") {
+function longWaitCopy(mode: "text" | "video" | "audio" | undefined, veryLong: boolean, fallback: string = "") {
     if (veryLong) {
-        if (mode === "image") return "主人，画面还在细细打磨，不用重复发送，我会替你稳稳守着。";
         if (mode === "video") return "主人，久等了，镜头还在一帧帧渲染，不用重复发送，我会替你稳稳守着。";
         if (mode === "audio") return "主人，声音还在细细校准，不用重复发送，我会替你稳稳守着。";
         return fallback;
     }
-    if (mode === "image") return "主人，画面还在认真打磨，马上就把好看的细节交给你。";
     if (mode === "video") return "主人，镜头还在慢慢铺开，再陪我一会儿，很快就好。";
     if (mode === "audio") return "主人，声音还在细细调校，再陪我一会儿，很快就好。";
     return "主人，文字还在认真打磨，再陪我一会儿，很快就好。";

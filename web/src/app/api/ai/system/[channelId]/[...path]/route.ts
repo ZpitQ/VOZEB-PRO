@@ -241,6 +241,7 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
     }
     request.signal.addEventListener("abort", () => void refundConsumedPoints(), { once: true });
 
+    const startedAt = performance.now();
     let upstream: Response;
     try {
         upstream = await fetchSafeOutbound(target, {
@@ -284,9 +285,16 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
                 headers: responseHeaders(upstream.headers, pointsResult, refundedPointsRemaining, target),
             });
         } catch (error) {
+            console.error("System API proxy response body failed", {
+                capability: access.capability,
+                status: upstream.status,
+                elapsedMs: Math.round(performance.now() - startedAt),
+                aborted: request.signal.aborted,
+                code: responseBodyErrorCode(error),
+                recordId: pointsResult?.recordId,
+            });
             await refundConsumedPoints();
             pointsResult = null;
-            console.error("System API proxy response body failed", error instanceof Error ? error.message : error);
             return NextResponse.json({ error: DEFAULT_CHANNEL_CONNECT_ERROR }, { status: 502, headers: responseHeaders(new Headers(), null, refundedPointsRemaining) });
         }
     }
@@ -297,6 +305,14 @@ async function proxySystemRequest(request: Request, context: RouteContext) {
         statusText: upstream.statusText,
         headers: responseHeaders(upstream.headers, pointsResult, refundedPointsRemaining, target),
     });
+}
+
+function responseBodyErrorCode(error: unknown) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    // Undici reports a truncated chunked response as a parser error without a code.
+    if (cause instanceof Error && cause.name === "HTTPParserError") return cause.name;
+    const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+    return typeof code === "string" && ["UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT", "UND_ERR_RES_CONTENT_LENGTH_MISMATCH", "ECONNRESET", "ETIMEDOUT", "Z_DATA_ERROR"].includes(code) ? code : "unknown";
 }
 
 function isJsonResponse(response: Response) {

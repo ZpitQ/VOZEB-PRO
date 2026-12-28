@@ -1,3 +1,4 @@
+import { readEcommerceRules } from "@/lib/ecommerce-rules";
 import { NextResponse } from "next/server";
 
 import { AuthInputError, getFreshAuthSettings, isAuthInputError, setAuthSettings, type AuthSettings, type SiteSocialKey, type SiteSocialSettings } from "@/lib/auth/store";
@@ -29,6 +30,7 @@ export async function PATCH(request: Request) {
 
     try {
         const body = await readJsonBody<Partial<AuthSettings>>(request);
+        if (Object.hasOwn(body, "agentSkills")) throw new AuthInputError("旧版创作工具已停用，请刷新页面后再保存");
         const requiredPermissions = settingsPermissionsForPatch(body);
         if (!hasAllAdminPermissions(currentUser, requiredPermissions)) return NextResponse.json({ error: "当前管理员没有修改这些设置的职责权限" }, { status: 403 });
         const socialValidationError = siteSocialValidationError(body.site?.socials);
@@ -68,16 +70,21 @@ export async function PATCH(request: Request) {
             patch.logicalModels = logicalModels;
             patch.defaultModels = normalizedDefaults;
         }
+        if (body.ecommerceRules !== undefined) {
+            const rules = readEcommerceRules(body.ecommerceRules);
+            if (!rules) throw new AuthInputError("请填写内容或恢复默认");
+            patch.ecommerceRules = rules;
+        }
         if (body.ecommerceModelRoles && typeof body.ecommerceModelRoles === "object") {
             const logicalModels = patch.logicalModels || currentSettings.logicalModels;
             const errors = ecommerceModelRoleValidationErrors(body.ecommerceModelRoles, logicalModels);
             if (errors.length) throw new AuthInputError(errors[0]);
             patch.ecommerceModelRoles = normalizeEcommerceModelRoles(body.ecommerceModelRoles, logicalModels);
         }
-        if (Array.isArray(body.agentSkills)) patch.agentSkills = body.agentSkills;
         if (!Object.keys(patch).length) return NextResponse.json({ error: "没有可更新的设置" }, { status: 400 });
 
-        const settings = await setAuthSettings(patch);
+        const saved = await setAuthSettings(patch);
+        const settings = patch.ecommerceRules ? await getFreshAuthSettings() : saved;
         if (patch.site) invalidatePublicSiteSettings();
         await safeRecordAuditLog({
             action: "admin.settings.update",
@@ -119,8 +126,8 @@ const SETTINGS_PERMISSION_BY_FIELD = {
     defaultModels: "upstream.manage",
     ecommerceGenerationEnabled: "upstream.manage",
     ecommerceVisualQualityCheckEnabled: "upstream.manage",
+    ecommerceRules: "upstream.manage",
     ecommerceModelRoles: "upstream.manage",
-    agentSkills: "upstream.manage",
 } as const satisfies Partial<Record<keyof AuthSettings, AdminPermission>>;
 
 function settingsPermissionsForPatch(patch: Partial<AuthSettings>) {

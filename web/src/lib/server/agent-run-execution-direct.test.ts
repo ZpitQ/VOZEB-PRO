@@ -90,7 +90,7 @@ describe("directAgentPlan", () => {
             deliverables: [{ id: "hero", title: "主视觉", type: "image", model: "image-pro", prompt: "产品海报", count: 1, ratio: "1:1", quality: "low", dependencies: [] }],
         };
 
-        const [task] = normalizeTasks(plan as never, [], generationSettings() as never, "产品海报", [], undefined, { mode: "image", image: { size: "16:9", quality: "high", count: 4 } });
+        const [task] = normalizeTasks(plan as never, generationSettings() as never, "产品海报", [], undefined, { mode: "image", image: { size: "16:9", quality: "high", count: 4 } });
 
         expect(task).toMatchObject({ type: "image", ratio: "16:9", quality: "high", count: 4 });
     });
@@ -104,7 +104,7 @@ describe("directAgentPlan", () => {
             foundation: { complexity: "simple", brief: { objective: "生成蓝色图片" }, direction: { summary: "横版构图" } },
             deliverables: [{ id: "blue", title: "蓝色图片", type: "image", model: "image-pro", prompt: "蓝色横版图片", count: 1, ratio: "16:9", dependencies: [] }],
         };
-        const [task] = normalizeTasks(plan as never, [], generationSettings() as never, plan.objective, [], undefined, { mode: "image", image: { size: "3840x2160", quality: "auto" } });
+        const [task] = normalizeTasks(plan as never, generationSettings() as never, plan.objective, [], undefined, { mode: "image", image: { size: "3840x2160", quality: "auto" } });
 
         expect(task.ratio).toBe("3840x2160");
     });
@@ -128,7 +128,7 @@ describe("directAgentPlan", () => {
             deliverables: [{ id: "poster", title: "海报", type: "image", model: "image-pro", prompt: "竖版产品海报", count: 1, ratio: "9:16", quality: "2K", dependencies: [] }],
         };
 
-        const [task] = normalizeTasks(plan as never, [], generationSettings() as never, "生成竖版海报", [], undefined, { mode: "image", image: { size: "auto", quality: "auto" } });
+        const [task] = normalizeTasks(plan as never, generationSettings() as never, "生成竖版海报", [], undefined, { mode: "image", image: { size: "auto", quality: "auto" } });
 
         expect(task).toMatchObject({ ratio: "9:16", quality: "2K" });
     });
@@ -145,7 +145,7 @@ describe("directAgentPlan", () => {
         const settings = generationSettings();
         settings.logicalModels[0].bindings[0] = { ...settings.logicalModels[0].bindings[0], capabilityProfile: { aspectRatios: ["9:16"], resolutions: ["2K"] } } as never;
 
-        expect(() => normalizeTasks(plan as never, [], settings as never, "产品海报", [])).toThrow("不支持 1:1 比例");
+        expect(() => normalizeTasks(plan as never, settings as never, "产品海报", [])).toThrow("不支持 1:1 比例");
     });
 
     it("将逐图引用别名和稳定资产 ID 一起写入真实上游提示词", () => {
@@ -162,7 +162,7 @@ describe("directAgentPlan", () => {
             { id: "second", type: "image", title: "夜景", serverUrl: "/api/reference-assets/second.webp", metadata: {} },
         ];
 
-        const [task] = normalizeTasks(plan as never, [], generationSettings() as never, plan.deliverables[0].prompt, assets as never);
+        const [task] = normalizeTasks(plan as never, generationSettings() as never, plan.deliverables[0].prompt, assets as never);
 
         expect(task.prompt).toContain("引用别名：@图片1；资产 ID：first");
         expect(task.prompt).toContain("引用别名：@图片2；资产 ID：second");
@@ -182,7 +182,7 @@ describe("directAgentPlan", () => {
             ],
         };
 
-        const [video, audio] = normalizeTasks(plan as never, [], generationSettings() as never, "生成产品视频", [], undefined, {
+        const [video, audio] = normalizeTasks(plan as never, generationSettings() as never, "生成产品视频", [], undefined, {
             video: { quality: "2160", seconds: 60, generateAudio: false, watermark: true },
             audio: { voice: "nova", format: "wav", speed: 1.25 },
         });
@@ -205,7 +205,7 @@ describe("directAgentPlan", () => {
             { id: "last-image", userId: "user", conversationId: "conversation", type: "image", title: "尾帧", status: "ready", serverUrl: "/api/reference-assets/last.png", createdAt: 1, updatedAt: 1 },
         ];
 
-        const [task] = normalizeTasks(plan as never, [], generationSettings() as never, "让首尾画面自然衔接", assets as never, undefined, {
+        const [task] = normalizeTasks(plan as never, generationSettings() as never, "让首尾画面自然衔接", assets as never, undefined, {
             mode: "video",
             video: { count: 3, referenceMode: "first_last", firstFrameAssetId: "first-image", lastFrameAssetId: "last-image" },
         });

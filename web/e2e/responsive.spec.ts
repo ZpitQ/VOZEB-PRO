@@ -306,7 +306,7 @@ test("creative composer controls return to a neutral palette after selection", a
         const neutralPalette = await readPalette(page.getByRole("button", { name: "生成模型：智能模型" }));
         const preferenceTrigger = page.getByRole("button", { name: /^生成参数：/ });
         await expect.poll(() => readPalette(preferenceTrigger)).toEqual(neutralPalette);
-        await expect.poll(() => readPalette(page.getByRole("button", { name: "选择创作 Skill" }))).toEqual(neutralPalette);
+        await expect.poll(() => readPalette(page.getByRole("button", { name: "创作工具" }))).toEqual(neutralPalette);
         await expect(page.getByText("视频生成", { exact: true })).toHaveCount(0);
         await expect(page.getByText("音频生成", { exact: true })).toHaveCount(0);
 
@@ -355,7 +355,15 @@ test("creative composer optimizes the current prompt without sending it", async 
     await optimize.click();
 
     await expect(input).toHaveValue("生成一张国风人物海报，突出人物主体与传统服饰细节。");
+    const undo = page.getByRole("button", { name: "撤销优化" });
+    await undo.click();
+    await expect(input).toHaveValue("做个国风人物海报");
     expect(optimizationRequests).toBe(1);
+    await optimize.click();
+    await expect(undo).toBeVisible();
+    await input.fill("继续手动修改");
+    await expect(undo).toHaveCount(0);
+    await expect(input).toHaveValue("继续手动修改");
     expect(runCreates).toBe(0);
     await expectNoHorizontalOverflow(page, "creative prompt optimizer");
 });
@@ -742,6 +750,7 @@ test("switching conversations keeps the previous Agent run isolated and resumabl
     await waitForCreativeComposerReady(page);
     await expect(page.getByText("A 对话正在生成海报", { exact: true })).toBeVisible();
     await fixture.delayedRunRequested;
+    await expect(page.getByRole("group", { name: "推荐工具" })).toBeHidden();
 
     let history = await openCreativeHistory(page);
     await history.getByText("空闲对话 B", { exact: true }).click();

@@ -77,8 +77,8 @@ function postgresSettingsPatch(patch: Partial<AuthSettings>, settings: AuthSetti
     if (patch.defaultModels !== undefined) result.defaultModels = asJson(settings.defaultModels);
     if (patch.ecommerceGenerationEnabled !== undefined) result.ecommerceGenerationEnabled = settings.ecommerceGenerationEnabled;
     if (patch.ecommerceVisualQualityCheckEnabled !== undefined) result.ecommerceVisualQualityCheckEnabled = settings.ecommerceVisualQualityCheckEnabled;
+    if (patch.ecommerceRules !== undefined) result.ecommerceRules = asJson(settings.ecommerceRules);
     if (patch.ecommerceModelRoles !== undefined) result.ecommerceModelRoles = asJson(settings.ecommerceModelRoles);
-    if (patch.agentSkills !== undefined) result.agentSkills = asJson(settings.agentSkills);
     return result;
 }
 

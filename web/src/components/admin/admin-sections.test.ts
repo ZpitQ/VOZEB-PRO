@@ -5,7 +5,7 @@ import { adminSectionHref, allowedAdminSections, canAccessAdminSection, parseAdm
 describe("admin sections", () => {
     it("parses a valid section and falls back to overview", () => {
         expect(parseAdminSection("channels")).toBe("channels");
-        expect(parseAdminSection(["skills", "channels"])).toBe("skills");
+        expect(parseAdminSection(["skills", "channels"])).toBe("overview");
         expect(parseAdminSection("missing")).toBe("overview");
     });
 

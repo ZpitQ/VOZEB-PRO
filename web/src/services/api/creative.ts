@@ -1,5 +1,6 @@
 import type { SceneBrush } from "@/lib/image-processing/scene-brush";
 import {
+    ecommerceProgressLabels,
     type CreativeAsset,
     type CreativeConversation,
     type CreativeConversationSource,
@@ -21,7 +22,6 @@ export type CreativeAgentRun = {
     surface?: CreativeRunRequest["surface"];
     prompt?: string;
     referencedAssetIds?: string[];
-    selectedSkillIds?: string[];
     requestedModelIds?: string[];
     generationPreferences?: CreativeGenerationPreferences;
     ecommerceQualityStatus?: "passed" | "needs_adjustment" | "needs_review";
@@ -132,7 +132,11 @@ export function seriesStatus(conversationId: string, seriesRequest: string) {
     return request<Pick<CreativeAgentRun, "id" | "status"> | null>(`/api/agent/runs?${new URLSearchParams({ conversationId, seriesRequest })}`, { cache: "no-store" });
 }
 export function createCreativeAgentRun(input: CreativeRunRequest) {
-    return request<{ run: CreativeAgentRun; conversation?: CreativeConversation; created: boolean }>("/api/agent/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    return request<{ run: CreativeAgentRun; conversation?: CreativeConversation; created: boolean }>("/api/agent/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+    });
 }
 
 export type CreativeSceneSelection = { brush?: SceneBrush; baselineAssetId: string; region: { x: number; y: number; width: number; height: number } };
@@ -192,6 +196,7 @@ export function deleteCreativeConversations(conversationIds: string[]) {
 }
 
 type CreativeRunHandlers = {
+    mode?: CreativeGenerationPreferences["mode"];
     onProgress: (text: string) => void;
     onTerminal: (status: "completed" | "failed" | "cancelled", text?: string) => void;
     onConnectionError: (message: string) => void;
@@ -214,6 +219,13 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
     let connectionInterrupted = false;
     let reconciliation: Promise<void> | null = null;
     let latestReviewReason = "";
+    let imageRun = handlers.mode === "image";
+    let lastImageStep = "";
+    const progress = (message: string) => {
+        latestReviewReason = "";
+        if (imageRun) lastImageStep = message;
+        handlers.onProgress(message);
+    };
     const read = (event: Event) => {
         let parsed: { data?: Record<string, unknown>; status?: string } & Partial<Omit<CreativeAgentRunSnapshot, "status">>;
         try {
@@ -243,7 +255,7 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
         }
         try {
             const run = await getCreativeAgentRun(runId);
-            if (settled) return;
+            if (settled || !connectionInterrupted) return;
             handlers.onSnapshot?.(publicRunSnapshot(run));
             handlers.onStatus?.(run.status);
             if (run.status === "completed") return finish("completed");
@@ -251,6 +263,7 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
             if (run.status === "cancelled") return finish("cancelled", "任务已取消");
             const reviewReason = run.tasks.find((task) => task.status === "needs_review" && task.error?.trim())?.error?.trim();
             if (reviewReason) latestReviewReason = reviewReason;
+            if (run.status === "paused") lastImageStep = "";
             handlers.onProgress(run.status === "paused" ? latestReviewReason || "任务仍在后台保存，当前处于暂停状态" : "任务仍在后台运行，正在恢复连接");
         } catch (error) {
             if (settled) return;
@@ -258,7 +271,7 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
                 stopObservation("登录状态已失效，任务仍可能在后台运行；重新登录后可继续查看");
                 return;
             }
-            handlers.onProgress("暂时无法确认实时状态，任务仍会在后台继续运行");
+            if (connectionInterrupted) handlers.onProgress("暂时无法确认实时状态，任务仍会在后台继续运行");
         }
     };
     const listen = (type: string, callback: (payload: { data?: Record<string, unknown>; status?: string } & Partial<Omit<CreativeAgentRunSnapshot, "status">>) => void) =>
@@ -267,51 +280,59 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
             if (payload) callback(payload);
         });
 
-    listen("run.planning", () => handlers.onProgress("正在理解你的想法，并为你挑选合适的创作方式…"));
-    listen("run.planning.context_ready", () => handlers.onProgress("需要的内容已经准备好，正在为你整理创作思路…"));
-    listen("run.planning.model_connected", () => handlers.onProgress("创作思路已经理清，正在安排接下来的步骤…"));
-    listen("run.planning.validating", () => handlers.onProgress("正在确认创作步骤，很快就可以开始…"));
-    listen("ecommerce.progress", ({ data }) => {
-        const stage = text(data?.stage);
-        if (stage === "identifying_product") handlers.onProgress("正在识别商品");
-        if (stage === "planning_scene") handlers.onProgress("正在规划场景");
-        if (stage === "generating_image") handlers.onProgress("正在生成图片");
+    listen("run.planning", () => {
+        // Each reference preparation job can release and re-claim the same run.
+        if (lastImageStep !== ecommerceProgressLabels.preparing_references) progress(imageRun ? "正在分析生图需求" : "正在理解你的想法，并为你挑选合适的创作方式…");
     });
-    listen("skills.selected", () => handlers.onProgress("正在挑选更合适的创作方式…"));
+    listen("run.planning.context_ready", () => progress(imageRun ? "正在规划图片内容" : "需要的内容已经准备好，正在为你整理创作思路…"));
+    listen("run.planning.model_connected", () => progress(imageRun ? "正在规划图片内容" : "创作思路已经理清，正在安排接下来的步骤…"));
+    listen("run.planning.validating", () => progress(imageRun ? "正在核对生图方案" : "正在确认创作步骤，很快就可以开始…"));
+    listen("ecommerce.progress", ({ data }) => {
+        const label = Object.entries(ecommerceProgressLabels).find(([stage]) => stage === data?.stage)?.[1];
+        if (!label) return;
+        imageRun = true;
+        progress(label);
+    });
     listen("run.planned", ({ data }) => {
         void refreshUserPointsIfSystem("system");
-        handlers.onProgress(text(data?.reply) || "方案已确定，正在创建任务");
+        progress(imageRun ? ecommerceProgressLabels.preparing_image : text(data?.reply) || "方案已确定，正在创建任务");
     });
-    listen("task.running", ({ data }) => handlers.onProgress(`正在处理「${text(data?.title) || "创作任务"}」`));
-    listen("task.waiting", ({ data }) => handlers.onProgress(text(data?.error) || `「${text(data?.title) || "创作任务"}」仍在上游处理中，系统会继续恢复`));
+    listen("task.running", ({ data }) => {
+        if (data?.type === "image") imageRun = true;
+        progress(imageRun ? ecommerceProgressLabels.generating_image : `正在处理「${text(data?.title) || "创作任务"}」`);
+    });
+    listen("task.waiting", ({ data }) => progress(imageRun ? "正在等待图片任务返回状态" : text(data?.error) || `「${text(data?.title) || "创作任务"}」仍在上游处理中，系统会继续恢复`));
     listen("task.needs_review", ({ data }) => {
+        lastImageStep = "";
         latestReviewReason = text(data?.error);
         handlers.onStatus?.("paused");
         handlers.onProgress(latestReviewReason || "任务需要你确认后才能继续");
     });
     listen("task.child.completed", ({ data }) => {
         void refreshUserPointsIfSystem("system");
-        const progress = taskProgress(data);
-        handlers.onProgress(taskProgressText(progress));
-        handlers.onTaskCompleted?.(progress);
+        const child = taskProgress(data);
+        progress(imageRun ? (child.completedCount + child.failedCount < child.totalCount ? ecommerceProgressLabels.generating_image : "正在处理图片结果") : taskProgressText(child));
+        handlers.onTaskCompleted?.(child);
     });
-    listen("task.child.failed", ({ data }) => handlers.onProgress(taskProgressText(taskProgress(data))));
+    listen("task.child.failed", ({ data }) => {
+        if (!imageRun) handlers.onProgress(taskProgressText(taskProgress(data)));
+    });
     listen("task.completed", ({ data }) => {
         void refreshUserPointsIfSystem("system");
-        handlers.onProgress(text(data?.message) || `「${text(data?.title) || "创作任务"}」已完成`);
+        progress(imageRun ? "正在整理图片结果" : text(data?.message) || `「${text(data?.title) || "创作任务"}」已完成`);
         handlers.onTaskCompleted?.();
     });
-    listen("run.review.retry", () => handlers.onProgress("正在优化生成结果"));
+    listen("run.review.retry", () => progress("正在优化生成结果"));
     listen("run.review.passed", () => {
         void refreshUserPointsIfSystem("system");
-        handlers.onProgress("检查完成，正在整理结果");
+        progress("检查完成，正在整理结果");
     });
     listen("run.review.unavailable", () => {
         void refreshUserPointsIfSystem("system");
-        handlers.onProgress("正在整理已完成的创作结果");
+        progress("正在整理已完成的创作结果");
     });
-    listen("run.cancel.requested", () => handlers.onProgress("正在取消任务，等待子任务确认"));
-    listen("run.cancel.pending", () => handlers.onProgress("部分子任务取消状态尚未确认，可稍后再次取消"));
+    listen("run.cancel.requested", () => progress("正在取消任务，等待子任务确认"));
+    listen("run.cancel.pending", () => progress("部分子任务取消状态尚未确认，可稍后再次取消"));
     listen("run.completed", ({ data }) => finish("completed", text(data?.reply)));
     listen("run.failed", ({ data }) => finish("failed", text(data?.message) || "Agent 执行失败"));
     listen("run.cancelled", () => finish("cancelled", "任务已取消"));
@@ -323,10 +344,13 @@ export function watchCreativeAgentRun(runId: string, handlers: CreativeRunHandle
         if (payload.status === "completed") finish("completed");
         if (payload.status === "failed") finish("failed", "Agent 执行失败");
         if (payload.status === "cancelled") finish("cancelled", "任务已取消");
-        if (payload.status === "paused") handlers.onProgress(latestReviewReason || "任务已暂停，当前进度已经为你保存");
+        if (payload.status === "paused") {
+            lastImageStep = "";
+            handlers.onProgress(latestReviewReason || "任务已暂停，当前进度已经为你保存");
+        }
     });
     source.onopen = () => {
-        if (connectionInterrupted && !settled) handlers.onProgress("连接已恢复，任务继续运行");
+        if (connectionInterrupted && !settled) handlers.onProgress(latestReviewReason || lastImageStep || "连接已恢复，任务继续运行");
         connectionInterrupted = false;
     };
     source.onerror = () => {

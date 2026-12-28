@@ -299,10 +299,15 @@ function selectedToolName(payload) {
     const explicit = tool?.name || tool?.function?.name || "";
     if (explicit) return explicit;
     const source = JSON.stringify(payload);
-    return ["create_agent_plan", "plan_workbench_action", "review_creative_outputs", "analyze_ecommerce_references", "plan_ecommerce_edit", "check_ecommerce_results", "decompose_ecommerce_image", "make_plan"].find((name) => source.includes(name)) || "";
+    return (
+        ["optimize_creative_prompt", "create_agent_plan", "plan_workbench_action", "review_creative_outputs", "analyze_ecommerce_references", "plan_ecommerce_edit", "check_ecommerce_results", "decompose_ecommerce_image", "make_plan"].find((name) =>
+            source.includes(name),
+        ) || ""
+    );
 }
 
 async function toolArguments(name, payload) {
+    if (name === "optimize_creative_prompt") return { optimizedPrompt: `${plannerRequestText(payload)}，保持其余部分不变。` };
     if (name === "analyze_ecommerce_references") return ecommerceVisualAnalysisArguments(payload);
     if (name === "plan_ecommerce_edit") return ecommerceEditPlanArguments(payload);
     if (name === "check_ecommerce_results") return ecommerceQualityArguments(payload);
@@ -441,6 +446,8 @@ async function toolArguments(name, payload) {
                 ],
             };
         }
+        const selected = plannerGenerationMode(payload) === "image" ? JSON.parse(plannerRequestText(payload)).requestedModelIds : undefined;
+        const models = selected?.length ? selected : ["mock-image"];
         return {
             intent: "generation",
             objective: "验证统一创作 Agent 稳定生成链路",
@@ -452,7 +459,17 @@ async function toolArguments(name, payload) {
                 brief: { objective: "验证统一创作 Agent 稳定生成链路" },
                 direction: { summary: "清晰的蓝色横版测试画面" },
             },
-            deliverables: [{ id: "fixture-image", title: "协议测试图片", type: "image", model: "mock-image", prompt: "生成一张蓝色横版协议测试图片", count: 1, ratio: "16:9", quality: "high", dependencies: [] }],
+            deliverables: models.map((model, index) => ({
+                id: index ? `fixture-image-${index}` : "fixture-image",
+                title: "协议测试图片",
+                type: "image",
+                model,
+                prompt: "生成一张蓝色横版协议测试图片",
+                count: 1,
+                ratio: "16:9",
+                quality: "high",
+                dependencies: [],
+            })),
         };
     }
     if (name === "plan_workbench_action") {
@@ -478,12 +495,14 @@ async function ecommerceVisualAnalysisArguments(payload) {
     const imageEvidence = await Promise.all(ecommerceImageDataUrls(payload).map(fixtureImageBackgroundEvidence));
     const userRequest = String(input.userRequest || "");
     const ambiguous = /无法判断角色/.test(userRequest) || assets.some((asset) => /ambiguous/i.test(String(asset?.title || "")));
-    const localEdit = /再亮一点|较早结果|背景改成|局部|去掉|移除/.test(userRequest);
-    const version = ecommerceToolProperties(payload).analysisVersion?.enum?.[0] || "ecommerce-visual-analysis.v1";
-    const sceneOnly = /只加柜面花瓶|无商品锚点|场景只加花瓶/.test(userRequest);
+    const localEdit = /再亮一点|较早结果|背景改成|局部|去掉|移除|调整摄影机位|只把墙面改成/.test(userRequest);
+    const schema = ecommerceToolProperties(payload);
+    const targetOnly = !schema.analysisVersion && schema.references?.items?.properties?.contentType;
+    const version = schema.analysisVersion?.enum?.[0] || (targetOnly ? "ecommerce-visual-analysis.v4" : "ecommerce-visual-analysis.v1");
+    const sceneOnly = /只加柜面花瓶|无商品锚点|场景只加花瓶|只把墙改成/.test(userRequest);
     return {
-        analysisVersion: version,
-        ...(version === "ecommerce-visual-analysis.v4" ? { purposeSuggestions: [] } : {}),
+        ...(!targetOnly ? { analysisVersion: version } : {}),
+        ...(!targetOnly && version === "ecommerce-visual-analysis.v4" ? { purposeSuggestions: [] } : {}),
         references: assets.map((asset, index) => {
             const assetId = String(asset?.id || "");
             if (ambiguous) {
@@ -494,12 +513,13 @@ async function ecommerceVisualAnalysisArguments(payload) {
                 }
                 return unknown;
             }
-            const role = !sceneOnly && (assets.length === 1 || (!localEdit && index === 0) || (localEdit && index === 1)) ? "product" : "scene";
+            const role = !targetOnly && !sceneOnly && (assets.length === 1 || (!localEdit && index === 0) || (localEdit && index === 1)) ? "product" : "scene";
             const reference = role === "product" ? productEcommerceReference(assetId, imageEvidence[index]) : sceneEcommerceReference(assetId, localEdit);
             if (version !== "ecommerce-visual-analysis.v1") reference.visibleStructure = fixtureVisibleStructure(userRequest, asset.width, asset.height);
             if (version === "ecommerce-visual-analysis.v3") reference.photographyFacts = fixturePhotography();
             if (version === "ecommerce-visual-analysis.v4") {
                 delete reference.role;
+                if (targetOnly) return { ...reference, contentType: "interior_scene" };
                 return {
                     ...reference,
                     contentType: role === "product" ? "isolated_product" : "interior_scene",
@@ -666,7 +686,7 @@ function ecommerceEditPlanArguments(payload) {
     const localEdit = Boolean(sources.currentSceneBaselineId);
     const version = ecommerceToolProperties(payload).planVersion?.enum?.[0] || "ecommerce-edit.v1";
     const sceneOnly = !sources.productAnchorId;
-    const localScope = /只加柜面花瓶|场景只加花瓶/.test(userRequest);
+    const localScope = /只加柜面花瓶|场景只加花瓶|只把墙改成/.test(userRequest);
     const targetId = /亮|光/.test(userRequest) ? "lighting-main" : /植物|绿植/.test(userRequest) ? "plant-right" : "background-main";
     return {
         planVersion: version,

@@ -1,3 +1,5 @@
+import { ecommerceProductAnchorIdFromRun } from "./ecommerce-reference-roles";
+import type { ImageRules } from "@/lib/ecommerce-rules";
 import { getAuthSettings } from "@/lib/auth/store";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { creativeImageReferenceLimit, creativeModelProfileForLogicalModel } from "@/lib/creative-model-capabilities";
@@ -91,7 +93,6 @@ export type AgentRun = {
     prompt: string;
     publicPrompt?: string;
     referencedAssetIds: string[];
-    selectedSkillIds?: string[];
     roomAssetId?: string;
     requestedModelIds?: string[];
     requestedImageSize?: string;
@@ -113,6 +114,7 @@ export type AgentRun = {
     plannerStreamMode?: "stream" | "complete";
     plannerStreamFallbackReason?: string;
     plannerAudit?: AgentRunPlannerAudit;
+    creationRules?: ImageRules;
     ecommerceSnapshot?: EcommerceGenerationSnapshotRecord;
     ecommerceGenerations?: Array<{ snapshot: EcommerceGenerationSnapshotRecord; task?: AgentRunTask }>;
     cancellation?: AgentRunCancellation;
@@ -130,8 +132,8 @@ export type AgentRunCancellation = {
 };
 export type AgentRunPlannerContextSummary = {
     serializedChars: number;
-    kept: { modelIds: string[]; skillIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
-    omitted: { modelIds: string[]; skillIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
+    kept: { modelIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
+    omitted: { modelIds: string[]; assetIds: string[]; recentMessageSequences: number[] };
 };
 export type AgentRunTimings = {
     requestAcceptedAt: number;
@@ -147,7 +149,7 @@ export type AgentRunTimings = {
 const TTL = 365 * 24 * 60 * 60 * 1000;
 export const AGENT_RUN_TTL_MS = TTL;
 
-export async function createAgentRun(userId: string, input: CreativeRunRequest) {
+export async function createAgentRun(userId: string, input: CreativeRunRequest, rules?: ImageRules) {
     await assertVideoFrameAssets(userId, input);
     if (input.surface === "chat" && input.assetIds.length) {
         const assets = await getCreativeAssetsByIds(input.assetIds, userId);
@@ -189,8 +191,8 @@ export async function createAgentRun(userId: string, input: CreativeRunRequest) 
         promptTransport: "json",
         ...(input.publicPrompt ? { publicPrompt: input.publicPrompt } : {}),
         ...(input.roomAssetId ? { roomAssetId: input.roomAssetId } : {}),
+        ...(rules && input.surface === "chat" && (input.assetIds.length || input.conversationId) && (!input.preferences || input.preferences.mode === "image") ? { creationRules: { photography: rules.photography, scene: rules.scene } } : {}),
         referencedAssetIds: input.assetIds,
-        selectedSkillIds: input.skillIds,
         ...(input.modelIds.length ? { requestedModelIds: input.modelIds } : {}),
         requestedImageSize: extractImageSizeFromPrompt(input.prompt) || undefined,
         ...(input.preferences ? { generationPreferences: input.preferences } : {}),
@@ -253,23 +255,16 @@ export async function selectCurrentSceneBaseline(conversationId: string, explici
     if (!ids.length) return null;
     const byId = new Map((await getCreativeAssetsByIds(ids, userId)).map((asset) => [asset.id, asset]));
     for (const run of runs) {
+        // An independent brief starts a new lineage. Never substitute a sibling or an older product.
+        if (run.generationPreferences?.mode === "image" && !run.ecommerceSnapshot && !run.ecommerceGenerations && !run.referencedAssetIds.length && run.assetIds.length) {
+            if (run.assetIds.length !== 1) return null;
+            const asset = byId.get(run.assetIds[0]);
+            if (!asset || asset.sourceRunId !== run.id || asset.userId !== userId || asset.conversationId !== conversationId || asset.type !== "image" || asset.status !== "ready") return null;
+            return (await savedNativeResult(asset, run)) ? baselineWithEvidence(asset, run, asset.id) : null;
+        }
         for (const id of [...run.assetIds].reverse()) {
             const asset = byId.get(id);
             const baselineRun = asset && ecommerceBaselineRun(run, asset);
-            // A completed text-to-image brief starts its own lineage, not the previous product's.
-            if (
-                asset &&
-                !run.ecommerceSnapshot &&
-                !run.ecommerceGenerations &&
-                run.selectedSkillIds?.includes("ecommerce-image") &&
-                !run.referencedAssetIds.length &&
-                asset.sourceRunId === run.id &&
-                asset.userId === userId &&
-                asset.conversationId === conversationId &&
-                asset.type === "image" &&
-                asset.status === "ready"
-            )
-                return (await savedNativeResult(asset, run)) ? baselineWithEvidence(asset, run, asset.id) : null;
             if (
                 baselineRun &&
                 validBaselineQuality(baselineRun) &&
@@ -305,7 +300,7 @@ function baselineWithEvidence(asset: CreativeAsset, run: AgentRun, ordinaryScene
             ...asset.metadata,
             ecommerceContinuity: {
                 ...record(asset.metadata.ecommerceContinuity),
-                productAnchorId: run.ecommerceSnapshot?.plan?.source.productAnchorId || null,
+                productAnchorId: ecommerceProductAnchorIdFromRun(run) || null,
                 sceneRootAssetId: run.ecommerceSnapshot?.continuity?.sceneRootAssetId || ordinarySceneRootAssetId || null,
                 ...(run.ecommerceSnapshot?.qualityCheck ? { parentQualityCheck: structuredClone(run.ecommerceSnapshot.qualityCheck) } : {}),
             },
@@ -456,7 +451,7 @@ async function hasEcommerceResultLineage(asset: CreativeAsset, run: AgentRun, so
     if ((task?.enhancementDelivery || result?.productEnhancementEvidence || asset.metadata.provenance === "protected_baseline") && !(await savedNativeResult(asset, run, task || null))) return false;
     const continuity = record(asset.metadata.ecommerceContinuity);
     const recordedAnchorId = typeof continuity.productAnchorId === "string" ? continuity.productAnchorId : undefined;
-    const previousAnchorId = run.ecommerceSnapshot?.plan?.source.productAnchorId;
+    const previousAnchorId = ecommerceProductAnchorIdFromRun(run);
     const sceneRootAssetId = run.ecommerceSnapshot?.continuity?.sceneRootAssetId;
     const rootId = previousAnchorId || recordedAnchorId || sceneRootAssetId;
     if (!rootId || asset.parentAssetId !== rootId) return false;
@@ -483,6 +478,7 @@ export async function createEditBranch(parentResultId: string, run: AgentRun, ex
     const continuity = {
         parentResultId: parentId,
         branchId: `ecommerce-${run.id}`,
+        ...(typeof evidence.productAnchorId === "string" ? { parentProductAnchorId: evidence.productAnchorId } : {}),
         sceneRootAssetId: typeof evidence.sceneRootAssetId === "string" ? evidence.sceneRootAssetId : null,
         ...(evidence.parentQualityCheck ? { parentQualityCheck: structuredClone(evidence.parentQualityCheck) as NonNullable<EcommerceGenerationSnapshotRecord["qualityCheck"]> } : {}),
     };

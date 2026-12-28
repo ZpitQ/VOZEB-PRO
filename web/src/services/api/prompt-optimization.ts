@@ -4,7 +4,7 @@ import type { CreativeGenerationMode } from "@/lib/creative-runtime-contract";
 import { refreshUserPointsIfSystem } from "@/services/api/points";
 import { throwIfClientSessionExpired } from "@/services/api/session-expiration";
 
-export async function optimizePrompt(input: { requestId: string; prompt: string; mode: "agent" | CreativeGenerationMode }) {
+export async function optimizePrompt(input: { requestId: string; prompt: string; mode: "agent" | CreativeGenerationMode; context?: import("@/lib/prompt-optimization-context").OptimizationContext }) {
     try {
         const response = await fetch("/api/agent/prompt-optimization", {
             method: "POST",

@@ -1,3 +1,4 @@
+import { unsupportedEcommerceProductEditMessage } from "./ecommerce-edit-planner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthSettings } from "@/lib/auth/store";
 import { settings } from "./agent-run-executor.test-fixtures";
@@ -42,6 +43,24 @@ describe("ecommerce edit planner", () => {
         expect(mockedRequest.mock.calls[0][0].tool?.parameters).toMatchObject({
             properties: { source: { properties: { sceneReferenceIds: { minItems: 3, maxItems: 3, items: { enum: ["scene", "light", "composition"] } } } }, referenceUses: { minItems: 4, maxItems: 4 } },
         });
+    });
+
+    it("explains the product limit for legs but permits preserving them", () => {
+        expect(unsupportedEcommerceProductEditMessage("把椅腿从四根改成三根", "product")).toContain("商品结构");
+        expect(unsupportedEcommerceProductEditMessage("只改墙面，不要把椅腿从四根改成三根", "product")).toBeNull();
+    });
+    it("does not invent a material adjustment when placing a new product in a saved room", () => {
+        const { input, analysis, plan } = productPurposeFixture("参考图片1风格，把图片2的边柜放入客厅。仅以新商品确定结构、材质和比例，根据空间重新确定摆放位置、尺寸、接地阴影和前后遮挡。保持原机位，保留环境陈列。");
+        const result = normalizePlannedEdit({ ...plan, photography: photographyFacts() }, input, analysis, "planner-model");
+        expect(result?.photography).toBeUndefined();
+    });
+
+    it("restricts material targets to visible product facts, not the room", async () => {
+        const { input, analysis } = productPurposeFixture("参考图片1风格，调整自然光亮度");
+        analysis.references.find((reference) => reference.assetId === "product")!.photographyFacts = photographyFacts();
+        mockedRequest.mockRejectedValueOnce(new Error("captured material contract"));
+        await expect(planEcommerceEdit(input, analysis, plannerRole([candidate("planner")]))).rejects.toThrow("captured material contract");
+        expect(mockedRequest.mock.lastCall![0].tool.parameters).toHaveProperty("properties.photography.properties.materials.items.properties.objectId.enum", ["cabinet"]);
     });
 
     it("omits unsupported photography from a lighting request even when the scene has lighting facts", async () => {

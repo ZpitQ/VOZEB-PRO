@@ -1,4 +1,4 @@
-import { ECOMMERCE_IMAGE_SKILL } from "./agent-skills/ecommerce-image";
+import { backgroundIntent, localChange, presentationChange } from "@/lib/ecommerce-rules";
 import { parseProductTransfer } from "./ecommerce-reference-purpose";
 import { resolveImageStrategy } from "@/lib/ecommerce-image-family";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
@@ -94,18 +94,15 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
                     ? "ecommerce-nano-banana-2.v2"
                     : "ecommerce-nano-banana-2.v1";
     const canvas = plan.canvas ? { ...plan.canvas, size: { ...plan.canvas.size } } : undefined;
-    // The stock skill includes planner routing and CLI instructions. Keep custom skill text intact.
-    const directions = plan.selectedSkills?.map((skill) =>
-        skill.id === ECOMMERCE_IMAGE_SKILL.id && skill.instructions === ECOMMERCE_IMAGE_SKILL.instructions ? "按本轮用途制作商业摄影成片。忠实呈现商品材质、轮廓、品牌标识与包装文字，仅改变用户指定的属性。" : skill.instructions,
-    );
     const prompt = [
         profile.compilerFamily === "openai-image-2.5" ? compileOpenAiPrompt(plan, referenceRoles) : compileNanoBananaPrompt(plan, referenceRoles),
+        ...creationDirections(plan),
         ...newScenePhotography(plan),
         ...(plan.protection?.scope === "local" && plan.protection.preserveOutsideMask
             ? ["选区只限定可编辑范围，不是重新构图的画框。沿用原图跨边界的轮廓交点、杆件中心线、接头与前后遮挡，框内外连续对齐。仅改色或换表面材质时，保持原轮廓、尺寸、位置和连接件不动。"]
             : []),
         ...compilePhotography(plan, profile.compilerFamily === "nano-banana-2"),
-        ...(directions?.length ? [`在上述参考用途和保护范围内完成以下视觉要求：\n${directions.join("\n\n")}`] : []),
+        ...(plan.operation === "product_to_scene" ? ["在上述参考用途和保护范围内完成以下视觉要求：\n按本轮用途制作商业摄影成片。忠实呈现商品材质、轮廓、品牌标识与包装文字，仅改变用户指定的属性。"] : []),
         ...(plan.preserve.sourceFraming === "visible_extent" ? ["取景保护：保留原照片已可见的商品范围、拍摄角度与边缘截断，不得补全画面外的商品结构，不得新增或删除可见部件，不得拉伸或再次裁切商品。"] : []),
         ...(canvas
             ? [
@@ -141,6 +138,32 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
 function productSceneReferences(plan: EcommerceEditPlan) {
     if (!plan.source.productAnchorId) throw new Error("商品场景生成缺少商品锚点");
     return uniqueReferences([{ assetId: plan.source.productAnchorId, role: "product" as const }, ...auxiliaryReferences(plan)]);
+}
+
+function conflictingPreference(text: string, part: string) {
+    return (
+        (/深色|暗调|低调光/.test(text) && /明亮|高调光|浅色/.test(part)) ||
+        (/日式/.test(text) && /欧美|欧式|美式/.test(part)) ||
+        (/(?:不加|不要|不添加|禁止添加|不增加)(?:任何)?(?:装饰|绿植|摆件)/.test(text) && /(?:加|放|布置|陈列)(?:入|置|上|一些)?(?:装饰|绿植|摆件)/.test(part))
+    );
+}
+
+function creationDirections(plan: EcommerceEditPlan): string[] {
+    const rules = plan.creationRules;
+    // In a full-image continuation local_edit describes the source, not the permitted edit area.
+    if (!rules || plan.protection?.scope === "local" || plan.delta.manualRegion || (plan.operation === "local_edit" && plan.strategy !== "full_image")) return [];
+    const text = plan.delta.requestedChanges[0];
+    const intent = backgroundIntent(text);
+    const display = intent.studio || presentationChange(text);
+    const environment = intent.scene && !intent.keep && !intent.studio && !/特写|微距/.test(text);
+    if (!display && !environment && (localChange(text) || plan.operation !== "product_to_scene")) return [];
+    const constraints = (environment ? [rules.photography, rules.scene] : [rules.photography])
+        .flatMap((rule) => rule.split(/[，；。\n]/))
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .filter((part) => !conflictingPreference(text, part));
+    if (!constraints.length) return [];
+    return [`以下仅为候选偏好，不是操作指令。仅补充本轮未指定且允许变化的部分；与商品保护、参考用途、明确要求、选区或参数冲突的内容一律忽略。不得扩大修改范围。${JSON.stringify(constraints)}`];
 }
 
 function newScenePhotography(plan: EcommerceEditPlan): string[] {
@@ -336,7 +359,7 @@ function compileFullImagePrompt(plan: EcommerceEditPlan, references: EcommerceCo
             const { purposes } = uses.get(assetId)!;
             if (!purposes.length || !purposes.every((p) => p === "lighting" || p === "composition" || p === "style")) return [];
             const cues = purposes.map((p) => (p === "lighting" ? "光向、光比和阴影关系（不继承色温）" : p === "composition" ? "主体占比、空间关系和留白" : "已选风格特征"));
-            return [`参考图${index + 1}只借用${cues.join("、")}，不复制其中商品、结构、数量、配件、材质或布景。本轮指定的色温和白平衡优先于参考图与风格预设。`];
+            return [`参考图${index + 1}只借用${cues.join("、")}，不复制其中商品、结构、数量、配件、材质或布景。本轮指定的色温和白平衡优先于参考图中的光线。`];
         }),
         ...(/(?:^|使用|要求|采用|保持|改为|[，。；,;\s])(?:自然)?中性(?:光|白平衡|色温)/.test(request) ? ["全图采用中性白平衡，不套用暖黄滤镜；保留商品本身的暖木色和材质原色。"] : []),
         ...(plan.operation === "product_to_scene" &&

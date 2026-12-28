@@ -191,9 +191,9 @@ export const adminHelpArticles: AdminHelpArticle[] = [
     {
         id: "models",
         category: "上游配置",
-        title: "模型渠道、逻辑模型与 Agent Skills",
-        summary: "把真实上游模型封装成稳定逻辑能力，并为 Agent 配置可执行的专业 Skill。",
-        keywords: ["模型渠道", "上游", "API Key", "Base URL", "协议中心", "自定义协议", "逻辑模型", "默认模型", "工作台验证", "Agent Skills", "Skill"],
+        title: "模型渠道、逻辑模型与电商创作规则",
+        summary: "把真实上游模型封装成稳定逻辑能力，分别设置摄影、场景和提示词优化要求。",
+        keywords: ["模型渠道", "上游", "API Key", "Base URL", "协议中心", "自定义协议", "逻辑模型", "默认模型", "工作台验证", "电商创作规则", "提示词优化"],
         purpose: "让普通用户只选择稳定的产品能力，服务端负责上游渠道、模型别名、优先级和失败切换，避免密钥与供应商细节暴露到浏览器。",
         steps: [
             {
@@ -212,9 +212,9 @@ export const adminHelpArticles: AdminHelpArticle[] = [
                 checks: ["默认文本模型可稳定返回", "图片、视频和音频默认值指向对应能力", "停用渠道不会继续被选中"],
             },
             {
-                title: "配置 Agent Skills",
-                description: "为专业能力设置名称、分类、触发词、能力约束和执行规则，保持 Skill 与真实可用模型相匹配。",
-                checks: ["触发描述清晰且不互相冲突", "Skill 不包含用户不可用的能力", "启停后用户端选择状态正确"],
+                title: "配置电商创作规则",
+                description: "在模型渠道的电商流程中分别维护商业摄影、场景创作和提示词优化要求。",
+                checks: ["单独保存规则后刷新核对", "局部修改不扩大范围", "仅点击优化时使用优化要求"],
             },
         ],
         checks: ["文本、图片、视频和音频按启用范围在用户工作台逐项真实调用", "默认逻辑模型、绑定渠道和计费规则一致", "Agent 的内部文本任务显式携带逻辑模型 ID"],
@@ -225,7 +225,6 @@ export const adminHelpArticles: AdminHelpArticle[] = [
         ],
         links: [
             { label: "模型渠道", description: "配置渠道、模型和默认能力", section: "channels" },
-            { label: "Agent Skills", description: "管理专业能力与触发规则", section: "skills" },
             { label: "积分规则", description: "核对逻辑模型计费", section: "points" },
             { label: "调用记录", description: "验证实际路由和错误", section: "logs" },
         ],

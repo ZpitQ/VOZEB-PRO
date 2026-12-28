@@ -215,7 +215,10 @@ export function resolveSourcesFromEcommerceReferenceDecision(
 }
 
 export function ecommerceProductAnchorIdFromRun(run: Pick<AgentRun, "ecommerceSnapshot">): string | undefined {
-    return normalizedId(run.ecommerceSnapshot?.plan?.source.productAnchorId);
+    const snapshot = run.ecommerceSnapshot;
+    const plan = snapshot?.plan;
+    if (plan?.operation === "scene_edit" && plan.protection?.scope === "local") return normalizedId(snapshot?.continuity?.parentProductAnchorId);
+    return normalizedId(plan?.source.productAnchorId);
 }
 
 function uniqueReadyImages(assets: CreativeAsset[]) {

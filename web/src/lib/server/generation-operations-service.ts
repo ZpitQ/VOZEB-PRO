@@ -212,24 +212,6 @@ function agentPlannerAudit(value: unknown): AdminGenerationTask["plannerAudit"] 
     const schemaVersion = Number(source.schemaVersion);
     if (!mode || !Number.isSafeInteger(schemaVersion) || schemaVersion <= 0) return undefined;
     const protocol = source.protocol === "responses" || source.protocol === "chat" || source.protocol === "gemini" || source.protocol === "custom" ? source.protocol : undefined;
-    const skills = Array.isArray(source.skills)
-        ? source.skills.flatMap((value) => {
-              const skill = object(value);
-              const id = text(skill.id);
-              const name = text(skill.name);
-              return id && name
-                  ? [
-                        {
-                            id,
-                            name,
-                            ...(text(skill.sourceVersion) ? { sourceVersion: text(skill.sourceVersion) } : {}),
-                            ...(text(skill.sourceCommit) ? { sourceCommit: text(skill.sourceCommit) } : {}),
-                            ...(text(skill.sourceContentHash) ? { sourceContentHash: text(skill.sourceContentHash) } : {}),
-                        },
-                    ]
-                  : [];
-          })
-        : [];
     return {
         schemaVersion,
         mode,
@@ -239,7 +221,6 @@ function agentPlannerAudit(value: unknown): AdminGenerationTask["plannerAudit"] 
         ...(protocol ? { protocol } : {}),
         ...(Number.isFinite(Number(source.elapsedMs)) && Number(source.elapsedMs) >= 0 ? { elapsedMs: Number(source.elapsedMs) } : {}),
         ...(Number.isFinite(Number(source.pointsCost)) && Number(source.pointsCost) >= 0 ? { pointsCost: Number(source.pointsCost) } : {}),
-        skills,
     };
 }
 

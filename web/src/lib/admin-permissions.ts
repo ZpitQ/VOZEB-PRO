@@ -14,7 +14,7 @@ export const ADMIN_PERMISSION_DEFINITIONS = [
     { key: "administrators.manage", group: "users", label: "管理员治理", description: "创建管理员并分配职责权限。" },
     { key: "generation.read", group: "generation", label: "生成记录", description: "查看生成任务、日志和媒体资产。" },
     { key: "generation.manage", group: "generation", label: "生成运维", description: "处理生成失败、人工确认和记录清理。" },
-    { key: "upstream.manage", group: "generation", label: "上游配置", description: "管理模型渠道、路由、Skills 和生成参数。" },
+    { key: "upstream.manage", group: "generation", label: "上游配置", description: "管理模型渠道、路由 和生成参数。" },
     { key: "commerce.manage", group: "billing", label: "商品营销", description: "管理套餐商品、促销、优惠券和邀请奖励。" },
     { key: "billing.read", group: "billing", label: "财务查看", description: "查看订单、流水、支付和对账摘要。" },
     { key: "billing.manage", group: "billing", label: "财务管理", description: "处理收款、退款、积分、支付配置和对账。" },
@@ -36,7 +36,7 @@ export const ADMIN_PERMISSION_PRESETS = [
     { key: "support", label: "客服与用户运营", description: "用户账号与生成任务排障。", permissions: ["users.read", "users.manage", "generation.read", "generation.manage"] },
     { key: "content", label: "内容审核", description: "作品、举报申诉、公告与提示词。", permissions: ["users.read", "content.manage"] },
     { key: "commerce", label: "商品与营销运营", description: "经营数据、商品、促销、优惠券和邀请。", permissions: ["analytics.read", "users.read", "commerce.manage"] },
-    { key: "upstream", label: "上游运维", description: "模型渠道、Skills 与生成运行状态。", permissions: ["generation.read", "generation.manage", "upstream.manage"] },
+    { key: "upstream", label: "上游运维", description: "模型渠道 与生成运行状态。", permissions: ["generation.read", "generation.manage", "upstream.manage"] },
     { key: "system", label: "系统运维", description: "系统设置、存储、备份和审计。", permissions: ["system.manage", "audit.read"] },
     { key: "audit", label: "只读审计", description: "只查看经营、用户、生成、财务和审计记录。", permissions: ["analytics.read", "users.read", "generation.read", "billing.read", "audit.read"] },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; description: string; permissions: readonly AdminPermission[] }>;
