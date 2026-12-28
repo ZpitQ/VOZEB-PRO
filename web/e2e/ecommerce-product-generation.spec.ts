@@ -326,7 +326,9 @@ test("creation-rules:先框选墙面再优化，保留选区且仍需明确确�
     await page.getByRole("button", { name: "预选修改位置" }).click();
     const image = page.getByRole("img", { name: "选择修改位置的原图" });
     await expect(image).toBeVisible();
-    await expect.poll(() => image.evaluate((el) => Math.round(el.getBoundingClientRect().width) === (el as HTMLImageElement).offsetWidth)).toBe(true);
+    // The panel ignores pointer input until the original loads. Hover waits for stable geometry.
+    await image.evaluate((el: HTMLImageElement) => el.decode());
+    await image.hover();
     const box = await image.boundingBox();
     assert(box);
     await page.mouse.move(box.x + box.width * 0.29, box.y + box.height * 0.23);
@@ -334,6 +336,7 @@ test("creation-rules:先框选墙面再优化，保留选区且仍需明确确�
     await page.mouse.move(box.x + box.width * 0.59, box.y + box.height * 0.69);
     await page.mouse.up();
     const region = page.getByTestId("creative-scene-selection-region");
+    await expect(region).toBeVisible();
     const style = await region.getAttribute("style");
     expect(style).toContain("width");
     await page.getByRole("button", { name: "保存选区" }).click();
