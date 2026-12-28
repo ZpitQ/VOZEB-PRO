@@ -2121,6 +2121,9 @@ test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page 
     const file = uploadFixture(cases[0].fixturePath, "chair.webp", cases[0].fixtureSha256);
     await page.locator('input[type="file"][multiple]').setInputFiles([file, { ...file, name: "second.webp" }]);
     const reopen = page.getByRole("button", { name: "常用与房间", exact: true });
+    await expect(page.getByRole("button", { name: "移除second.webp", exact: true })).toBeVisible();
+    // Establish a clickable target after upload layout changes, before testing the tooltip.
+    await reopen.hover();
     await page.getByRole("button", { name: "继续添加参考图片", exact: true }).hover();
     await expect(page.getByRole("tooltip", { name: "继续添加参考图片" })).toBeVisible();
     await expect
