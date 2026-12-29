@@ -58,6 +58,10 @@ describe("prompt optimization service", () => {
         expect(messages[0].content).toContain("OPT_TAG");
         expect(messages[0].content).not.toMatch(/PHOTO_TAG|SCENE_TAG/);
     });
+    it("does not turn product scale into an image resolution lock during optimization", async () => {
+        vi.mocked(requestStructuredText).mockResolvedValue({ arguments: JSON.stringify({ optimizedPrompt: "将柜子融入场景，保持原图尺寸不变。" }), headers: new Headers(), protocol: "chat", elapsedMs: 10 });
+        await expect(optimizeCreativePrompt({ origin: "http://localhost", cookie: "", userId: "user", requestId: "request", prompt: "将柜子融入场景，保持柜子的原有尺寸不变", mode: "image" })).rejects.toThrow("有效提示词");
+    });
     it("rejects editing instructions returned instead of a public draft", async () => {
         vi.mocked(requestStructuredText).mockResolvedValue({ arguments: JSON.stringify({ optimizedPrompt: "请将提示词整理得简洁、清晰，保留原文中的主体。" }), headers: new Headers(), protocol: "chat", elapsedMs: 10 });
         await expect(optimizeCreativePrompt({ origin: "http://localhost", cookie: "", userId: "user", requestId: "request", prompt: "简洁一点", mode: "image" })).rejects.toThrow("有效提示词");

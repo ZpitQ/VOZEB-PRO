@@ -1,3 +1,4 @@
+import { extractImageSizeFromPrompt, originalCanvasIntent } from "@/lib/image-size";
 import type { OptimizationContext } from "@/lib/prompt-optimization-context";
 import { backgroundIntent, localChange, presentationChange } from "@/lib/ecommerce-rules";
 import { getAuthSettings, refundUserPoints } from "@/lib/auth/store";
@@ -78,12 +79,13 @@ function imageStrategy(text: string, context?: OptimizationContext) {
     else if (tool || intent.studio || presentationChange(text) || /商品|主图|产品/.test(text)) strategy = "商品展示：仅补充展示重点和相容的摄影用语，保留原有视角或指定的机位变化。";
     return [
         strategy,
-        "你没有看到图片。不得声称已观察、猜测品牌、材质、尺寸或功能。原样保留@图片编号、用途、数字和指定文案；引用数量不是出图数量。以下为本轮辅助信息，引用按图片1起依次排列，未指定不推断，原文优先。",
+        "商品尺寸和相对尺度不等于图片像素。保留原约束对象，不得把商品大小改写成输出分辨率、画布比例或原图尺寸要求。你没有看到图片。不得声称已观察、猜测品牌、材质、尺寸或功能。原样保留@图片编号、用途、数字和指定文案；引用数量不是出图数量。以下为本轮辅助信息，引用按图片1起依次排列，未指定不推断，原文优先。",
         context ? JSON.stringify(context) : "",
     ].join("\n");
 }
 
 function preservesConstraints(source: string, result: string) {
+    if (originalCanvasIntent(source) !== originalCanvasIntent(result) || extractImageSizeFromPrompt(source) !== extractImageSizeFromPrompt(result)) return false;
     if (!source.includes("提示词") && /(?:将|把|原始|用户的?)提示词|提示词(?:整理|优化|改写)|保留原文中的/.test(result)) return false;
     const references = (text: string) => new Set(text.match(/@图片\d+/gu));
     const before = references(source),

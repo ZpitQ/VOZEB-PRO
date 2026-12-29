@@ -24,14 +24,18 @@ export function normalizeQuality(quality: string) {
     return QUALITY_BASE[normalized] ? normalized : undefined;
 }
 
+function targetImagePixels(width: number, height: number, quality: string | undefined) {
+    const base = quality ? QUALITY_BASE[quality] : undefined;
+    return base ? base * base : DEFAULT_IMAGE_SHORT_SIDE * DEFAULT_IMAGE_SHORT_SIDE * (Math.max(width, height) / Math.min(width, height));
+}
+
 export function resolveEcommerceCanvasRequestSize(canvas: EcommerceCanvasConstraint | undefined, quality: string | undefined, configuredSize: string, model?: string): string | undefined {
     if (!canvas) return resolveRequestSize(quality, configuredSize, model);
     validateEcommerceDimensions(canvas.size);
     if (canvas.mode === "exact") return ecommerceCanvasSize(canvas);
     const ratio = ecommerceCanvasSize(canvas);
     const { width, height } = parseImageRatio(ratio);
-    const basePixels = quality ? QUALITY_BASE[quality] : undefined;
-    const targetPixels = basePixels ? basePixels * basePixels : DEFAULT_IMAGE_SHORT_SIDE * DEFAULT_IMAGE_SHORT_SIDE * (Math.max(width, height) / Math.min(width, height));
+    const targetPixels = targetImagePixels(width, height, quality);
     if (usesGptImageGrid(model)) return gridSize(width, height, targetPixels);
     const scale = Math.sqrt(targetPixels / (width * height));
     const pixels = { width: Math.round(width * scale), height: Math.round(height * scale) };
@@ -61,7 +65,7 @@ function legalGridSize(width: number, height: number) {
 }
 
 // An exact reduced ratio requires a common multiplier divisible by the grid step.
-function gridSize(width: number, height: number, target: number) {
+function findGridSize(width: number, height: number, target: number) {
     let best = "";
     let distance = Infinity;
     for (let k = IMAGE_SIZE_STEP; k * Math.max(width, height) <= GPT_MAX_EDGE; k += IMAGE_SIZE_STEP) {
@@ -85,8 +89,25 @@ function gridSize(width: number, height: number, target: number) {
             }
         }
     }
+    return best;
+}
+
+function gridSize(width: number, height: number, target: number) {
+    const best = findGridSize(width, height, target);
     if (!best) throw new GenerationSubmissionSafeFailure("当前模型无法按原比例输出这张图，请调整画布比例后再生成。");
     return best;
+}
+
+// Adapt only an inherited aspect before the plan, prompt and provider request are frozen.
+export function fitAutoCanvasToModel(canvas: EcommerceCanvasConstraint, quality: string | undefined, model: string): EcommerceCanvasConstraint {
+    if (canvas.source !== "baseline" || canvas.mode !== "ratio" || !usesGptImageGrid(model)) return canvas;
+    const ratio = ecommerceCanvasSize(canvas);
+    const { width, height } = parseImageRatio(ratio);
+    if (Math.max(width, height) > 3 * Math.min(width, height)) return canvas;
+    const normalized = normalizeQuality(quality || "");
+    if (findGridSize(width, height, targetImagePixels(width, height, normalized))) return canvas;
+    const size = parseImageDimensions(resolveSize(normalized, ratio, model))!;
+    return { ...canvas, size };
 }
 
 export function resolveRequestSize(quality: string | undefined, size: string, model?: string) {

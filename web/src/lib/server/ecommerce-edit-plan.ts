@@ -1,3 +1,4 @@
+import { closestImageAspectRatio } from "@/lib/image-size";
 import { ECOMMERCE_REFERENCE_PURPOSES } from "@/lib/creative-runtime-contract";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { resolveAgentTaskCount } from "./agent-run-validation";
@@ -150,7 +151,17 @@ export function resolveEcommerceCanvasConstraint(input: EcommerceCanvasInput): E
     if (input.userRequest) return constraint(input.userRequest.mode, input.userRequest.size, "user_text", true);
     if (input.explicitSize) return constraint("exact", input.explicitSize, "explicit_size", true);
     if (input.explicitRatio) return constraint("ratio", input.explicitRatio, "explicit_size", true);
-    if (input.baselineSize) return constraint(input.operation === "product_to_scene" || input.strategy === "full_image" ? "ratio" : "exact", input.baselineSize, "baseline", input.operation === "product_to_scene");
+    if (input.baselineSize) {
+        const ratio = input.operation === "product_to_scene" || input.strategy === "full_image";
+        const { width, height } = input.baselineSize;
+        if (ratio) {
+            // A reference exported with a fractional short edge may be one pixel off a standard aspect.
+            const [w, h] = closestImageAspectRatio(width, height).split(":").map(Number);
+            const error = Math.abs(width * h - height * w);
+            if (error > 0 && error < Math.max(w, h)) return constraint("ratio", { width: w, height: h }, "baseline", input.operation === "product_to_scene");
+        }
+        return constraint(ratio ? "ratio" : "exact", input.baselineSize, "baseline", input.operation === "product_to_scene");
+    }
     if (input.planningSize) return constraint("ratio", input.planningSize, "planning", true);
     if (input.defaultSize) return constraint("ratio", input.defaultSize, "default", true);
     return null;

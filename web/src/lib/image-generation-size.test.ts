@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { assertFixedImageSize, resolveEcommerceCanvasRequestSize, resolveRequestSize, resolveResultSize } from "./image-generation-size";
+import { fitAutoCanvasToModel, assertFixedImageSize, resolveEcommerceCanvasRequestSize, resolveRequestSize, resolveResultSize } from "./image-generation-size";
 
 const model = "gpt-image-2.6-sunburst";
 const canvas = { mode: "ratio", size: { width: 1900, height: 1600 }, source: "baseline", allowReframe: false } as const;
@@ -46,4 +46,14 @@ it("rejects an unaligned fixed mask canvas", () => {
 
 it("keeps large coprime product references within the existing canvas rounding tolerance", () => {
     expect(resolveEcommerceCanvasRequestSize({ ...canvas, size: { width: 7997, height: 5334 } }, "high", "auto", model)).toBe("2496x1664");
+});
+
+it("chooses a legal grid before freezing an otherwise impossible AUTO ratio", () => {
+    const source = { ...canvas, size: { width: 1901, height: 1600 } };
+    const fitted = fitAutoCanvasToModel(source, "high", model);
+    expect(fitted.size).toEqual({ width: 3136, height: 2640 });
+    expect(resolveEcommerceCanvasRequestSize(fitted, "high", "auto", model)).toBe("3136x2640");
+    expect(fitAutoCanvasToModel(source, "high", "gemini-nano-banana-3")).toEqual(source);
+    expect(fitAutoCanvasToModel({ ...source, source: "user_text" }, "high", model).size).toEqual(source.size);
+    expect(fitAutoCanvasToModel(canvas, "high", model)).toEqual(canvas);
 });

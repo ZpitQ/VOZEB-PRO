@@ -107,7 +107,7 @@ export function compileEcommerceImageRequest(plan: EcommerceEditPlan, profile: E
         ...(canvas
             ? [
                   plan.strategy === "full_image"
-                      ? `画布硬约束：${ecommerceCanvasSize(canvas)}（${canvas.mode === "exact" ? "固定尺寸" : "宽高比"}）；尺寸以此约束为准，按本轮要求调整视角与内容。`
+                      ? `画布硬约束：${ecommerceCanvasSize(canvas)}（${canvas.mode === "exact" ? "固定尺寸" : "宽高比"}）；此约束只控制输出画布，不改变商品尺度。按本轮要求调整视角与内容；商品融入场景时保持商品长宽比例，以场景中的参照物和透视确定合理大小，不拉伸填满画面。`
                       : `画布硬约束：${ecommerceCanvasSize(canvas)}（${canvas.mode === "exact" ? "固定尺寸" : "宽高比"}）；${canvas.allowReframe ? "只按此尺寸或比例执行" : "保持原机位和构图，不得裁切、补边或改变画幅"}。尺寸以此约束为准。`,
               ]
             : []),

@@ -1,7 +1,7 @@
 import sharp from "sharp";
 
 import { CREATIVE_UPLOAD_MAX_BYTES } from "@/lib/creative-upload";
-import { extractImageSizeFromPrompt, normalizeImageSizeValue, parseImageDimensions } from "@/lib/image-size";
+import { extractImageSizeFromPrompt, normalizeImageSizeValue, originalCanvasIntent, parseImageDimensions } from "@/lib/image-size";
 import { parseImageRatio } from "@/lib/image-generation-size";
 import { ecommerceProgressLabels, type CreativeAsset, type CreativeGenerationPreferences, type CreativeSurface } from "@/lib/creative-runtime-contract";
 import { fetchInternalApi } from "@/lib/server/internal-origin";
@@ -125,15 +125,16 @@ export function ecommerceCanvasInputFromRequest(prompt: string, configuredSize?:
     const requested = extractImageSizeFromPrompt(prompt);
     const exact = parseImageDimensions(requested);
     const ratio = !exact && canvasRatioSize(requested);
+    const original = originalCanvasIntent(prompt);
     const userRequest: EcommerceCanvasInput["userRequest"] = exact
         ? { mode: "exact", size: exact }
         : ratio
           ? { mode: "ratio", size: ratio }
-          : /(?:保持|保留|维持|沿用|使用|不改变|不变更).{0,8}(?:原(?:图|始)?(?:的)?尺寸|原(?:图|始)?(?:的)?分辨率)|(?:尺寸|分辨率).{0,4}(?:保持不变|不变)|(?:preserve|keep|retain|maintain)\s+(?:the\s+)?original\s+(?:size|dimensions|resolution)|same\s+(?:size|dimensions|resolution)/i.test(
-                  prompt,
-              )
+          : original === "preserve"
             ? { mode: "preserve" }
-            : undefined;
+            : original === "ratio" && baselineSize
+              ? { mode: "ratio", size: baselineSize }
+              : undefined;
     const configured = normalizeImageSizeValue(configuredSize);
     const explicitSize = parseImageDimensions(configured);
     const explicitRatio = !explicitSize && canvasRatioSize(configured);
