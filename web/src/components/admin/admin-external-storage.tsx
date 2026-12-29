@@ -3,7 +3,7 @@
 import { App, Button, Checkbox, Form, Image, Input, Modal, Popconfirm, Select, Switch, Table, Tag, Tooltip } from "antd";
 import type { TableColumnsType } from "antd";
 import { Cloud, DatabaseBackup, Download, Eraser, Eye, File, FileAudio, Film, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AdminMediaTypeTabs } from "@/components/admin/admin-media-type-tabs";
 import { Panel, PanelHeader } from "@/components/admin/admin-panel";
@@ -11,7 +11,16 @@ import { AdminAccountId, AdminUserSearchSelect } from "@/components/admin/admin-
 import { imagePreviewUrl } from "@/lib/media-image-url";
 import { managedMediaTypeLabel, mediaSourceGroupOptions, mediaSourceLabel } from "@/lib/media-management-contract";
 import type { ExternalStorageFile, ExternalStorageFilesPayload, ObjectStorageMigrationResult, ObjectStorageSettings, ObjectStorageSettingsUpdate } from "@/lib/object-storage-contract";
-import { cleanupExternalStoragePreviews, deleteExternalStorageFiles, getExternalStorageFiles, getObjectStorageSettings, migrateLocalMedia, saveObjectStorageSettings, testObjectStorageSettings } from "@/services/api/object-storage";
+import {
+    cleanupExternalStoragePreviews,
+    deleteExternalStorageFiles,
+    getExternalStorageFiles,
+    getExternalStorageReferences,
+    getObjectStorageSettings,
+    migrateLocalMedia,
+    saveObjectStorageSettings,
+    testObjectStorageSettings,
+} from "@/services/api/object-storage";
 
 const PAGE_SIZE = 30;
 
@@ -22,7 +31,8 @@ export function AdminExternalStorage() {
     const [settings, setSettings] = useState<ObjectStorageSettings>();
     const [files, setFiles] = useState<ExternalStorageFilesPayload>();
     const [loadingSettings, setLoadingSettings] = useState(true);
-    const [loadingFiles, setLoadingFiles] = useState(false);
+    const [loadingText, setLoadingText] = useState("");
+    const loadingFiles = Boolean(loadingText);
     const [saving, setSaving] = useState(false);
     const [testing, setTesting] = useState(false);
     const [syncing, setSyncing] = useState(false);
@@ -39,19 +49,68 @@ export function AdminExternalStorage() {
     const [cursor, setCursor] = useState("");
     const [cursorHistory, setCursorHistory] = useState<string[]>([]);
 
+    const listRequest = useRef(0);
+    const [references, setReferences] = useState(new Map<string, number | string>());
     const loadFiles = useCallback(
-        async (targetCursor: string, targetPrefix: string, targetType: string, targetSource: string, targetOwnerUserId: string) => {
-            setLoadingFiles(true);
+        async (targetCursor: string, history: string[], label = "正在加载文件…") => {
+            const request = ++listRequest.current;
+            setLoadingText(label);
+            setReferences(new Map());
+            setPreview(undefined);
             try {
-                setFiles(await getExternalStorageFiles({ prefix: targetPrefix, cursor: targetCursor, limit: PAGE_SIZE, type: targetType, source: targetSource, ownerUserId: targetOwnerUserId }));
+                const data = await getExternalStorageFiles({ prefix, cursor: targetCursor, limit: PAGE_SIZE, type, source, ownerUserId });
+                if (request !== listRequest.current) return;
+                setFiles(data);
+                setCursor(targetCursor);
+                setCursorHistory(history);
                 setSelectedKeys([]);
             } catch (error) {
-                message.error(error instanceof Error ? error.message : "外部存储文件加载失败");
+                if (request === listRequest.current) message.error(error instanceof Error ? error.message : "外部存储文件加载失败");
             } finally {
-                setLoadingFiles(false);
+                if (request === listRequest.current) setLoadingText("");
             }
         },
-        [message],
+        [message, prefix, type, source, ownerUserId],
+    );
+
+    const renderReferences = useCallback(
+        (file: ExternalStorageFile) => {
+            if (!file.storageKey) return null;
+            const state = references.get(file.key);
+            const loading = state === "查询中…";
+            const query = async () => {
+                const request = listRequest.current;
+                const update = (value: number | string) => {
+                    if (request === listRequest.current) setReferences((current) => new Map(current).set(file.key, value));
+                };
+                update("查询中…");
+                try {
+                    const { referenceCount } = await getExternalStorageReferences(file.key);
+                    update(referenceCount);
+                } catch (error) {
+                    update(error instanceof Error ? error.message : "引用查询失败");
+                }
+            };
+            return (
+                <span className="flex flex-wrap items-center gap-1 text-xs" aria-live="polite">
+                    {typeof state === "number" ? <span>{state === 0 ? "当前未发现引用" : `引用 ${state} 次`}</span> : state}
+                    {!loading && (
+                        <Button
+                            type="link"
+                            size="small"
+                            disabled={loadingFiles}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                void query();
+                            }}
+                        >
+                            {state === undefined ? "查看引用" : typeof state === "number" ? "重新查询" : "重试"}
+                        </Button>
+                    )}
+                </span>
+            );
+        },
+        [references, loadingFiles],
     );
 
     useEffect(() => {
@@ -80,9 +139,17 @@ export function AdminExternalStorage() {
     }, [form, message]);
 
     useEffect(() => {
-        if (settings?.bucket) void loadFiles(cursor, prefix, type, source, ownerUserId);
-        else setFiles(undefined);
-    }, [cursor, loadFiles, ownerUserId, prefix, settings?.bucket, settings?.updatedAt, source, type]);
+        setFiles(undefined);
+        setSelectedKeys([]);
+        setCursor("");
+        setCursorHistory([]);
+        setPreview(undefined);
+        if (settings?.bucket) void loadFiles("", []);
+        else {
+            listRequest.current++;
+            setLoadingText("");
+        }
+    }, [loadFiles, settings?.bucket, settings?.updatedAt]);
 
     const save = async (values: ObjectStorageSettingsUpdate) => {
         setSaving(true);
@@ -92,8 +159,6 @@ export function AdminExternalStorage() {
             if (form.getFieldValue("cdnBaseUrl") === values.cdnBaseUrl) form.setFieldValue("cdnBaseUrl", next.cdnBaseUrl);
             form.setFieldsValue({ accessKeyId: "", secretAccessKey: "" });
             message.success("外部存储配置已保存");
-            setCursor("");
-            setCursorHistory([]);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "外部存储配置保存失败");
         } finally {
@@ -114,6 +179,7 @@ export function AdminExternalStorage() {
     };
 
     const migrate = async () => {
+        const page = listRequest.current;
         setSyncing(true);
         const total: ObjectStorageMigrationResult = { migrated: 0, skipped: 0, failed: 0, remaining: 0, errors: [] };
         try {
@@ -129,12 +195,7 @@ export function AdminExternalStorage() {
             }
             if (total.failed) message.warning(`已迁移 ${total.migrated} 个文件，${total.failed} 个失败并保留在本地`);
             else message.success(`已迁移 ${total.migrated} 个本地文件`);
-            if (cursor) {
-                setCursor("");
-                setCursorHistory([]);
-            } else {
-                await loadFiles("", prefix, type, source, ownerUserId);
-            }
+            if (page === listRequest.current) await loadFiles("", []);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "本地媒体迁移失败");
         } finally {
@@ -144,28 +205,30 @@ export function AdminExternalStorage() {
 
     const remove = useCallback(
         async (keys: string[]) => {
+            const page = listRequest.current;
             setDeleting(true);
             try {
                 const result = await deleteExternalStorageFiles(keys);
-                if (result.blocked.length) message.warning(`${result.blocked.length} 个对象仍被业务记录引用，已保留`);
+                if (result.blocked.length) message.warning(`已删除 ${result.deleted} 个对象，${result.blocked.length} 个对象仍被业务记录引用，已保留`);
                 else message.success(`已删除 ${result.deleted} 个对象`);
-                await loadFiles(cursor, prefix, type, source, ownerUserId);
+                if (page === listRequest.current) await loadFiles(cursor, cursorHistory);
             } catch (error) {
                 message.error(error instanceof Error ? error.message : "外部存储对象删除失败");
             } finally {
                 setDeleting(false);
             }
         },
-        [cursor, loadFiles, message, ownerUserId, prefix, source, type],
+        [cursor, cursorHistory, loadFiles, message],
     );
 
     const cleanupPreviews = async () => {
+        const page = listRequest.current;
         setCleaningPreviews(true);
         try {
             const result = await cleanupExternalStoragePreviews();
             if (result.deleted) message.success(`已清理 ${result.deleted} 个异常预览，释放 ${formatBytes(result.reclaimedBytes)}`);
             else message.success("未发现异常预览文件");
-            await loadFiles(cursor, prefix, type, source, ownerUserId);
+            if (page === listRequest.current) await loadFiles(cursor, cursorHistory);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "异常预览文件清理失败");
         } finally {
@@ -198,7 +261,7 @@ export function AdminExternalStorage() {
                 render: (_, file) => (
                     <div className="space-y-1 text-xs">
                         <Tag color={file.storageKey ? "green" : "default"}>{file.storageKey ? "业务媒体" : file.variant ? "预览变体" : "独立对象"}</Tag>
-                        {file.referenceCount ? <div className="text-zinc-500">引用 {file.referenceCount}</div> : null}
+                        {renderReferences(file)}
                     </div>
                 ),
             },
@@ -224,23 +287,21 @@ export function AdminExternalStorage() {
                     <div className="flex justify-end gap-1">
                         <Button type="text" shape="circle" aria-label="预览对象" icon={<Eye className="size-4" />} onClick={() => setPreview(file)} />
                         <Button type="text" shape="circle" aria-label="下载对象" icon={<Download className="size-4" />} href={file.downloadUrl} target="_blank" />
-                        <Popconfirm title="删除这个外部存储对象？" description="仍被业务记录引用时会自动保留。" okText="删除" cancelText="取消" onConfirm={() => void remove([file.key])}>
-                            <Button danger type="text" shape="circle" aria-label="删除对象" icon={<Trash2 className="size-4" />} />
+                        <Popconfirm title="删除这个外部存储对象？" description="删除前将重新检查引用，已被引用的文件会保留。" okText="删除" cancelText="取消" onConfirm={() => void remove([file.key])}>
+                            <Button danger type="text" shape="circle" disabled={deleting || loadingFiles} aria-label="删除对象" icon={<Trash2 className="size-4" />} />
                         </Popconfirm>
                     </div>
                 ),
             },
         ],
-        [remove],
+        [remove, renderReferences, deleting, loadingFiles],
     );
 
     const applyPrefixFilter = (value: string) => {
         const next = value.trim();
-        const unchanged = next === prefix && !cursor;
+        const unchanged = next === prefix;
         setPrefix(next);
-        setCursor("");
-        setCursorHistory([]);
-        if (unchanged) void loadFiles("", next, type, source, ownerUserId);
+        if (unchanged) void loadFiles("", []);
     };
 
     return (
@@ -335,14 +396,14 @@ export function AdminExternalStorage() {
                                     icon={<RefreshCw className="size-4" />}
                                     loading={loadingFiles}
                                     disabled={!settings?.bucket}
-                                    onClick={() => void loadFiles(cursor, prefix, type, source, ownerUserId)}
+                                    onClick={() => void loadFiles(cursor, cursorHistory)}
                                 >
                                     <span className="hidden sm:inline">刷新</span>
                                 </Button>
                             </Tooltip>
-                            <Popconfirm title={`删除选中的 ${selectedKeys.length} 个对象？`} description="仍被业务记录引用的对象会自动保留。" okText="批量删除" cancelText="取消" onConfirm={() => void remove(selectedKeys)}>
+                            <Popconfirm title={`删除选中的 ${selectedKeys.length} 个对象？`} description="删除前将重新检查引用，已被引用的文件会保留。" okText="批量删除" cancelText="取消" onConfirm={() => void remove(selectedKeys)}>
                                 <Tooltip title="批量删除">
-                                    <Button danger aria-label="批量删除外部存储文件" className="!w-8 !px-0 sm:!w-auto sm:!px-3" icon={<Trash2 className="size-4" />} disabled={!selectedKeys.length} loading={deleting}>
+                                    <Button danger aria-label="批量删除外部存储文件" className="!w-8 !px-0 sm:!w-auto sm:!px-3" icon={<Trash2 className="size-4" />} disabled={!selectedKeys.length || loadingFiles} loading={deleting}>
                                         <span className="hidden sm:inline">批量删除</span>
                                     </Button>
                                 </Tooltip>
@@ -377,8 +438,6 @@ export function AdminExternalStorage() {
                             value={type}
                             disabled={!settings?.bucket}
                             onChange={(value) => {
-                                setCursor("");
-                                setCursorHistory([]);
                                 setType(value);
                             }}
                         />
@@ -405,8 +464,6 @@ export function AdminExternalStorage() {
                                     disabled={!settings?.bucket}
                                     options={mediaSourceGroupOptions.map((option) => ({ ...option }))}
                                     onChange={(value) => {
-                                        setCursor("");
-                                        setCursorHistory([]);
                                         setSource(value);
                                     }}
                                 />
@@ -416,8 +473,6 @@ export function AdminExternalStorage() {
                                     value={ownerUserId || undefined}
                                     placeholder="按用户或 ID 筛选"
                                     onChange={(value) => {
-                                        setCursor("");
-                                        setCursorHistory([]);
                                         setOwnerUserId(value || "");
                                     }}
                                 />
@@ -455,7 +510,7 @@ export function AdminExternalStorage() {
                                 <div className="min-w-0 flex-1">
                                     <div className="truncate text-sm font-medium">{file.originalName || file.name}</div>
                                     <div className="mt-1 text-xs text-zinc-500">
-                                        {managedMediaTypeLabel(file.type)} · {formatBytes(file.bytes)} · {file.storageKey ? `引用 ${file.referenceCount}` : file.variant ? "预览变体" : "独立对象"}
+                                        {managedMediaTypeLabel(file.type)} · {formatBytes(file.bytes)} · {file.storageKey ? renderReferences(file) : file.variant ? "预览变体" : "独立对象"}
                                     </div>
                                     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500">
                                         <span className="truncate">{file.ownerDisplayName || file.ownerUsername || (file.ownerUserId ? "用户信息不可用" : "未登记")}</span>
@@ -466,8 +521,8 @@ export function AdminExternalStorage() {
                                 </div>
                                 <div className="flex shrink-0 flex-col gap-0.5">
                                     <Button type="text" shape="circle" aria-label="下载对象" icon={<Download className="size-4" />} href={file.downloadUrl} target="_blank" />
-                                    <Popconfirm title="删除这个外部存储对象？" description="仍被业务记录引用时会自动保留。" okText="删除" cancelText="取消" onConfirm={() => void remove([file.key])}>
-                                        <Button danger type="text" shape="circle" aria-label="删除对象" icon={<Trash2 className="size-4" />} />
+                                    <Popconfirm title="删除这个外部存储对象？" description="删除前将重新检查引用，已被引用的文件会保留。" okText="删除" cancelText="取消" onConfirm={() => void remove([file.key])}>
+                                        <Button danger type="text" shape="circle" disabled={deleting || loadingFiles} aria-label="删除对象" icon={<Trash2 className="size-4" />} />
                                     </Popconfirm>
                                 </div>
                             </div>
@@ -475,12 +530,12 @@ export function AdminExternalStorage() {
                         {!loadingFiles && !files?.items.length ? <div className="py-10 text-center text-sm text-zinc-500">暂无外部存储对象</div> : null}
                     </div>
                     <div className="mt-4 flex items-center justify-end gap-2">
+                        <span role="status">{deleting ? "正在核验引用并删除…" : loadingFiles ? loadingText : !files?.items.length && files?.nextCursor ? "本页无匹配对象，可继续下一页" : null}</span>
                         <Button
                             disabled={!cursorHistory.length || loadingFiles}
                             onClick={() => {
                                 const previous = cursorHistory.at(-1) || "";
-                                setCursorHistory((history) => history.slice(0, -1));
-                                setCursor(previous);
+                                void loadFiles(previous, cursorHistory.slice(0, -1), "正在加载上一页…");
                             }}
                         >
                             上一页
@@ -489,8 +544,7 @@ export function AdminExternalStorage() {
                             disabled={!files?.nextCursor || loadingFiles}
                             onClick={() => {
                                 const next = files?.nextCursor || "";
-                                setCursorHistory((current) => [...current, cursor]);
-                                setCursor(next);
+                                void loadFiles(next, [...cursorHistory, cursor], "正在加载下一页…");
                             }}
                         >
                             下一页
@@ -514,7 +568,12 @@ export function AdminExternalStorage() {
                 destroyOnHidden
                 onCancel={() => setPreview(undefined)}
             >
-                {preview ? <MediaViewer file={preview} /> : null}
+                {preview ? (
+                    <>
+                        {renderReferences(preview)}
+                        <MediaViewer file={preview} />
+                    </>
+                ) : null}
             </Modal>
         </div>
     );

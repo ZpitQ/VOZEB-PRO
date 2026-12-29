@@ -35,8 +35,15 @@ export async function objectStorageFixture() {
         }
         if (url.searchParams.has("list-type")) {
             const entries = [...objects].filter(([objectKey]) => objectKey.startsWith(url.searchParams.get("prefix") || ""));
-            const contents = entries.map(([objectKey, object]) => `<Contents><Key>${encodeXML(objectKey)}</Key><Size>${object.bytes.length}</Size><LastModified>2026-09-08T00:00:00.000Z</LastModified></Contents>`).join("");
-            response.writeHead(200, { "Content-Type": "application/xml" }).end(`<ListBucketResult><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`);
+            const start = Number(url.searchParams.get("continuation-token") || 0);
+            const end = start + Number(url.searchParams.get("max-keys") || entries.length);
+            const more = end < entries.length;
+            const token = more ? `<NextContinuationToken>${end}</NextContinuationToken>` : "";
+            const contents = entries
+                .slice(start, end)
+                .map(([objectKey, object]) => `<Contents><Key>${encodeXML(objectKey)}</Key><Size>${object.bytes.length}</Size><LastModified>2026-09-08T00:00:00.000Z</LastModified></Contents>`)
+                .join("");
+            response.writeHead(200, { "Content-Type": "application/xml" }).end(`<ListBucketResult><IsTruncated>${more}</IsTruncated>${token}${contents}</ListBucketResult>`);
             return;
         }
         if (request.method === "POST" && url.searchParams.has("delete")) {

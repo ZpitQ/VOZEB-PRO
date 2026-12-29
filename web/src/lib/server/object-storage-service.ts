@@ -112,11 +112,11 @@ export async function listExternalStorageFiles(input: { prefix?: string; cursor?
         const originalItems = listed.items.filter((item) => !isPreviewVariantKey(item.key));
         const registrations = await listMediaRegistrationsByExternalObjectKeys(originalItems.map((item) => item.key));
         const registrationByKey = new Map(registrations.flatMap((item) => (item.externalObjectKey ? [[item.externalObjectKey, item] as const] : [])));
-        const references = await countLocalMediaReferences(registrations.map((item) => item.storageKey));
         const pageItems = await Promise.all(
             originalItems.map(async (item) => {
                 const registration = registrationByKey.get(item.key);
                 const itemType = classifyManagedMediaType({ type: registration?.type, mimeType: registration?.mimeType, name: item.key });
+                if ((type && itemType !== type) || (source && mediaSourceGroup(registration?.source) !== source) || (ownerUserId && registration?.ownerUserId !== ownerUserId)) return null;
                 const fileName = registration?.originalName || basename(item.key);
                 const itemMimeType = registration?.mimeType || mimeType(item.key);
                 const [signedPreviewUrl, downloadUrl] = await Promise.all([
@@ -133,14 +133,14 @@ export async function listExternalStorageFiles(input: { prefix?: string; cursor?
                     originalName: registration?.originalName,
                     ownerUserId: registration?.ownerUserId,
                     source: registration?.source,
-                    referenceCount: registration ? references.get(registration.storageKey) || 0 : 0,
+                    referenceCount: null,
                     previewUrl: itemType === "image" ? adminObjectImagePreviewUrl(item.key) : signedPreviewUrl,
                     downloadUrl,
                     variant: false,
                 };
             }),
         );
-        items.push(...pageItems.filter((item) => (!type || item.type === type) && (!source || mediaSourceGroup(item.source) === source) && (!ownerUserId || item.ownerUserId === ownerUserId)));
+        items.push(...pageItems.filter((item) => item !== null));
         const previousCursor = nextCursor;
         nextCursor = listed.nextCursor;
         if (!nextCursor || nextCursor === previousCursor || (!type && !source && !ownerUserId)) break;
@@ -176,6 +176,20 @@ function adminObjectImagePreviewUrl(key: string) {
     return `/api/admin/object-storage/files/preview?${query}`;
 }
 
+export async function getExternalStorageReferences(key: string) {
+    const config = await getObjectStorageRuntimeConfig();
+    assertObjectStorageConfigured(config);
+    if (!key.startsWith(`${config.prefix}/`) || isPreviewVariantKey(key)) return null;
+    const [registration] = await listMediaRegistrationsByExternalObjectKeys([key]);
+    if (!registration || registration.externalObjectKey !== key) return null;
+    const counts = await countLocalMediaReferences([registration.storageKey]);
+    const referenceCount = counts.get(registration.storageKey);
+    if (referenceCount === undefined) throw new Error("引用统计结果不完整");
+    return { referenceCount };
+}
+
+export class ReferenceCheckError extends Error {}
+
 export async function deleteExternalStorageFiles(keys: string[]): Promise<ObjectStorageDeleteResult> {
     const config = await getObjectStorageRuntimeConfig();
     assertObjectStorageConfigured(config);
@@ -183,14 +197,17 @@ export async function deleteExternalStorageFiles(keys: string[]): Promise<Object
     const normalizedKeys = Array.from(new Set(keys.map((key) => key.trim()).filter((key) => key.startsWith(basePrefix) && !isPreviewVariantKey(key))));
     const registrations = await listMediaRegistrationsByExternalObjectKeys(normalizedKeys);
     const registrationByKey = new Map(registrations.flatMap((item) => (item.externalObjectKey ? [[item.externalObjectKey, item] as const] : [])));
-    const references = await countLocalMediaReferences(registrations.map((item) => item.storageKey));
+    const references = await countLocalMediaReferences(registrations.map((item) => item.storageKey)).catch((cause: unknown) => {
+        throw new ReferenceCheckError("引用核验失败，未执行删除", { cause });
+    });
     const blocked: ObjectStorageDeleteResult["blocked"] = [];
     const deletable: string[] = [];
     const registrationKeys: string[] = [];
 
     for (const key of normalizedKeys) {
         const registration = registrationByKey.get(key);
-        const referenceCount = registration ? references.get(registration.storageKey) || 0 : 0;
+        const referenceCount = registration ? references.get(registration.storageKey) : 0;
+        if (referenceCount === undefined) throw new ReferenceCheckError("引用核验失败，未执行删除");
         if (registration && referenceCount) {
             blocked.push({ key, storageKey: registration.storageKey, referenceCount });
             continue;
@@ -199,6 +216,7 @@ export async function deleteExternalStorageFiles(keys: string[]): Promise<Object
         if (registration) registrationKeys.push(registration.storageKey);
         deletable.push(...(await listAllKeys(config, `${key}${PREVIEW_MARKER}/`)));
     }
+    if (!deletable.length) return { deleted: 0, blocked };
     await deleteObjects(config, deletable);
     await deleteLocalMediaRegistrations(registrationKeys);
     return { deleted: normalizedKeys.length - blocked.length, blocked };

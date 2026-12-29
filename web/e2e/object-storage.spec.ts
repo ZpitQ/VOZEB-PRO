@@ -66,12 +66,60 @@ test("object storage CDN settings immediately resolve persisted relative assets 
         const media = (await uploaded.json()) as { url: string; key: string; bytes: number; mimeType: string; upstreamUrl: string };
         storageKey = media.key;
         expect(media.url).toMatch(/^\/api\/reference-assets\/permanent\//);
+        if (testInfo.project.name === "chromium") {
+            const lookups: string[] = [];
+            page.on("request", (r) => {
+                if (new URL(r.url()).pathname.endsWith("/files/references")) lookups.push(r.method());
+            });
+            const lookup = page.getByRole("button", { name: "查看引用", exact: true });
+            const next = page.getByRole("button", { name: "下一页", exact: true });
+            const previous = page.getByRole("button", { name: "上一页", exact: true });
+            const extra = Array.from({ length: 34 }, (_, i) => `${prefix}/extra-${i}.txt`);
+            for (const key of extra) fixture.objects.set(key, { bytes: Buffer.from("fixture"), contentType: "text/plain" });
+            await page.getByRole("button", { name: "刷新外部存储文件" }).click();
+            await expect(next).toBeEnabled();
+            await expect(lookup).toHaveCount(1);
+            await page.route("**/object-storage/files?*", (route) => route.fulfill({ status: 503, json: { msg: "分页暂不可用" } }), { times: 1 });
+            await next.click();
+            await expect(page.getByText("分页暂不可用")).toBeVisible();
+            await expect(previous).toBeDisabled();
+            await expect(next).toBeEnabled();
+            await next.click();
+            await expect(previous).toBeEnabled();
+            await expect(lookup).toHaveCount(0);
+            await previous.click();
+            await expect(next).toBeEnabled();
+            await expect(previous).toBeDisabled();
+            await page.getByRole("button", { name: "预览对象", exact: true }).first().click();
+            const dialog = page.getByRole("dialog");
+            await expect(dialog.getByRole("button", { name: "查看引用" })).toBeVisible();
+            expect(lookups).toEqual([]);
+            await page.keyboard.press("Escape");
+            await expect(dialog).not.toBeVisible();
+            await page.route("**/files/references", (route) => route.fulfill({ status: 500, json: { msg: "引用查询失败" } }), { times: 1 });
+            await lookup.click();
+            await page.getByRole("button", { name: "重试", exact: true }).click();
+            await expect(page.getByText("当前未发现引用", { exact: true }).filter({ visible: true })).toBeVisible();
+            expect(lookups).toEqual(["POST", "POST"]);
+            for (const key of extra) fixture.objects.delete(key);
+        }
         const title = `E2E CDN ${testInfo.project.name}`;
         const created = await request.post("/api/library-assets", {
             data: { kind: "image", title, coverUrl: media.url, tags: [], data: { storageKey, serverUrl: media.url, dataUrl: media.url, width: 640, height: 360, bytes: media.bytes, mimeType: media.mimeType } },
         });
         expect(created.ok(), await created.text()).toBe(true);
         assetId = ((await created.json()) as { data: { asset: Asset } }).data.asset.id;
+        if (testInfo.project.name === "chromium") {
+            await page.getByRole("button", { name: "重新查询", exact: true }).click();
+            await expect(page.getByText("引用 1 次", { exact: true }).filter({ visible: true })).toBeVisible();
+            const key = `${prefix}/media/reference/${storageKey}`;
+            const independent = `${prefix}/independent.txt`;
+            fixture.objects.set(independent, { bytes: Buffer.from("fixture"), contentType: "text/plain" });
+            const deletion = await request.delete("/api/admin/object-storage/files", { data: { keys: [key, independent] } });
+            expect((await deletion.json()).data).toMatchObject({ deleted: 1, blocked: [{ key, referenceCount: 1 }] });
+            expect(fixture.objects.has(key)).toBe(true);
+            expect(fixture.objects.has(independent)).toBe(false);
+        }
         const persisted = await persistedMedia(storageKey, assetId);
         expect(persisted.registration).toMatchObject({ storageKey, storageProvider: "object", externalObjectKey: `${prefix}/media/reference/${storageKey}` });
         expect(persisted.asset).toMatchObject({ coverUrl: media.url, data: { serverUrl: media.url, dataUrl: media.url, storageKey } });

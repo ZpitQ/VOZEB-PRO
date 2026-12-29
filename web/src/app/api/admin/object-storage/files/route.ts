@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { readJsonBodyResult } from "@/lib/auth/request";
 import { getPublicUsersByIds, isAuthInputError } from "@/lib/auth/store";
 import { auditActorFromRequest, safeRecordAuditLog } from "@/lib/server/audit-log-store";
-import { deleteExternalStorageFiles, listExternalStorageFiles } from "@/lib/server/object-storage-service";
+import { ReferenceCheckError, deleteExternalStorageFiles, listExternalStorageFiles } from "@/lib/server/object-storage-service";
 import { hasAdminPermission } from "@/lib/admin-permissions";
 
 export const runtime = "nodejs";
@@ -71,6 +71,7 @@ export async function DELETE(request: Request) {
             target: { type: "object_storage", id: "primary" },
             metadata: { requested: keys.length, error: error instanceof Error ? error.message : "unknown" },
         });
+        if (error instanceof ReferenceCheckError) return NextResponse.json({ code: 500, data: null, msg: error.message }, { status: 500 });
         if (isAuthInputError(error)) return NextResponse.json({ code: error.status, data: null, msg: error.message }, { status: error.status });
         console.error("Object storage delete failed", error);
         return NextResponse.json({ code: 500, data: null, msg: "外部存储对象删除失败" }, { status: 500 });

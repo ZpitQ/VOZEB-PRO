@@ -53,6 +53,7 @@ import {
     createExternalStorageImagePreviewUrl,
     deleteExternalMediaObject,
     deleteExternalStorageFiles,
+    getExternalStorageReferences,
     listExternalStorageFiles,
     migrateLocalMediaToObjectStorage,
     persistExternalMediaIfEnabled,
@@ -263,6 +264,35 @@ describe("object storage media service", () => {
         expect(result).toEqual({ deleted: 1, blocked: [{ key: protectedKey, storageKey: registration.storageKey, referenceCount: 2 }] });
         expect(mocks.deleteObjects).toHaveBeenCalledWith(config, [freeKey]);
         expect(mocks.deleteRegistrations).toHaveBeenCalledWith([]);
+    });
+
+    it("keeps listing available when reference counting fails but never deletes without verification", async () => {
+        const key = "vozeb-pro/media/reference/file.png";
+        mocks.listObjects.mockResolvedValue({ items: [{ key, bytes: 4 }] });
+        mocks.listByObjectKeys.mockResolvedValue([{ ...registration, externalObjectKey: key }]);
+        mocks.references.mockRejectedValue(new Error("unavailable"));
+        await expect(listExternalStorageFiles({})).resolves.toMatchObject({ items: [{ key, referenceCount: null }] });
+        await expect(deleteExternalStorageFiles([key, "vozeb-pro/free.txt"])).rejects.toThrow("未执行删除");
+        expect(mocks.deleteObjects).not.toHaveBeenCalled();
+        expect(mocks.deleteRegistrations).not.toHaveBeenCalled();
+    });
+
+    it("checks again when a previously unused object becomes referenced", async () => {
+        const key = "vozeb-pro/media/reference/file.png";
+        mocks.listByObjectKeys.mockResolvedValue([{ ...registration, externalObjectKey: key }]);
+        mocks.references.mockResolvedValueOnce(new Map([[registration.storageKey, 0]])).mockResolvedValueOnce(new Map([[registration.storageKey, 1]]));
+        await expect(getExternalStorageReferences(key)).resolves.toEqual({ referenceCount: 0 });
+        await expect(deleteExternalStorageFiles([key])).resolves.toMatchObject({ deleted: 0, blocked: [{ key, referenceCount: 1 }] });
+        expect(mocks.deleteObjects).not.toHaveBeenCalled();
+    });
+
+    it.each(["outside/file.png", "vozeb-pro/file.png.vozeb-preview/webp-256.webp"])("rejects out-of-scope object %s even if registered", async (key) => {
+        mocks.listByObjectKeys.mockResolvedValue([{ ...registration, externalObjectKey: key }]);
+        await expect(getExternalStorageReferences(key)).resolves.toBeNull();
+    });
+
+    it("does not treat a missing registration as zero references", async () => {
+        await expect(getExternalStorageReferences("vozeb-pro/missing.png")).resolves.toBeNull();
     });
 
     it("hides preview variants from the external storage file list", async () => {
