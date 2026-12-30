@@ -45,7 +45,7 @@ export type ExternalStorageFile = {
     ownerUsername?: string;
     ownerDisplayName?: string;
     source?: string;
-    referenceCount: number;
+    referenceCount: number | null;
     previewUrl: string;
     downloadUrl: string;
     variant: boolean;

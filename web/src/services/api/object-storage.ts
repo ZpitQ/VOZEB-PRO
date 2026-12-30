@@ -27,6 +27,10 @@ export async function getExternalStorageFiles(input: { prefix?: string; cursor?:
     return request<ExternalStorageFilesPayload>(`/api/admin/object-storage/files?${query}`);
 }
 
+export async function getExternalStorageReferences(key: string) {
+    return request<{ referenceCount: number }>("/api/admin/object-storage/files/references", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ key }) });
+}
+
 export async function deleteExternalStorageFiles(keys: string[]) {
     return request<ObjectStorageDeleteResult>("/api/admin/object-storage/files", { method: "DELETE", headers: jsonHeaders, body: JSON.stringify({ keys }) });
 }

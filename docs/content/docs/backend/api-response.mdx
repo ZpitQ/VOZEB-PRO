@@ -5,6 +5,12 @@ description: 当前接口响应事实与管理员敏感配置契约
 
 # 接口响应与敏感配置
 
+## 外部存储文件与引用
+
+管理员需要 `system.manage` 权限。`GET /api/admin/object-storage/files` 返回的 `referenceCount: null` 表示列表未查询引用，不代表零次。独立对象没有业务登记，不提供引用查询。
+
+`POST /api/admin/object-storage/files/references` 的请求体为 `{ key: string }`，只接受单个外部对象键。成功返回 `{ code: 0, data: { referenceCount: number }, msg: "OK" }`，不缓存。登记缺失、非当前前缀或预览变体统一返回 404。统计失败返回 500，不能按零次展示。单删和批删均重新核验，不使用界面上的次数；核验失败不执行删除。
+
 ## 当前响应规则
 
 现有 Next.js Route Handler 按业务返回 JSON，错误通常使用 `{ error: string }` 并配合对应 HTTP 状态码。项目正在渐进统一为 `{ code, data, msg }`，不能一次性改写现有消费者。公共 helper `apiSuccess()`、`apiError()` 和 `apiCompatError()` 分别提供标准成功、标准失败和同时保留旧 `error` 字段的兼容失败响应；新增或修改接口应在契约测试保护下选择对应 helper，并在边界校验身份、权限和外部输入。
