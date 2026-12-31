@@ -747,7 +747,8 @@ for (const golden of regressions.filter((item) => item.caseId === "conflicting-c
             const image = page.getByRole("img", { name: "选择修改位置的原图", exact: true });
             await expect(image).toBeVisible();
             await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).complete && (element as HTMLImageElement).naturalWidth > 0 && (element as HTMLImageElement).naturalHeight > 0)).toBe(true);
-            // The original may load from cache while the dialog is still scaling in.
+            // The prepare frame can be full-size before the opening animation scales the dialog down.
+            await expect(page.getByRole("dialog").filter({ has: image })).not.toHaveClass(/\bant-zoom-(?:appear|enter)\b/);
             await expect.poll(() => image.evaluate((element) => Math.round(element.getBoundingClientRect().width) === (element as HTMLImageElement).offsetWidth)).toBe(true);
             const box = await image.boundingBox();
             if (!box) throw new Error("Real selection image has no geometry");
@@ -2122,10 +2123,16 @@ test("m5:常用操作仅填入并校验引用，不发起生成", async ({ page 
     await page.locator('input[type="file"][multiple]').setInputFiles([file, { ...file, name: "second.webp" }]);
     const reopen = page.getByRole("button", { name: "常用与房间", exact: true });
     await expect(page.getByRole("button", { name: "移除second.webp", exact: true })).toBeVisible();
-    // Establish a clickable target after upload layout changes, before testing the tooltip.
+    const addImage = page.getByRole("button", { name: "继续添加参考图片", exact: true });
+    const tooltip = page.getByRole("tooltip", { name: "继续添加参考图片" });
     await reopen.hover();
-    await page.getByRole("button", { name: "继续添加参考图片", exact: true }).hover();
-    await expect(page.getByRole("tooltip", { name: "继续添加参考图片" })).toBeVisible();
+    await addImage.hover();
+    await expect(tooltip).toBeVisible();
+    // The workbench can scroll while the tooltip opens. Test overlap with both controls in view.
+    await reopen.scrollIntoViewIfNeeded();
+    await addImage.hover();
+    await expect(tooltip).toBeVisible();
+    await expect(reopen).toBeInViewport();
     await expect
         .poll(() =>
             reopen.evaluate((button) => {
