@@ -1,3 +1,4 @@
+import { singleLineBase64DataUrl } from "@/lib/server/base64-data-url";
 import { isDeepStrictEqual } from "node:util";
 import { runCustomImageTask, pollCustomImageTask } from "@/app/api/image-tasks/image-task-custom";
 import { customGeminiImageTaskPath } from "@/app/api/image-tasks/image-task-gemini-config";
@@ -15,7 +16,7 @@ import { generationModelId } from "@/lib/server/generation-channel";
 import { refundImageTask } from "@/lib/server/image-task-refund";
 import { deletePreparedImageTaskResults, persistedImageTaskResults, prepareImageTaskResults } from "@/lib/server/image-task-result-service";
 import { scheduleGenerationTask } from "@/lib/server/generation-task-scheduler";
-import { GenerationSubmissionSafeFailure, generationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
+import { GenerationSubmissionSafeFailure, ImageResponseParseError, generationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
 import { getImageTask, transitionImageTask, updateImageTask, type ImageTask, type StoredImageTaskMediaResult } from "@/lib/server/image-task-store";
 import { maintenanceWorkerContext } from "@/lib/server/maintenance-auth";
 import { resolveModelRequestTimeoutMs } from "@/lib/server/model-request-policy";
@@ -139,6 +140,19 @@ export async function createImageTaskUpstreamStep(task: ImageTask, origin: strin
         return await handleImageProviderResult({ ...candidate, ecommerceCanvasRequest: submission.ecommerceCanvasRequest }, result, origin, authContext);
     } catch (error) {
         if (error instanceof EcommerceCanvasAdapterReview) return { state: "needs_review", reason: error.message, status: "canvas_adapter_unsupported" };
+        if (error instanceof ImageResponseParseError) {
+            const cause = error.cause;
+            const frames =
+                cause instanceof Error
+                    ? cause.stack?.split("\n").flatMap((line) => {
+                          const method = /^    at (?:async )?([\w.$]+) \(/.exec(line);
+                          const location = /[\\/]([\w.-]+\.[cm]?[jt]s:\d+:\d+)\)$/.exec(line);
+                          return method && location ? [`${method[1]} (${location[1]})`] : [];
+                      })
+                    : undefined;
+            console.error("Image response parsing failed", { taskId: task.id, stage: "response_parse", error: cause instanceof RangeError ? "RangeError" : "TypeError", frames });
+            return { state: "needs_review", reason: error.message, status: "image_response_parse_failed" };
+        }
         if (error instanceof ImageUpstreamTerminalError) return { state: "failed", error: error.message || "图片生成失败", status: "failed", retryReason: "upstream_failed" };
         if (!(error instanceof GenerationSubmissionSafeFailure)) throw generationSubmissionUncertainError(error, "图片任务创建结果未知");
         attempts = finishGenerationAttempt(attempts, candidate.attemptNo, { status: "failed", error: error.message });
@@ -367,7 +381,7 @@ async function frozenImageSubmissionReferences(task: ImageTask, origin: string, 
             continue;
         }
         const dataUrl = await imageReferenceToDataUrl(original, reference.name || `reference-${index + 1}.png`, origin, authContext);
-        const encoded = dataUrl.match(/^data:image\/[^;,]+;base64,(.+)$/i)?.[1];
+        const encoded = singleLineBase64DataUrl(dataUrl, /^data:(image\/[^;,]+);base64$/i)?.data;
         if (!encoded) throw new EcommerceReferenceSourceReadError();
         assertEcommerceReferenceContent(Buffer.from(encoded, "base64"), item.contentSha256);
         references.push({ ...reference, dataUrl, url: undefined, remoteUrl: undefined, serverUrl: undefined });

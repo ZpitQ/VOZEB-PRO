@@ -40,7 +40,8 @@ import { systemAiBillingHeaders } from "@/lib/server/system-ai-billing";
 import { maintenanceWorkerContextHeaders } from "@/lib/server/maintenance-auth";
 import { fetchSafeOutbound } from "@/lib/server/safe-outbound-fetch";
 import { resolveMediaMimeType } from "@/lib/server/media-content-type";
-import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError, generationSubmissionResponseError, generationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
+import { singleLineBase64DataUrl } from "@/lib/server/base64-data-url";
+import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError, ImageResponseParseError, generationSubmissionResponseError, generationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
 
 import {
     type CreateImageTaskBody,
@@ -410,16 +411,14 @@ export function resolveImageBase64Like(value: string) {
     const base64 = value.trim();
     if (!base64) return "";
     if (/^data:image\//i.test(base64)) return base64;
-    const rawImage = rawImageBase64DataUrl(base64);
-    if (rawImage) return rawImage;
-    if (base64.length < 64 || !/^[a-z0-9+/=_-]+$/i.test(base64.replace(/\s/g, ""))) return "";
-    return `data:image/png;base64,${base64.replace(/\s/g, "")}`;
+    return rawImageBase64DataUrl(base64, base64.length >= 64);
 }
 
-function rawImageBase64DataUrl(value: string) {
+function rawImageBase64DataUrl(value: string, fallbackPng = false) {
     const base64 = value.trim().replace(/\s/g, "");
     const mimeType = base64.startsWith("/9j/") ? "image/jpeg" : base64.startsWith("iVBORw0KGgo") ? "image/png" : base64.startsWith("R0lGOD") ? "image/gif" : base64.startsWith("UklGR") ? "image/webp" : "";
-    return mimeType && /^[a-z0-9+/=_-]+$/i.test(base64) ? `data:${mimeType};base64,${base64}` : "";
+    if (!base64 || (!mimeType && !fallbackPng) || /[^a-z0-9+/=_-]/i.test(base64)) return "";
+    return `data:${mimeType || "image/png"};base64,${base64}`;
 }
 
 export function isLikelyImageUrl(value: string) {
@@ -664,8 +663,8 @@ export function parseGeminiImagePayload(payload: GeminiPayload) {
 }
 
 export function toGeminiImagePart(dataUrl: string, fallbackType?: string): GeminiPart {
-    const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
-    if (match) return { inlineData: { mimeType: match[1], data: match[2] } };
+    const inlineData = singleLineBase64DataUrl(dataUrl);
+    if (inlineData) return { inlineData };
     return { fileData: { fileUri: dataUrl, mimeType: fallbackType || "image/png" } };
 }
 
@@ -725,11 +724,11 @@ export async function imageReferenceToDataUrl(reference: ImageTaskReference, nam
 }
 
 export function dataUrlToFile(dataUrl: string, name: string, fallbackType?: string) {
-    const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
-    if (!match) throw new Error("参考图不是有效 base64 图片");
-    const bytes = Buffer.from(match[2], "base64");
+    const inline = singleLineBase64DataUrl(dataUrl);
+    if (!inline) throw new Error("参考图不是有效 base64 图片");
+    const bytes = Buffer.from(inline.data, "base64");
     if (!bytes.length) throw new Error("参考图读取失败");
-    return new File([bytes], name, { type: fallbackType || match[1] || "image/png" });
+    return new File([bytes], name, { type: fallbackType || inline.mimeType });
 }
 
 export async function readFetchError(response: Response, fallback: string) {
@@ -772,6 +771,7 @@ export async function parseChargedImageResponse(task: ImageTask, response: Respo
     } catch (error) {
         if (error instanceof GenerationSubmissionUncertainError) await persistChargedImageResponse(task, response.headers);
         else await refundChargedImageResponse(task, response.headers);
+        if (error instanceof RangeError || error instanceof TypeError) throw new ImageResponseParseError(error);
         throw error;
     }
 }

@@ -1,3 +1,9 @@
+export class ImageResponseParseError extends Error {
+    constructor(cause: Error) {
+        super("已收到生成渠道响应，但图片解析失败。系统已停止自动重试，请结束本轮后再提交。", { cause });
+    }
+}
+
 export class GenerationSubmissionSafeFailure extends Error {
     constructor(
         message: string,

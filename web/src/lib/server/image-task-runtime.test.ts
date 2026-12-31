@@ -85,7 +85,7 @@ vi.mock("@/lib/server/generation-media-authorization", () => ({ generationMediaP
 vi.mock("@/lib/server/safe-outbound-fetch", async (original) => ({ ...(await original<typeof import("./safe-outbound-fetch")>()), fetchSafeOutbound: mocks.nativeFetch }));
 vi.mock("@/lib/server/internal-origin", async (original) => ({ ...(await original<typeof import("./internal-origin")>()), fetchInternalApi: mocks.nativeFetch }));
 
-import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError } from "./generation-submission-error";
+import { GenerationSubmissionSafeFailure, GenerationSubmissionUncertainError, ImageResponseParseError } from "./generation-submission-error";
 import { emptyAdvancedConfig } from "@/lib/channel-protocol-registry";
 import * as runtime from "./image-task-runtime";
 import type { ImageTask } from "./image-task-store";
@@ -756,6 +756,22 @@ describe("image task runtime submission safety", () => {
 
         await expect(queryImageTaskUpstreamStep(state, "http://internal")).resolves.toMatchObject({ state: "pending" });
         expect(mocks.pollCustom).toHaveBeenCalledWith(polled, "upstream-one", "https://provider.example/v1/images", "http://internal/api/ai/system/channel-one/images", "worker-context", true);
+    });
+
+    it("pauses on a local response failure without retrying or logging the response", async () => {
+        const cause = new RangeError("private payload");
+        cause.stack = "RangeError: private payload\n    at parseImage (/private/dir/response.js:12:3)";
+        mocks.runCustom.mockRejectedValueOnce(new ImageResponseParseError(cause));
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            const step = await createImageTaskUpstreamStep(state, "http://internal", "https://public.example");
+            expect(step).toMatchObject({ state: "needs_review", status: "image_response_parse_failed" });
+            expect(JSON.stringify([step, log.mock.calls])).not.toContain("private");
+            expect(log).toHaveBeenCalledWith("Image response parsing failed", { taskId: state.id, stage: "response_parse", error: "RangeError", frames: ["parseImage (response.js:12:3)"] });
+            expect(mocks.runGemini).not.toHaveBeenCalled();
+        } finally {
+            log.mockRestore();
+        }
     });
 
     it("does not switch candidates when the submission outcome is unknown", async () => {

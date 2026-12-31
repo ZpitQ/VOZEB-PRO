@@ -1,3 +1,4 @@
+import { inlineImageData } from "@/lib/server/base64-data-url";
 import { validateImageLayerBytes } from "../image-processing/output-validation";
 
 export type ValidatedImageLayerOutput = { dataUrl: string; width: number; height: number; bytes: number; mimeType: string; kind: "element" | "background" };
@@ -12,7 +13,7 @@ export async function validateImageLayerOutputs(sourceDataUrl: string, outputDat
 }
 
 function inlineBytes(value: string, label: string) {
-    const match = value.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=]+)$/i);
+    const match = inlineImageData(value);
     if (!match) throw new Error(`${label}无法读取`);
-    return Buffer.from(match[2], "base64");
+    return Buffer.from(match.data, "base64");
 }

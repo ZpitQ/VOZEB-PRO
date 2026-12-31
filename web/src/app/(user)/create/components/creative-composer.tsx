@@ -31,6 +31,9 @@ export function CreativeComposer({
     inputRef,
     value,
     busy,
+    blockedReason,
+    ending,
+    onEndRound,
     optimizing,
     onChange,
     onOptimize,
@@ -63,6 +66,9 @@ export function CreativeComposer({
     inputRef: RefObject<TextAreaRef | null>;
     value: string;
     busy: boolean;
+    blockedReason?: string;
+    ending?: boolean;
+    onEndRound?: () => void;
     optimizing: boolean;
     onChange: (value: string) => void;
     onOptimize: () => void;
@@ -237,7 +243,7 @@ export function CreativeComposer({
                         }
                         if (event.shiftKey) return;
                         event.preventDefault();
-                        if (!busy) onSubmit();
+                        if (!busy && !blockedReason) onSubmit();
                     }}
                 />
             </div>
@@ -246,6 +252,16 @@ export function CreativeComposer({
 
     return (
         <div className={cn("pointer-events-auto mx-auto w-full overflow-hidden", compact ? "max-w-[1036px] px-3 pb-3 sm:px-6 sm:pb-4" : centered ? "max-w-[1080px]" : "mb-3 max-w-[1120px] px-3 sm:mb-5 sm:px-6")}>
+            {blockedReason ? (
+                <div role="status" className="mb-2 flex items-center justify-center gap-3 rounded-xl bg-white px-3 py-2 text-sm text-[#596474] dark:bg-[#181b20] dark:text-[#b0b8c2]">
+                    {blockedReason}
+                    {onEndRound ? (
+                        <button type="button" className="shrink-0 font-medium text-primary hover:underline disabled:opacity-60" disabled={ending} onClick={onEndRound}>
+                            {ending ? "正在结束…" : "结束本轮"}
+                        </button>
+                    ) : null}
+                </div>
+            ) : null}
             <div
                 data-ready={ready}
                 data-compact={compact ? "true" : "false"}
@@ -338,7 +354,7 @@ export function CreativeComposer({
                                     shape="circle"
                                     className="!size-11 !min-w-11 !border-0 !bg-[linear-gradient(135deg,#5968ff,#604dff)] !text-white !shadow-[0_6px_16px_rgba(89,104,255,0.22)] hover:!bg-[linear-gradient(135deg,#5261f3,#5846ee)] disabled:!bg-none disabled:!bg-[#e2e5e8] disabled:!text-[#aeb5bd] disabled:!shadow-none dark:disabled:!bg-[#30353c] dark:disabled:!text-[#68717d]"
                                     icon={busy ? <Square className="size-3.5 fill-current" /> : <ArrowUp className="size-4" />}
-                                    disabled={!busy && !value.trim()}
+                                    disabled={!busy && (Boolean(blockedReason) || !value.trim())}
                                     onClick={busy ? onCancel : onSubmit}
                                     aria-label={busy ? "停止生成" : "发送"}
                                 />
@@ -409,7 +425,7 @@ export function CreativeComposer({
                             shape="circle"
                             className="shrink-0 !size-11 !min-w-11 !border-0 !bg-[#20242a] !text-white shadow-none hover:!bg-[#343b44] disabled:!bg-[#e2e5e8] disabled:!text-[#aeb5bd] dark:!bg-[#f1f3f5] dark:!text-[#20242a] dark:hover:!bg-white dark:disabled:!bg-[#30353c] dark:disabled:!text-[#68717d]"
                             icon={busy ? <Square className="size-3.5 fill-current" /> : <ArrowUp className="size-4" />}
-                            disabled={!busy && !value.trim()}
+                            disabled={!busy && (Boolean(blockedReason) || !value.trim())}
                             onClick={busy ? onCancel : onSubmit}
                             aria-label={busy ? "停止生成" : "发送"}
                         />

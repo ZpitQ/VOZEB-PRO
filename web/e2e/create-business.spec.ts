@@ -315,6 +315,56 @@ for (const switchConversation of [false, true]) {
     });
 }
 
+test("a paused image without a query id can be ended before sending the preserved draft", async ({ page }) => {
+    const messages = exchange("A");
+    const paused = { ...run("review"), assistantMessageId: messages[1].id, tasks: [{ id: "image", title: "生成图片", type: "image", status: "needs_review", error: "上游创建结果待确认" }] };
+    messages[1] = { ...messages[1], runId: paused.id, status: "running", content: "上游创建结果待确认" };
+    await page.route("**/api/creative/conversations/A/messages?*", (route) => ok(route, { messages }));
+    await page.route("**/api/agent/runs/review", (route) => ok(route, { run: paused }));
+    const cancel = deferred();
+    await page.route("**/api/agent/runs/review/cancel", async (route) => {
+        expect(route.request().postDataJSON()).toEqual({ conversationId: "A" });
+        await cancel.promise;
+        await ok(route, { run: { ...paused, status: "cancelled" } });
+    });
+    const submitted: string[] = [];
+    await page.route("**/api/agent/runs", (route) => {
+        submitted.push(route.request().postDataJSON().publicPrompt);
+        return ok(route, { run: run("next"), created: true });
+    });
+    await open(page);
+    const send = page.getByRole("button", { name: "发送", exact: true });
+    await composer(page).fill("保留这条新要求");
+    await composer(page).press("Enter");
+    await expect(send).toBeDisabled();
+    await expect(page.getByRole("button", { name: "检查状态" })).toHaveCount(0);
+    await page.route("**/api/agent/runs/review/cancel", (route) => json(route, { code: 502, data: null, msg: "取消状态尚未确认" }, 502), { times: 1 });
+    await page.getByRole("button", { name: "结束本轮", exact: true }).click();
+    await expect(page.getByText("取消状态尚未确认", { exact: true })).toBeVisible();
+    await expect(send).toBeDisabled();
+    await page.getByRole("button", { name: "结束本轮", exact: true }).click();
+    await expect(send).toBeDisabled();
+    expect(submitted).toEqual([]);
+    cancel.resolve();
+    await expect(send).toBeEnabled();
+    await expect(composer(page)).toHaveValue("保留这条新要求");
+    await send.click();
+    await expect.poll(() => submitted).toEqual(["保留这条新要求"]);
+});
+
+test("a terminal Run overrides a stale running message after reload", async ({ page }) => {
+    const messages = exchange("A");
+    messages[1] = { ...messages[1], runId: "done", status: "running" };
+    await page.route("**/api/creative/conversations/A/messages?*", (route) => ok(route, { messages }));
+    const pending = await holdSubmission(page);
+    await open(page);
+    await composer(page).fill("New independent request");
+    await expect(page.getByTestId("creative-generation-waiting")).toHaveCount(0);
+    await composer(page).press("Enter");
+    await pending.received;
+    pending.release();
+});
+
 test("stop during submission cancels the accepted original Run", async ({ page }) => {
     const pending = await holdSubmission(page);
     await page.route("**/api/agent/runs/accepted/cancel", (route) => ok(route, { run: run("accepted", "A", "cancelled") }));

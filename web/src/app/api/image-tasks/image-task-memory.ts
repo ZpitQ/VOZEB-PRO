@@ -1,3 +1,4 @@
+import { splitBase64DataUrl } from "@/lib/server/base64-data-url";
 import { GenerationSubmissionSafeFailure } from "@/lib/server/generation-submission-error";
 import { SYSTEM_PROXY_JSON_BODY_MAX_BYTES } from "@/lib/server/system-proxy-request-limits";
 import { getHeapStatistics } from "node:v8";
@@ -93,9 +94,9 @@ function estimateReferenceSourceBytes(reference: ImageTaskReference, registeredB
 }
 
 function base64DataUrlBytes(value: string) {
-    const match = value.match(/^data:[^;,]+;base64,([\s\S]+)$/i);
+    const match = splitBase64DataUrl(value, /^data:([^;,]+);base64$/i);
     if (!match) return 0;
-    const encoded = match[1].replace(/\s/g, "");
+    const encoded = match.data.replace(/\s/g, "");
     const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
     return Math.max(0, Math.floor((encoded.length * 3) / 4) - padding);
 }

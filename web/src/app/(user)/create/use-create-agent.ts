@@ -69,13 +69,23 @@ export function useCreateAgent() {
     const refreshRequestRef = useRef(0);
     const assetRefreshRequestRef = useRef(0);
     const [conversations, setConversations] = useState<CreativeConversation[]>([]);
-    const [messages, setMessages] = useState<CreativeMessage[]>([]);
+    const [storedMessages, setMessages] = useState<CreativeMessage[]>([]);
     const [assets, setAssets] = useState<CreativeAsset[]>([]);
     const [conversationId, setConversationId] = useState<string>();
     const [activeRunId, setActiveRunId] = useState<string>();
     const [activeRunStatus, setActiveRunStatus] = useState<CreativeAgentRun["status"]>();
     const [submittedSelection, setSubmittedSelection] = useState<DraftSelection & { runId: string }>();
     const [runDetails, setRunDetails] = useState<Record<string, CreativeAgentRun>>({});
+    // A paused Run keeps its assistant message open for recovery. A terminal Run never does.
+    const messages = useMemo(
+        () =>
+            storedMessages.map((item): CreativeMessage => {
+                if (item.role !== "assistant" || item.status !== "running" || !item.runId) return item;
+                const status = runDetails[item.runId]?.status;
+                return status === "completed" || status === "failed" || status === "cancelled" ? { ...item, status } : item;
+            }),
+        [storedMessages, runDetails],
+    );
     const [historyLoading, setHistoryLoading] = useState(true);
     const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
     const [historyHasMore, setHistoryHasMore] = useState(false);
@@ -320,7 +330,7 @@ export function useCreateAgent() {
                             void getCreativeAgentRun(run.id)
                                 .then((latest) => {
                                     if (generation !== conversationGenerationRef.current || activeConversationRef.current !== run.conversationId) return;
-                                    setRunDetails((current) => ({ ...current, [run.id]: latest }));
+                                    setRunDetails((current) => (current[run.id]?.status === "paused" ? { ...current, [run.id]: latest } : current));
                                 })
                                 .catch(() => undefined);
                         }
@@ -360,14 +370,18 @@ export function useCreateAgent() {
 
     useEffect(() => {
         if (!conversationId || sending || streamRef.current || activeConversationRef.current !== conversationId) return;
-        const running = messages.find((item) => item.role === "assistant" && item.runId && (item.status === "running" || runDetails[item.runId]?.status === "planning" || runDetails[item.runId]?.status === "running"));
+        const running = messages.find((item) => {
+            if (item.role !== "assistant" || !item.runId) return false;
+            const status = runDetails[item.runId]?.status;
+            return status ? status === "planning" || status === "running" : item.status === "running";
+        });
         if (!running?.runId) return;
         const generation = conversationGenerationRef.current;
         const expectedConversationId = conversationId;
         void getCreativeAgentRun(running.runId)
             .then((run) => {
                 if (!isCurrentConversation(expectedConversationId, generation) || run.conversationId !== expectedConversationId || streamRef.current) return;
-                if (running.status !== "running" && run.status !== "planning" && run.status !== "running") {
+                if (run.status !== "planning" && run.status !== "running") {
                     setRunDetails((current) => ({ ...current, [run.id]: run }));
                     return;
                 }
@@ -542,15 +556,31 @@ export function useCreateAgent() {
         [executeSubmission, isCurrentConversation, sending, stopWatching, updateAssistant],
     );
 
-    const cancel = useCallback(async () => {
-        if (pendingSubmissionRef.current) {
-            pendingSubmissionRef.current.requested = true;
-            return;
-        }
-        const expectedConversationId = activeConversationRef.current;
-        if (!activeRunId || !expectedConversationId) return;
-        await controlCreativeAgentRun(activeRunId, "cancel", expectedConversationId);
-    }, [activeRunId]);
+    const cancel = useCallback(
+        async (runId = activeRunId) => {
+            if (pendingSubmissionRef.current) {
+                pendingSubmissionRef.current.requested = true;
+                return;
+            }
+            const expectedConversationId = activeConversationRef.current;
+            const generation = conversationGenerationRef.current;
+            if (!runId || !expectedConversationId) return;
+            const { run } = await controlCreativeAgentRun(runId, "cancel", expectedConversationId);
+            if (!isCurrentConversation(expectedConversationId, generation) || run.conversationId !== expectedConversationId) return;
+            if (run.status !== "cancelled") throw new Error("取消状态尚未确认，请稍后再次结束本轮");
+            refreshRequestRef.current++;
+            if (runId === activeRunId) {
+                stopWatching();
+                setActiveRunId(undefined);
+                setActiveRunStatus(undefined);
+                setSending(false);
+                submittingRef.current = false;
+            }
+            setRunDetails((current) => ({ ...current, [runId]: run }));
+            updateAssistant(run.assistantMessageId, "已取消生成。", "cancelled");
+        },
+        [activeRunId, isCurrentConversation, stopWatching, updateAssistant],
+    );
 
     const control = useCallback(
         async (action: "pause" | "resume") => {

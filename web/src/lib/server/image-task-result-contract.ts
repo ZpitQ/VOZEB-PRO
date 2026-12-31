@@ -1,3 +1,4 @@
+import { inlinePngMask } from "@/lib/server/base64-data-url";
 import { isFullImageEcommerceExecution } from "./ecommerce-image-compiler";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -266,10 +267,10 @@ export function imageTaskResultReferenceLocation(reference: ImageTaskReference):
 }
 
 export function imageTaskResultMaskBytes(reference: ImageTaskReference) {
-    const match = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(reference.dataUrl);
-    if (!match) throw new Error("Image result mask must contain encoded PNG bytes");
-    const bytes = Buffer.from(match[1], "base64");
-    if (!bytes.length || bytes.toString("base64") !== match[1]) throw new Error("Image result mask encoding is invalid");
+    const encoded = inlinePngMask(reference.dataUrl);
+    if (!encoded) throw new Error("Image result mask must contain encoded PNG bytes");
+    const bytes = Buffer.from(encoded, "base64");
+    if (!bytes.length || bytes.toString("base64") !== encoded) throw new Error("Image result mask encoding is invalid");
     return bytes;
 }
 
