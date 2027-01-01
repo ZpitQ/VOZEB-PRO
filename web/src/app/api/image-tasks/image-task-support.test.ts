@@ -6,6 +6,7 @@ import { GenerationSubmissionSafeFailure } from "@/lib/server/generation-submiss
 import { maintenanceWorkerContext } from "@/lib/server/maintenance-auth";
 import {
     allowsImageProtocolFallback,
+    dataUrlToFile,
     findImageResult,
     ImageQueryContractError,
     imageRequestAspectRatio,
@@ -18,6 +19,7 @@ import {
     parseImagePayloadOrPoll,
     parseImagePayloadCompat,
     parseImageQueryJson,
+    resolveImageBase64Like,
     resolveRequestSize,
     resolveResultSize,
     sanitizeConfigs,
@@ -31,6 +33,27 @@ const config = {
     apiFormat: "openai",
     advancedConfig: { protocol: "globalaiopc", globalAiOpcPreset: "image-gpt-image-2", createPath: "/image2/images", queryPath: "/result/:task_id" },
 } as never;
+
+describe("large inline image responses", () => {
+    // Also run with --execArgv=--no-regexp-optimization to cover the V8 fallback path.
+    it("delivers the complete provider payload and can reuse it as an edit reference", async () => {
+        const bytes = Buffer.alloc(13_432_000, 0xff);
+        bytes.write("89504e470d0a1a0a00", "hex");
+        const result = await parseImagePayloadOrPoll(config, { data: [{ b64_json: bytes.toString("base64") }] }, "https://fixture.example", "");
+        const file = dataUrlToFile(result.dataUrl, "product.png");
+        expect(file.type).toBe("image/png");
+        expect(Buffer.from(await file.arrayBuffer()).equals(bytes)).toBe(true);
+    });
+
+    it("rejects invalid suffixes and keeps whitespace and URL-safe fallback semantics", () => {
+        const body = "aB_-".repeat(16);
+        expect(resolveImageBase64Like(body + "!")).toBe("");
+        expect(resolveImageBase64Like(" \n ")).toBe("");
+        expect(resolveImageBase64Like(body + "\n==")).toBe(`data:image/png;base64,${body}==`);
+        expect(resolveImageBase64Like("/9j/\nAA==")).toBe("data:image/jpeg;base64,/9j/AA==");
+        expect(() => dataUrlToFile("data:image/png;base64,AA\n==", "a.png")).toThrow("参考图不是有效 base64 图片");
+    });
+});
 
 describe("GlobalAiOpc image task paths", () => {
     afterEach(() => {

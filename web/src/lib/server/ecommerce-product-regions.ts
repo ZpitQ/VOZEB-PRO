@@ -1,3 +1,4 @@
+import { inlinePngMask } from "./base64-data-url";
 import type { ImageTaskConfig, ImageTaskReference } from "./image-task-store";
 import type { EcommerceNormalizedRegion, EcommerceVisualAnalysis } from "./ecommerce-visual-analysis";
 import type { SceneProtectionSnapshot, SceneProtectionEvidence, ProductProtectionSnapshot } from "../image-processing/contracts";
@@ -19,8 +20,9 @@ export async function compositeSceneEdit(source: Buffer, generated: Buffer, prot
 }
 
 function inlinePngBytes(value: string) {
-    if (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value || "")) throw new Error("独立蒙版必须为可验证的 PNG");
-    return Buffer.from(value.split(",")[1], "base64");
+    const encoded = inlinePngMask(value || "");
+    if (!encoded) throw new Error("独立蒙版必须为可验证的 PNG");
+    return Buffer.from(encoded, "base64");
 }
 export const STRICT_PRODUCT_COMPILER_VERSION = "strict-product.v1" as const;
 

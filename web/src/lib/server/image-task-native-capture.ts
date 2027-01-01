@@ -1,3 +1,4 @@
+import { splitBase64DataUrl } from "@/lib/server/base64-data-url";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
@@ -86,11 +87,11 @@ export async function captureImageTaskNativeResults(input: NativeCaptureInput): 
                 slots.push({ resultId, resultIndex, status: "failed", failureStage: "read", failureCode: "image_native_read_failed" });
                 continue;
             }
-            const inline = /^data:[^;,]+;base64,([\s\S]+)$/.exec(dataUrl);
+            const inline = splitBase64DataUrl(dataUrl);
             let source: Buffer | undefined;
             if (inline) {
-                source = Buffer.from(inline[1], "base64");
-                if (!source.length || source.toString("base64") !== inline[1]) {
+                source = Buffer.from(inline.data, "base64");
+                if (!source.length || source.toString("base64") !== inline.data) {
                     slots.push({ resultId, resultIndex, status: "failed", failureStage: "read", failureCode: "image_native_read_failed" });
                     continue;
                 }

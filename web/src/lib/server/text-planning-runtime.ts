@@ -1,3 +1,4 @@
+import { singleLineBase64DataUrl } from "@/lib/server/base64-data-url";
 import { createHash } from "node:crypto";
 import type { SystemModelChannel } from "@/lib/auth/store";
 import { recordChannelRuntimeFailure, recordChannelRuntimeSuccess } from "@/lib/server/channel-runtime-health";
@@ -310,8 +311,8 @@ function geminiParts(content: AiTextMessage["content"]) {
     if (!Array.isArray(content)) return [{ text: content }];
     return content.map((part) => {
         if (part.type === "text") return { text: part.text };
-        const match = part.image_url.url.match(/^data:([^;,]+);base64,(.+)$/);
-        return match ? { inlineData: { mimeType: match[1], data: match[2] } } : { fileData: { mimeType: "image/png", fileUri: part.image_url.url } };
+        const inlineData = singleLineBase64DataUrl(part.image_url.url);
+        return inlineData ? { inlineData } : { fileData: { mimeType: "image/png", fileUri: part.image_url.url } };
     });
 }
 

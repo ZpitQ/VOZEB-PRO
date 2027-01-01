@@ -1,3 +1,4 @@
+import { singleLineBase64DataUrl } from "@/lib/server/base64-data-url";
 import { imageChannelEvidence } from "@/lib/generation-log-snapshot";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -94,11 +95,11 @@ export async function normalizeAssets(assets: Array<Partial<GenerationLogAsset> 
 }
 
 export async function writeDataUrlAsset(dataUrl: string, type: GenerationLogKind, context: GenerationAssetContext): Promise<GenerationLogAsset | null> {
-    const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
+    const match = singleLineBase64DataUrl(dataUrl);
     if (!match) return null;
-    const mimeType = match[1] || (type === "video" ? "video/mp4" : "image/png");
+    const mimeType = match.mimeType;
     if (!mimeType.startsWith(`${type}/`)) return null;
-    const bytes = Buffer.from(match[2], "base64");
+    const bytes = Buffer.from(match.data, "base64");
     if (bytes.length > maxServerAssetBytes(type)) return null;
     return writeAssetBytes(bytes, mimeType, type, context);
 }

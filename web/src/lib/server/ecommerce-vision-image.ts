@@ -1,17 +1,16 @@
+import { inlineImageData } from "@/lib/server/base64-data-url";
 import sharp from "sharp";
 
 export const ECOMMERCE_VISION_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 export const ECOMMERCE_VISION_IMAGE_MAX_DIMENSION = 2048;
 export const ECOMMERCE_IMAGE_MAX_INPUT_PIXELS = 64_000_000;
 
-const DATA_IMAGE_PATTERN = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\r\n]+)$/i;
-
 /** Keep multimodal planning requests below the application proxy body limit. */
 export async function boundEcommerceVisionImage(dataUrl: string): Promise<string> {
-    const match = dataUrl.match(DATA_IMAGE_PATTERN);
+    const match = inlineImageData(dataUrl, true);
     if (!match) throw new Error("视觉分析图片地址无效");
 
-    const bytes = Buffer.from(match[2], "base64");
+    const bytes = Buffer.from(match.data, "base64");
     if (!bytes.length) throw new Error("视觉分析图片为空");
 
     let metadata;

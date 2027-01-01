@@ -37,6 +37,20 @@ describe("image submission billing state", () => {
         expect(mocks.refund).not.toHaveBeenCalled();
     });
 
+    it("refunds local parsing errors without exposing the original response", async () => {
+        const response = Response.json({}, { headers: { "x-vozeb-pro-points-cost": "1", "x-vozeb-pro-points-record-id": "parse-error" } });
+        const cause = new RangeError("private response");
+        await expect(
+            parseChargedImageResponse(task, response, async () => {
+                throw cause;
+            }),
+        ).rejects.toMatchObject({
+            cause,
+            message: "已收到生成渠道响应，但图片解析失败。系统已停止自动重试，请结束本轮后再提交。",
+        });
+        expect(mocks.refund).toHaveBeenCalledWith("user-one", "image-model", 1, "image", 2, undefined, "parse-error");
+    });
+
     it("keeps an uncertain structured result charged, but refunds a definitive parse failure", async () => {
         const uncertainResponse = Response.json({}, { headers: { "x-vozeb-pro-points-cost": "2", "x-vozeb-pro-points-record-id": "points-uncertain" } });
         await expect(

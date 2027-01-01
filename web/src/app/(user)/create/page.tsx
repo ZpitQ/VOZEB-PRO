@@ -88,6 +88,7 @@ export default function CreatePage() {
     const [roomBase, setRoomBase] = useState<string>();
     const [room, setRoom] = useState<string>();
     const agent = useCreateAgent();
+    const [endingRunId, setEndingRunId] = useState<string>();
     const openAgentConversation = agent.openConversation;
     const newAgentConversation = agent.newConversation;
     const hasConversation = agent.messages.length > 0;
@@ -553,8 +554,22 @@ export default function CreatePage() {
     const freshBrief = isIndependentEcommerceCreation(prompt);
     const explicitBaseline = baselineId && !agent.selectedAssetIds.length && !freshBrief;
     const requestImages = explicitBaseline && baseline ? [baseline] : selectedImageAssets;
-    const toolsBusy =
-        agent.sending || agent.conversationLoading || agent.messages.some((item) => item.role === "assistant" && item.status === "running") || Object.values(agent.runDetails).some((run) => run.status === "planning" || run.status === "running");
+    const openMessage = agent.messages.findLast((item) => item.role === "assistant" && item.status === "running");
+    const openRun = openMessage?.runId ? agent.runDetails[openMessage.runId] : undefined;
+    const paused = openRun?.status === "paused" ? openRun : undefined;
+    const resuming = Object.values(agent.runDetails).some((run) => run.status === "planning" || run.status === "running");
+    function submissionBlockReason() {
+        if (agent.sending) return;
+        if (agent.conversationLoading) return "正在加载对话";
+        if (resuming) return "正在连接上一轮任务";
+        if (!openMessage) return;
+        if (!paused) return "暂时无法确认上一轮状态，请刷新后再试。";
+        if (paused.cancellation) return "取消尚未确认，请再次结束本轮。";
+        if (paused.ecommerceReferenceReview || paused.ecommerceSceneSelection || paused.imageProcessingRecovery || paused.canCheckStatus) return "请先在上方处理暂停的任务，或结束本轮。";
+        return "上一轮已暂停。结束本轮后可发送新要求，草稿会保留。";
+    }
+    const blockedReason = submissionBlockReason();
+    const toolsBusy = agent.sending || Boolean(blockedReason);
     // Submission itself replaces local references and can create a conversation. Only invalidate optimization here, not the pending submit's draft cleanup.
     useEffect(() => {
         optimizationContextRevision.current++;
@@ -604,6 +619,22 @@ export default function CreatePage() {
             inputRef={inputRef}
             value={prompt}
             busy={agent.sending}
+            blockedReason={blockedReason}
+            ending={Boolean(paused && endingRunId === paused.id)}
+            onEndRound={
+                paused && !resuming && !agent.conversationLoading
+                    ? async () => {
+                          setEndingRunId(paused.id);
+                          try {
+                              await agent.cancel(paused.id);
+                          } catch (error) {
+                              message.error(error instanceof Error ? error.message : "结束本轮失败，请稍后再试");
+                          } finally {
+                              setEndingRunId(undefined);
+                          }
+                      }
+                    : undefined
+            }
             optimizing={optimizingPrompt}
             centered={!showConversation}
             onChange={updatePrompt}

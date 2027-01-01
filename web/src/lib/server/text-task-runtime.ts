@@ -1,3 +1,4 @@
+import { singleLineBase64DataUrl } from "@/lib/server/base64-data-url";
 import { refundUserPoints } from "@/lib/auth/store";
 import { configureServerProxyDispatcher } from "@/lib/server/proxy-dispatcher";
 import { fetchSafeOutbound } from "@/lib/server/safe-outbound-fetch";
@@ -412,8 +413,8 @@ function toGeminiParts(content: AiTextMessage["content"]): GeminiPart[] {
 }
 
 function toGeminiImagePart(url: string): GeminiPart {
-    const match = url.match(/^data:([^;,]+);base64,(.+)$/);
-    if (match) return { inlineData: { mimeType: match[1], data: match[2] } };
+    const inlineData = singleLineBase64DataUrl(url);
+    if (inlineData) return { inlineData };
     return { fileData: { fileUri: url, mimeType: "image/png" } };
 }
 

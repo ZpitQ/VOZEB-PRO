@@ -84,12 +84,13 @@ describe("useCreateAgent submission retry", () => {
         const watchStart = source.indexOf("const watchRun");
         const reconnectStart = source.indexOf("useEffect(() =>", watchStart);
         const executeStart = source.indexOf("const executeSubmission", reconnectStart);
-        const cancelStart = source.indexOf("const cancel", executeStart);
+        const cancelStart = source.indexOf("const cancel = useCallback", executeStart);
         const controlStart = source.indexOf("const control", cancelStart);
 
         expect(source.slice(watchStart, reconnectStart)).toContain("if (!isCurrentConversation(run.conversationId, generation)) return false");
         expect(source.slice(reconnectStart, executeStart)).toContain("run.conversationId !== expectedConversationId");
-        expect(source.slice(cancelStart, controlStart)).toContain('controlCreativeAgentRun(activeRunId, "cancel", expectedConversationId)');
+        expect(source.slice(cancelStart, controlStart)).toContain('controlCreativeAgentRun(runId, "cancel", expectedConversationId)');
+        expect(source.slice(cancelStart, controlStart)).toContain("!isCurrentConversation(expectedConversationId, generation) || run.conversationId !== expectedConversationId");
     });
 
     it("does not mark a running message as failed when only the event connection stops", async () => {

@@ -1,3 +1,4 @@
+import { inlineImageData } from "@/lib/server/base64-data-url";
 import { CREATIVE_IMAGE_REFERENCE_LIMIT } from "@/lib/creative-upload";
 import { refundUserPoints } from "@/lib/auth/store";
 import { createHash } from "node:crypto";
@@ -614,11 +615,11 @@ function visualAnalysisV4Messages(planningInput: EcommercePlanningInput, assets:
 
 export async function normalizePlanningImage(value: string, origin: string, cookie: string) {
     const source = originalImageSourceUrl(value.trim());
-    const dataMatch = source.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\r\n]+)$/i);
+    const dataMatch = inlineImageData(source, true);
     if (dataMatch) {
-        const bytes = Buffer.from(dataMatch[2], "base64");
+        const bytes = Buffer.from(dataMatch.data, "base64");
         if (!bytes.length || bytes.length > CREATIVE_UPLOAD_MAX_BYTES) throw new EcommerceVisualAnalysisError("视觉分析图片无效或过大", 413);
-        return { url: await boundEcommerceVisionImage(`data:${dataMatch[1].toLowerCase()};base64,${bytes.toString("base64")}`), size: await decodeEcommerceCanvasSize(bytes), contentSha256: createHash("sha256").update(bytes).digest("hex") };
+        return { url: await boundEcommerceVisionImage(`data:${dataMatch.mimeType.toLowerCase()};base64,${bytes.toString("base64")}`), size: await decodeEcommerceCanvasSize(bytes), contentSha256: createHash("sha256").update(bytes).digest("hex") };
     }
     const response = source.startsWith("/api/")
         ? await fetchInternalApi(`${origin}${source}`, { headers: maintenanceWorkerContextHeaders(cookie) || { cookie }, cache: "no-store" })

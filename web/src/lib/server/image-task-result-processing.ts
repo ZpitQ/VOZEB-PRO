@@ -1,3 +1,4 @@
+import { splitBase64DataUrl } from "@/lib/server/base64-data-url";
 import { isFullImageEcommerceExecution } from "./ecommerce-image-compiler";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -1147,10 +1148,10 @@ async function freezeResultSource(original: StoredGenerationTaskRecord, referenc
     try {
         const value = originalImageSourceUrl(imageTaskResultReferenceUrl(reference));
         if (value.startsWith("data:")) {
-            const inline = /^data:image\/[^;,]+;base64,([\s\S]+)$/.exec(value);
+            const inline = splitBase64DataUrl(value, /^data:(image\/[^;,]+);base64$/);
             if (!inline) throw new Error("Image result source encoding is invalid");
-            const bytes = Buffer.from(inline[1], "base64");
-            if (!bytes.length || bytes.toString("base64") !== inline[1]) throw new Error("Image result source encoding is invalid");
+            const bytes = Buffer.from(inline.data, "base64");
+            if (!bytes.length || bytes.toString("base64") !== inline.data) throw new Error("Image result source encoding is invalid");
             await writeFile(sourcePath, bytes, { flag: "wx" });
         } else if (!(await readImageTaskOriginalFile(value, sourcePath, original))) {
             throw new Error("Image result source could not be read");

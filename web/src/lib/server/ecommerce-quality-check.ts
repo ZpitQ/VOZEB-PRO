@@ -1,3 +1,4 @@
+import { inlineImageData } from "@/lib/server/base64-data-url";
 import { StructuredTextSubmissionRejectedError, StructuredTextSubmissionUnknownError, type TextPlanningSubmission } from "./text-planning-runtime";
 import { refundUserPoints } from "@/lib/auth/store";
 import { createHash } from "node:crypto";
@@ -518,11 +519,11 @@ async function qualityCheckMessages(input: EcommerceQualityCheckRequest, prepare
 
 async function normalizeQualityImage(value: string, origin: string, cookie: string) {
     const source = value.trim();
-    const dataMatch = source.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\r\n]+)$/i);
+    const dataMatch = inlineImageData(source, true);
     if (dataMatch) {
-        const bytes = Buffer.from(dataMatch[2], "base64");
+        const bytes = Buffer.from(dataMatch.data, "base64");
         if (!bytes.length || bytes.length > CREATIVE_UPLOAD_MAX_BYTES) throw new Error("结果验收图片无效或过大");
-        return boundEcommerceVisionImage(`data:${dataMatch[1].toLowerCase()};base64,${bytes.toString("base64")}`);
+        return boundEcommerceVisionImage(`data:${dataMatch.mimeType.toLowerCase()};base64,${bytes.toString("base64")}`);
     }
     if (/^https:\/\//i.test(source)) return source;
     if (!source.startsWith("/api/")) throw new Error("结果验收图片地址无效");
@@ -550,9 +551,9 @@ async function qualityCanvasSize(value: string, input: EcommerceQualityCheckRequ
 }
 
 export async function qualityImageBytes(value: string, input: EcommerceQualityCheckRequest): Promise<Buffer> {
-    const data = value.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\r\n]+)$/i);
+    const data = inlineImageData(value, true);
     let bytes: Buffer;
-    if (data) bytes = Buffer.from(data[2], "base64");
+    if (data) bytes = Buffer.from(data.data, "base64");
     else {
         const response = value.startsWith("/api/")
             ? await fetchInternalApi(`${input.origin}${value}`, { headers: qualityImageRequestHeaders(input.cookie), cache: "no-store" })
